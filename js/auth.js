@@ -21,6 +21,8 @@ function save(user) {
   try { localStorage.setItem(USER_KEY, JSON.stringify(user)); } catch { /* private mode: signed in for this visit only */ }
 }
 
+// While the sign-in screen is up, the designer behind it can't be reached by keyboard or screen reader.
+const behind = (off) => document.querySelectorAll("body > header, body > main, body > .skip").forEach((el) => (el.inert = off));
 let gate = null;
 let sessionUser = null; // used when the browser won't keep anything
 
@@ -40,10 +42,10 @@ function renderAccount(user) {
   if (!el) return;
   el.hidden = !user;
   if (!user) { el.innerHTML = ""; return; }
-  el.innerHTML = `<button class="acct-btn" type="button" aria-haspopup="true" title="${esc(user.email)}"><i>${esc(user.email[0].toUpperCase())}</i><span>${esc(user.email)}</span></button>
+  el.innerHTML = `<button class="acct-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Account: ${esc(user.email)}" title="${esc(user.email)}"><i>${esc(user.email[0].toUpperCase())}</i><span>${esc(user.email)}</span></button>
     <div class="acct-menu" hidden><p>Signed in as<br><b>${esc(user.email)}</b></p><button type="button" class="btn ghost sm" data-signout>Sign out</button></div>`;
   const menu = $(".acct-menu", el);
-  $(".acct-btn", el).onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; };
+  $(".acct-btn", el).onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; e.currentTarget.setAttribute("aria-expanded", !menu.hidden); };
   $("[data-signout]", el).onclick = () => {
     try { localStorage.removeItem(USER_KEY); } catch { /* ignore */ }
     sessionUser = null;
@@ -68,7 +70,7 @@ function showGate() {
       <div class="or"><span>or use your email</span></div>
       <form data-form="email" novalidate>
         <label>Email<input name="email" type="email" autocomplete="email" placeholder="you@example.com" required></label>
-        <p class="signin-err" hidden></p>
+        <p class="signin-err" role="alert" hidden></p>
         <button class="btn primary wide-btn">Email me a sign-in code</button>
       </form>
     </div>
@@ -77,7 +79,7 @@ function showGate() {
       <p>We sent a 6-digit code to <b data-to></b>. It expires in 10 minutes.</p>
       <form data-form="code" novalidate>
         <label>Sign-in code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" required></label>
-        <p class="signin-err" hidden></p>
+        <p class="signin-err" role="alert" hidden></p>
         <button class="btn primary wide-btn">Sign in</button>
       </form>
       <p class="signin-links"><button type="button" class="link" data-back>Use a different email</button> · <button type="button" class="link" data-resend>Send a new code</button></p>
@@ -86,6 +88,7 @@ function showGate() {
   </div>`;
   document.body.append(gate);
   document.body.classList.add("gated");
+  behind(true);
   const step = (name) => gate.querySelectorAll(".signin-step").forEach((s) => (s.hidden = s.dataset.step !== name));
   const err = (form, msg) => { const p = $(".signin-err", form); p.hidden = !msg; p.textContent = msg || ""; };
   let email = "";
@@ -128,5 +131,6 @@ function finish(user) {
   gate?.remove();
   gate = null;
   document.body.classList.remove("gated");
+  behind(false);
   renderAccount(u);
 }

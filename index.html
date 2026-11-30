@@ -4,105 +4,293 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Closet Designer · Artisan Cabinets</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css">
-<script type="importmap">
-{ "imports": {
-  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
-} }
+<title>Design your closet online · Artisan Cabinets</title>
+<meta name="description" content="Measure your room, arrange Artisan closet cabinets wall by wall, and see the result in 3D with drawings, a parts list and an estimated price.">
+<script>
+  // Links to a saved design used to point at this page. Send them on to the designer.
+  if (location.hash.length > 40) location.replace("designer.html" + location.hash);
+  // Scroll effects only switch on when scripts run; if the page script never arrives, show everything.
+  document.documentElement.classList.add("js");
+  setTimeout(function () { if (!window.landingReady) document.documentElement.classList.remove("js"); }, 3000);
 </script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="preload" as="image" href="img/closet-walk-in.jpg">
+<link rel="stylesheet" href="css/landing.css">
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="https://artisancabinets.co">artisan.</a>
-  <span class="product">Closet Designer</span>
-  <div class="undo">
-    <button class="btn ghost sm" id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo">↶<span> Undo</span></button>
-    <button class="btn ghost sm" id="redoBtn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷<span> Redo</span></button>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="https://artisancabinets.co">artisan.</a>
+    <a class="eyebrow product" href="#top">Closet Designer</a>
+    <nav aria-label="On this page">
+      <a href="#how">How it works</a>
+      <a href="#views">Views</a>
+      <a href="#rooms">Rooms</a>
+      <a href="#questions">Questions</a>
+    </nav>
+    <a class="btn sm" href="designer.html">Start designing</a>
   </div>
-  <div class="top-total">Estimated MSRP <b id="total">$0</b></div>
-  <button class="btn primary" id="sendBtn">Send to Artisan</button>
-  <div class="account" id="account" hidden></div>
 </header>
 
-<main class="app">
-  <aside class="panel" id="panel"></aside>
+<main id="top">
 
-  <section class="stage">
-    <div class="stage-bar">
-      <div class="stage-tabs">
-        <button data-view="3d" class="on">3D view</button>
-        <button data-view="elev">Front drawings</button>
-        <button data-view="plan">Floor plan</button>
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-grid">
+      <div>
+        <p class="eyebrow">Artisan closet designer</p>
+        <h1>See your closet before it&rsquo;s <em>built.</em></h1>
+        <p class="lede">Enter your room&rsquo;s measurements, arrange Artisan cabinets wall by wall, and turn the result around in 3D. The parts list and the price update as you go.</p>
+        <div class="hero-actions">
+          <a class="btn" href="designer.html">Start designing</a>
+          <a class="arrow" href="designer.html#eyJ0eXBlIjoid2FsayIsImNhYiI6eyJsZWZ0Ijp0cnVlLCJiYWNrIjp0cnVlLCJyaWdodCI6dHJ1ZX0sIndhbGxzIjp7ImJhY2siOnsid2lkdGgiOjEyNiwibW9kdWxlcyI6W3sic3R5bGUiOiIyaHIiLCJ3IjozMCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn0seyJzdHlsZSI6IjVzIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiJzaG9lIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiIzZ2RyIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiUiJ9XX0sImxlZnQiOnsid2lkdGgiOjk2LCJtb2R1bGVzIjpbeyJzdHlsZSI6IjNnZHIiLCJ3IjoyNCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn0seyJzdHlsZSI6IjVzIiwidyI6MzAsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiIyaHIiLCJ3IjoyNCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn1dfSwicmlnaHQiOnsid2lkdGgiOjk2LCJtb2R1bGVzIjpbeyJzdHlsZSI6Im9wZW4iLCJ3IjozMCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn0seyJzdHlsZSI6ImdsYXNzIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiIyaHIiLCJ3IjoyNCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn1dfX0sImNvcm5lcnMiOnsibGVmdCI6bnVsbCwicmlnaHQiOm51bGx9LCJyb29tIjp7IndhbGwiOiJ3aGl0ZSIsImZsb29yIjoib2FrIiwiZGVjb3IiOnRydWV9LCJjcm93biI6ImNsYXNzaWMiLCJ3YWxsVCI6NC41LCJjZWlsaW5nIjo5Niwic2xvcGUiOm51bGwsIm9wZW5pbmdzIjpbeyJ3YWxsIjoiZnJvbnQiLCJraW5kIjoiZG9vciIsInciOjMyLCJoIjo4MCwic2lsbCI6MCwic3dpbmciOiJpbiIsImF0Ijo0N31dLCJvYnN0YWNsZXMiOltdfQ==">Open this closet</a>
+        </div>
+        <p class="hero-note">Runs in your browser on a computer, tablet or phone. Nothing to install.</p>
       </div>
-      <div class="stage-tools">
-        <button class="btn ghost sm only3d" id="lookBtn" title="Stand inside the closet and look around">Look around</button>
-        <button class="btn ghost sm only3d" id="motionBtn" hidden title="Move your phone to look around">Use phone motion</button>
-        <button class="btn ghost sm only3d" id="sketchBtn" title="Show the closet as a line drawing">Sketch</button>
-        <button class="btn ghost sm only3d" id="doorsBtn">Open doors</button>
-        <button class="btn ghost sm only3d" id="shotBtn" title="Add this view to your PDF">Add view to PDF</button>
-        <button class="btn ghost sm only3d" id="snapBtn">Save picture</button>
-        <button class="btn dark sm" id="photoBtn">Photo-realistic ✦</button>
+      <div>
+        <div class="compare">
+          <img src="img/closet-walk-in.jpg" width="1800" height="1200" alt="A U-shaped walk-in closet in light oak with hanging rods, shelves, a shoe rack, glass doors and drawers, shown in 3D." fetchpriority="high">
+          <img class="sketch" src="img/closet-walk-in-sketch.jpg" width="1800" height="1200" alt="" aria-hidden="true">
+          <span class="chip l">Sketch</span>
+          <span class="chip r">3D view</span>
+          <span class="bar"></span>
+          <span class="knob" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg></span>
+          <input type="range" min="0" max="100" value="42" step="0.1" aria-label="Slide between the sketch and the 3D view">
+        </div>
+        <p class="compare-cap"><span>Drag to compare. Both pictures come straight from the designer.</span><span>U-shape walk-in &middot; 10&prime; 6&Prime; &times; 8&prime;</span></p>
       </div>
     </div>
-    <div class="tool-bar" id="tools"></div>
-    <div id="view3d" class="view"></div>
-    <div id="elev" class="view elev-view" hidden></div>
-    <p class="stage-hint" id="hint">Drag to turn · scroll or pinch to zoom · click a module to select it</p>
-  </section>
 
-  <aside class="summary" id="summary"></aside>
+    <ul class="facts">
+      <li><b data-count="styles">11</b><span>cabinet styles: hanging, shelves, drawers, shoes, glass</span></li>
+      <li><b data-count="widths">8</b><span>widths, from 15&Prime; to 36&Prime;, in two depths</span></li>
+      <li><b data-count="layouts">6</b><span>room layouts, or draw any room shape</span></li>
+      <li><b data-count="crowns">3</b><span>crown mouldings, measured and priced for you</span></li>
+    </ul>
+  </div>
+</section>
+
+<section class="section" id="how">
+  <div class="wrap">
+    <div class="section-head rise">
+      <div>
+        <p class="eyebrow">How it works</p>
+        <h2>From a tape measure to a quote in three steps.</h2>
+      </div>
+      <p class="lede">You don&rsquo;t need drawings or design software. If you can measure a wall, you can plan the closet.</p>
+    </div>
+
+    <ol class="steps rise">
+      <li>
+        <h3>Measure your room</h3>
+        <p>Pick a reach-in or walk-in layout, or draw a custom room. Add the doors, windows, columns and sloped ceilings so the plan matches your space.</p>
+      </li>
+      <li>
+        <h3>Fill the walls</h3>
+        <p>Choose cabinets for hanging, shelves, drawers and shoes, then drag them into place. The designer tells you when something won&rsquo;t fit.</p>
+      </li>
+      <li>
+        <h3>Send it to Artisan</h3>
+        <p>Download a PDF with drawings and a parts list, or send the design to Artisan. They check it and reply with a confirmed quote.</p>
+      </li>
+    </ol>
+
+    <figure class="rise">
+      <div class="screen">
+        <div class="screen-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <img src="img/designer-screen.jpg" width="2000" height="1250" loading="lazy" alt="The closet designer: room settings on the left, the 3D closet in the middle, and the price and parts list on the right.">
+      </div>
+      <figcaption class="screen-cap">The designer. Room on the left, your closet in the middle, parts and price on the right.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="section views" id="views">
+  <div class="wrap views-grid">
+    <div class="views-head rise">
+      <p class="eyebrow">Three views</p>
+      <h2>One design, drawn three ways.</h2>
+    </div>
+    <div class="views-tabs rise">
+      <div class="tabs" role="tablist" aria-label="Views of the same closet">
+        <button type="button" role="tab" id="tab-3d" aria-controls="panel-3d" aria-selected="true">
+          <b>3D view</b>
+          <span>Turn the room, open the doors, or switch to a line sketch.</span>
+        </button>
+        <button type="button" role="tab" id="tab-front" aria-controls="panel-front" aria-selected="false">
+          <b>Front drawings</b>
+          <span>Every wall drawn flat, with widths, heights and Artisan part numbers.</span>
+        </button>
+        <button type="button" role="tab" id="tab-plan" aria-controls="panel-plan" aria-selected="false">
+          <b>Floor plan</b>
+          <span>Walkways, door swings and clearances, measured to the inch.</span>
+        </button>
+      </div>
+    </div>
+    <div class="panels rise">
+      <figure class="photo on" role="tabpanel" id="panel-3d" aria-labelledby="tab-3d">
+        <img src="img/closet-u-shape.jpg" width="1200" height="900" loading="lazy" alt="The walk-in closet in 3D.">
+      </figure>
+      <figure class="draw" role="tabpanel" id="panel-front" aria-labelledby="tab-front">
+        <img src="img/drawing-front.png" width="1304" height="1110" loading="lazy" alt="Front drawing of the back wall: four cabinets with their part numbers, widths and the 90 inch height.">
+      </figure>
+      <figure class="draw" role="tabpanel" id="panel-plan" aria-labelledby="tab-plan">
+        <img src="img/drawing-plan.png" width="1424" height="1059" loading="lazy" alt="Floor plan of the same closet with cabinet sizes, the entry door swing and the walkway width.">
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="inside">
+  <img src="img/closet-inside.jpg" width="2200" height="1100" loading="lazy" alt="The same closet seen from inside at eye level.">
+  <div class="inside-copy">
+    <div class="wrap">
+      <div class="rise">
+        <p class="eyebrow">Look around</p>
+        <h2>Stand inside it before you order.</h2>
+        <p>Look around puts you at eye level in the middle of the room, so you can judge the reach to a top shelf and the space between the walls. On a phone, you can move the phone to look.</p>
+        <a class="btn light" href="designer.html">Start designing</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="rooms">
+  <div class="wrap">
+    <div class="section-head rise">
+      <div>
+        <p class="eyebrow">Rooms</p>
+        <h2>A hallway reach-in or a full dressing room.</h2>
+      </div>
+      <p class="lede">These three were made in the designer. Open one and change it, or start from your own measurements.</p>
+    </div>
+
+    <div class="rooms rise">
+      <a class="room" href="designer.html#eyJ0eXBlIjoicmVhY2giLCJjYWIiOnsibGVmdCI6ZmFsc2UsImJhY2siOnRydWUsInJpZ2h0IjpmYWxzZX0sIndhbGxzIjp7ImJhY2siOnsid2lkdGgiOjEwOCwibW9kdWxlcyI6W3sic3R5bGUiOiIzZ2RyIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiIyaHIiLCJ3IjozNiwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn0seyJzdHlsZSI6IjVzIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiJzaG9lIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9XX0sImxlZnQiOnsid2lkdGgiOjcyLCJtb2R1bGVzIjpbXX0sInJpZ2h0Ijp7IndpZHRoIjo3MiwibW9kdWxlcyI6W119fSwiY29ybmVycyI6eyJsZWZ0IjpudWxsLCJyaWdodCI6bnVsbH0sInJvb20iOnsid2FsbCI6ImdyZWlnZSIsImZsb29yIjoid2FsbnV0IiwiZGVjb3IiOnRydWV9LCJjcm93biI6ImNvdmUiLCJ3YWxsVCI6NC41LCJjZWlsaW5nIjo5Niwic2xvcGUiOm51bGwsIm9wZW5pbmdzIjpbXSwib2JzdGFjbGVzIjpbXX0=">
+        <figure><img src="img/closet-reach-in.jpg" width="1200" height="900" loading="lazy" alt="A reach-in closet with a glass door over drawers, double hanging, shelves and a shoe rack."></figure>
+        <h3>Reach-in</h3>
+        <p>One 9 ft wall &middot; 4 cabinets &middot; cove crown</p>
+        <span class="arrow">Open in the designer</span>
+      </a>
+      <a class="room" href="designer.html#eyJ0eXBlIjoid2FsayIsImNhYiI6eyJsZWZ0Ijp0cnVlLCJiYWNrIjp0cnVlLCJyaWdodCI6ZmFsc2V9LCJ3YWxscyI6eyJiYWNrIjp7IndpZHRoIjoxMDgsIm1vZHVsZXMiOlt7InN0eWxlIjoiNXMiLCJ3IjoyNCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn0seyJzdHlsZSI6IjJociIsInciOjM2LCJkZXB0aCI6IlMiLCJoaW5nZSI6IkwifSx7InN0eWxlIjoiM2RyIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9XX0sImxlZnQiOnsid2lkdGgiOjkwLCJtb2R1bGVzIjpbeyJzdHlsZSI6InNob2UiLCJ3IjoyNCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn0seyJzdHlsZSI6IjJociIsInciOjMwLCJkZXB0aCI6IlMiLCJoaW5nZSI6IkwifSx7InN0eWxlIjoiZ2xhc3MiLCJ3IjoxOCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn1dfSwicmlnaHQiOnsid2lkdGgiOjkwLCJtb2R1bGVzIjpbXX19LCJjb3JuZXJzIjp7ImxlZnQiOm51bGwsInJpZ2h0IjpudWxsfSwicm9vbSI6eyJ3YWxsIjoic2FnZSIsImZsb29yIjoib2FrIiwiZGVjb3IiOnRydWV9LCJjcm93biI6ImZsYXQiLCJ3YWxsVCI6NC41LCJjZWlsaW5nIjo5Niwic2xvcGUiOm51bGwsIm9wZW5pbmdzIjpbeyJ3YWxsIjoiZnJvbnQiLCJraW5kIjoiZG9vciIsInciOjMwLCJoIjo4MCwic2lsbCI6MCwic3dpbmciOiJvdXQiLCJhdCI6NjB9LHsid2FsbCI6InJpZ2h0Iiwia2luZCI6IndpbmRvdyIsInciOjMwLCJoIjo0MCwic2lsbCI6MzYsImF0IjozMH1dLCJvYnN0YWNsZXMiOltdfQ==">
+        <figure><img src="img/closet-l-shape.jpg" width="1200" height="900" loading="lazy" alt="An L-shaped walk-in closet on two walls, with a window on the third."></figure>
+        <h3>L-shape walk-in</h3>
+        <p>9 ft &times; 7&prime; 6&Prime; &middot; 6 cabinets &middot; flat crown</p>
+        <span class="arrow">Open in the designer</span>
+      </a>
+      <a class="room" href="designer.html#eyJ0eXBlIjoid2FsayIsImNhYiI6eyJsZWZ0Ijp0cnVlLCJiYWNrIjp0cnVlLCJyaWdodCI6dHJ1ZX0sIndhbGxzIjp7ImJhY2siOnsid2lkdGgiOjEyNiwibW9kdWxlcyI6W3sic3R5bGUiOiIyaHIiLCJ3IjozMCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn0seyJzdHlsZSI6IjVzIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiJzaG9lIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiIzZ2RyIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiUiJ9XX0sImxlZnQiOnsid2lkdGgiOjk2LCJtb2R1bGVzIjpbeyJzdHlsZSI6IjNnZHIiLCJ3IjoyNCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn0seyJzdHlsZSI6IjVzIiwidyI6MzAsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiIyaHIiLCJ3IjoyNCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn1dfSwicmlnaHQiOnsid2lkdGgiOjk2LCJtb2R1bGVzIjpbeyJzdHlsZSI6Im9wZW4iLCJ3IjozMCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn0seyJzdHlsZSI6ImdsYXNzIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiIyaHIiLCJ3IjoyNCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn1dfX0sImNvcm5lcnMiOnsibGVmdCI6bnVsbCwicmlnaHQiOm51bGx9LCJyb29tIjp7IndhbGwiOiJ3aGl0ZSIsImZsb29yIjoib2FrIiwiZGVjb3IiOnRydWV9LCJjcm93biI6ImNsYXNzaWMiLCJ3YWxsVCI6NC41LCJjZWlsaW5nIjo5Niwic2xvcGUiOm51bGwsIm9wZW5pbmdzIjpbeyJ3YWxsIjoiZnJvbnQiLCJraW5kIjoiZG9vciIsInciOjMyLCJoIjo4MCwic2lsbCI6MCwic3dpbmciOiJpbiIsImF0Ijo0N31dLCJvYnN0YWNsZXMiOltdfQ==">
+        <figure><img src="img/closet-u-shape.jpg" width="1200" height="900" loading="lazy" alt="A U-shaped walk-in closet with cabinets on three walls."></figure>
+        <h3>U-shape walk-in</h3>
+        <p>10&prime; 6&Prime; &times; 8 ft &middot; 10 cabinets &middot; classic crown</p>
+        <span class="arrow">Open in the designer</span>
+      </a>
+    </div>
+
+    <div class="custom rise">
+      <p><b>Not a simple rectangle?</b> Draw a custom room wall by wall, with alcoves, columns, soffits and attic ceilings.</p>
+      <a class="arrow" href="designer.html">Draw your room</a>
+    </div>
+  </div>
+</section>
+
+<section class="section details">
+  <div class="wrap">
+    <div class="section-head rise">
+      <div>
+        <p class="eyebrow">The details</p>
+        <h2>It does the measuring and the counting.</h2>
+      </div>
+      <p class="lede">What you send to Artisan is an order they can check, with every cabinet, filler and length of crown listed.</p>
+    </div>
+
+    <ul class="grid6 rise">
+      <li>
+        <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M3 18.5L18.5 3l6.5 6.5L9.5 25z"/><path d="M7.5 14l2.5 2.5M11 10.5l2.5 2.5M14.5 7l2.5 2.5"/></svg>
+        <h3>Fits to the inch</h3>
+        <p>Cabinets come in 3&Prime; steps, and filler strips are cut to close the last gap against the wall.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 28 28" aria-hidden="true"><rect x="5" y="3" width="18" height="22" rx="1"/><path d="M5 10h18M5 17h18M10 13.5h8"/></svg>
+        <h3>Interiors your way</h3>
+        <p>Move shelves and rods in half-inch steps, and add drawers, shoe racks, solid doors or glass doors.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M3 6h22v3c-4 0-6 2-6 5H9c0-3-2-5-6-5z"/><path d="M9 14v10M19 14v10"/></svg>
+        <h3>Crown moulding</h3>
+        <p>Choose a profile and the designer wraps it around the tops, mitres the corners and counts the lengths.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M14 4l11 19H3z"/><path d="M14 11.5v5.5M14 20.2v.3"/></svg>
+        <h3>Checks as you go</h3>
+        <p>It warns you when a cabinet blocks a door swing, covers a window, or is too tall for the ceiling.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 4h10l10 10-10 10L4 14z"/><circle cx="10" cy="10" r="1.6"/></svg>
+        <h3>Price as you go</h3>
+        <p>An estimated MSRP and a parts list with Artisan part numbers, updated with every change.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M12 16a5 5 0 007 0l4-4a5 5 0 00-7-7l-1.5 1.5"/><path d="M16 12a5 5 0 00-7 0l-4 4a5 5 0 007 7l1.5-1.5"/></svg>
+        <h3>Save and share</h3>
+        <p>Your design is saved as you work. Copy a link to share it, or download a PDF with your saved views.</p>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<section class="section faq" id="questions">
+  <div class="wrap faq-grid">
+    <div class="rise">
+      <p class="eyebrow">Questions</p>
+      <h2>Before you start.</h2>
+    </div>
+    <div class="rise">
+      <details open>
+        <summary>Is the price final?</summary>
+        <p>No. The designer shows an estimated MSRP so you can compare options. Artisan checks your measurements and parts, then confirms the final quote.</p>
+      </details>
+      <details>
+        <summary>What happens after I send my design?</summary>
+        <p>Artisan reviews it and replies with a confirmed quote. You can ask for installation to be quoted at the same time, or say you&rsquo;ll install it yourself.</p>
+      </details>
+      <details>
+        <summary>What sizes are the cabinets?</summary>
+        <p>Artisan closet cabinets are 90&Prime; tall and 15&Prime; to 36&Prime; wide, in a 15&Prime; or 23&frac34;&Prime; depth. The designer checks them against your ceiling height.</p>
+      </details>
+      <details>
+        <summary>Can I come back to my design later?</summary>
+        <p>Yes. Your design is saved as you go, and you can copy a link that opens it again or shares it with someone else.</p>
+      </details>
+      <details>
+        <summary>Do I need to install anything?</summary>
+        <p>No. It runs in the browser on a computer, tablet or phone.</p>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="section close">
+  <div class="wrap rise">
+    <h2>Start with your measurements.</h2>
+    <p>Width, depth and ceiling height are enough to begin.</p>
+    <a class="btn light" href="designer.html">Start designing</a>
+  </div>
+</section>
+
 </main>
 
-<dialog id="sendDlg">
-  <form id="sendForm">
-    <h2>Send your design to Artisan</h2>
-    <p>We’ll check the measurements and parts and reply with a confirmed quote.</p>
-    <label>Name<input name="name" required autocomplete="name"></label>
-    <label>Email<input name="email" type="email" required autocomplete="email"></label>
-    <div class="two">
-      <label>Phone<input name="phone" type="tel" autocomplete="tel"></label>
-      <label>ZIP code<input name="zip" autocomplete="postal-code"></label>
-    </div>
-    <fieldset class="install"><legend>Installation</legend>
-      <label class="radio"><input type="radio" name="install" value="Yes, please quote installation"> I’d like Artisan to arrange installation</label>
-      <label class="radio"><input type="radio" name="install" value="No, I will install it myself"> I’ll install it myself</label>
-      <label class="radio"><input type="radio" name="install" value="Not sure yet" checked> Not sure yet</label>
-    </fieldset>
-    <div class="shots-field" id="shotsField"></div>
-    <label>Notes<textarea name="notes" rows="3" placeholder="Ceiling height, door location, timing…"></textarea></label>
-    <div class="dlg-actions">
-      <button type="button" class="btn ghost" id="printBtn">Download PDF</button>
-      <button type="button" class="btn ghost" data-close>Cancel</button>
-      <button class="btn primary">Send</button>
-    </div>
-  </form>
-</dialog>
-
-<dialog id="photoDlg">
-  <h2>Photo-realistic picture</h2>
-  <p class="note">Preview: in the launch version this button sends the 3D view to an AI image service and returns a lifelike photo of the closet in a finished room, in about 20 seconds. The MVP shows the 3D render below.</p>
-  <img id="photoImg" alt="Closet render">
-  <div class="dlg-actions">
-    <button type="button" class="btn ghost" id="photoDownload">Download</button>
-    <button type="button" class="btn primary" data-close>Close</button>
+<footer class="foot">
+  <div class="wrap">
+    <a class="brand" href="https://artisancabinets.co">artisan.</a>
+    <span>Closet Designer by Artisan Cabinets &middot; <a href="https://artisancabinets.co">artisancabinets.co</a></span>
+    <!-- DEMO: remove this line when the real price list is in. -->
+    <span>Demo: prices in the designer are samples.</span>
   </div>
-</dialog>
+</footer>
 
-<dialog id="interiorDlg" class="iv-dlg">
-  <h2>Customize the interior</h2>
-  <div id="ivBody" class="iv-body"></div>
-  <div class="dlg-actions">
-    <button type="button" class="btn ghost" data-close>Cancel</button>
-    <button type="button" class="btn primary" id="ivApply">Use this interior</button>
-  </div>
-</dialog>
-
-<div id="ctx" class="ctx" hidden role="menu"></div>
-<div id="toast" class="toast" hidden></div>
-<script type="module" src="js/app.js"></script>
+<script type="module" src="js/landing.js"></script>
 </body>
 </html>

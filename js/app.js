@@ -1,5 +1,5 @@
 import { CROWNS, STYLES, GROUPS, DEPTHS, WIDTHS, CORNERS, CORNER_INTERIORS, styleById, allowedWidths, fillWidths, HEIGHT, FILLER_MIN, FILLER_MAX, clampFiller, customFromLook, normalizeCustom, customProblems, customLook, customParts, customCode, customName, SNAP, DRAWER_TOP, SHOE_TOP, TOE, T, CUSTOM_SHOE_WIDTHS, ROD_DROP, MIN_GAP } from "./catalog.js";
-import { clashSet, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, tidyOpening, tidyObstacle, newProblems } from "./design.js";
+import { clashSet, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, tidyOpening, tidyObstacle, newProblems, describeDesign } from "./design.js";
 import { priceOf } from "./pricing.js";
 import { money, PRICES_ARE_SAMPLE } from "./pricing.js";
 import { elevationsHtml, drawModule, wallSvg } from "./elevation.js";
@@ -25,6 +25,8 @@ const ui = {
   style: "2hr",
   width: 30,
   selected: null,
+  open: { parts: false, words: false }, // which summary sections are unfolded
+  say: null, // what the last cabinet action did, read out once the change is accepted
   doorsOpen: false,
   view: "3d",
   look: false,
@@ -99,6 +101,7 @@ function commit({ room = false } = {}) {
     const sel = s.selected;
     ui.selected = sel && ui.design.walls[sel.wall]?.modules[sel.index] ? sel : null;
     render();
+    ui.say = null;
     toast(`Not placed: ${fresh[0]}`);
     return false;
   }
@@ -106,7 +109,112 @@ function commit({ room = false } = {}) {
   remember();
   try { localStorage.setItem(STORE_KEY, encode(D())); } catch { /* ignore */ }
   render();
+  if (ui.say) announce(ui.say);
+  ui.say = null;
   return true;
+}
+
+// ---- keyboard focus and screen readers ------------------------------------------------
+// Redrawing replaces a panel's HTML, which would drop the keyboard focus on every change.
+// keepFocus() remembers which control had it and hands it back to the same control afterwards.
+const FOCUS_ROOTS = ["#panel", "#summary", "#tools", "#ctx", "#ivBody", "#shotsField"];
+const focusSig = (el) => [el.tagName, el.id, el.name || "", ...Object.entries(el.dataset).map(([k, v]) => `${k}=${v}`).sort()].join("|");
+const focusKeys = (el) => [el.tagName, ...Object.keys(el.dataset).sort()].join("|");
+const canFocus = (el) => !el.disabled && el.getClientRects().length > 0;
+let lastTab = null;   // a Tab press that a redraw may interrupt
+let lastFocus = null; // the control that had the keyboard last
+document.addEventListener("keydown", (e) => { if (e.key === "Tab") lastTab = { back: e.shiftKey, at: performance.now() }; }, true);
+document.addEventListener("focusin", (e) => { lastFocus = e.target; }, true);
+const tabbing = () => !!lastTab && performance.now() - lastTab.at < 80;
+function focusMark() {
+  let el = document.activeElement;
+  const rootOf = (x) => x && FOCUS_ROOTS.map((s) => $(s)).find((r) => r && r.contains(x) && r !== x);
+  if (!rootOf(el) && tabbing() && lastFocus?.isConnected) el = lastFocus; // a change that fired as Tab left the field
+  const root = rootOf(el);
+  if (!root) return null;
+  const sig = focusSig(el), keys = focusKeys(el);
+  const all = [...root.querySelectorAll(el.tagName)];
+  const row = el.closest(".mods li");
+  return { root, sig, keys, tag: el.tagName, n: all.filter((x) => focusSig(x) === sig).indexOf(el), m: all.filter((x) => focusKeys(x) === keys).indexOf(el), row: row ? +row.dataset.index : null };
+}
+function focusTarget(mark) {
+  const { root } = mark;
+  let scope = root;
+  if (mark.row != null) { // a control in a cabinet's row follows that cabinet
+    const rows = [...root.querySelectorAll(".mods li")];
+    scope = root.querySelector(".mods li.sel") || rows[Math.min(mark.row, rows.length - 1)] || null;
+    if (!scope) return root.querySelector("#addBtn");
+  }
+  const all = [...scope.querySelectorAll(mark.tag)];
+  const exact = all.filter((x) => focusSig(x) === mark.sig);
+  const loose = all.filter((x) => focusKeys(x) === mark.keys);
+  const el = exact[Math.min(scope === root ? mark.n : 0, exact.length - 1)] || loose[Math.min(mark.m, loose.length - 1)];
+  if (el && canFocus(el)) return el;
+  // the same control is gone or switched off: the nearest one that works
+  const pool = [...scope.querySelectorAll("button, select, input, summary")].filter(canFocus);
+  if (el) {
+    const after = pool.find((x) => el.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const before = pool.filter((x) => el.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_PRECEDING).pop();
+    const next = after?.matches(".del, .danger") ? before || after : after || before; // never park the keyboard on Remove
+    if (next) return next;
+  }
+  return pool[pool.length - 1] || (root.tabIndex === -1 ? root : null);
+}
+function focusBack(mark) {
+  if (!mark || !mark.root.isConnected || mark.root.hidden) return;
+  const lost = () => !document.activeElement || document.activeElement === document.body;
+  if (!tabbing()) { if (lost()) focusTarget(mark)?.focus(); return; }
+  // Tab was pressed: let the browser finish its move. If the control it was heading for was redrawn away, carry on from here.
+  const back = lastTab.back;
+  setTimeout(() => {
+    if (!lost()) return;
+    const el = focusTarget(mark);
+    if (!el) return;
+    const scope = document.querySelector("dialog[open]") || document;
+    const order = [...scope.querySelectorAll("a[href], button, input, select, textarea, summary, [tabindex]")].filter((x) => x.tabIndex >= 0 && canFocus(x) && !x.closest("[inert]"));
+    const i = order.indexOf(el);
+    (order[i + (back ? -1 : 1)] || el).focus();
+  }, 0);
+}
+function keepFocus(draw) {
+  const mark = focusMark();
+  draw();
+  focusBack(mark);
+}
+
+// Spoken updates. Messages from one action are read together.
+let spoken = [];
+function announce(msg) {
+  if (!spoken.length) setTimeout(() => { const el = $("#live"); el.textContent = ""; el.textContent = spoken.join(" "); spoken = []; }, 60);
+  if (!spoken.includes(msg)) spoken.push(msg);
+}
+
+// Names and states for assistive technology, added after each redraw so the HTML templates stay readable.
+const TOGGLES = "button.layout, button.tab, button.seg, button.card, button.chip, button.crown-opt, button.swatch, button[data-cam], button[data-tool]:not([data-tool=clear])";
+function polish(root) {
+  root.querySelectorAll(TOGGLES).forEach((b) => b.setAttribute("aria-pressed", b.classList.contains("on")));
+  root.querySelectorAll(".mods li").forEach((li) => {
+    const code = li.querySelector(".meta b")?.firstChild?.textContent.trim() || "cabinet";
+    if (li.classList.contains("sel")) li.setAttribute("aria-current", "true");
+    li.querySelectorAll("button[data-act]").forEach((b) => b.setAttribute("aria-label", `${b.title || b.textContent.trim()}: ${code}`));
+    li.querySelector('select[data-act="style"]')?.setAttribute("aria-label", `Style of ${code}`);
+    li.querySelector('select[data-act="width"]')?.setAttribute("aria-label", `Width of ${code}, inches`);
+  });
+  root.querySelectorAll(".orow").forEach((row) => {
+    const name = row.querySelector(".orow-h b")?.textContent || "";
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", name);
+    row.querySelector('select[data-o="wall"]')?.setAttribute("aria-label", `${name}: wall`);
+    row.querySelector('select[data-slope="wall"]')?.setAttribute("aria-label", "Sloped ceiling");
+    row.querySelector(".icon-btn.del")?.setAttribute("aria-label", `Remove ${name.toLowerCase()}`);
+  });
+  root.querySelectorAll(".swatches, .segs, .chips, .cards, .crowns, .layouts, .tool-bar .seg").forEach((g) => {
+    g.setAttribute("role", "group");
+    const label = g.closest(".ctx-row")?.querySelector(":scope > span")?.textContent;
+    if (label && !g.hasAttribute("aria-label")) g.setAttribute("aria-label", label);
+  });
+  root.querySelectorAll("button[title]:not([aria-label])").forEach((b) => { if (b.textContent.trim().length <= 2) b.setAttribute("aria-label", b.title); });
+  root.querySelectorAll("svg.mini, svg.ico").forEach((s) => s.setAttribute("aria-hidden", "true"));
 }
 
 // ---- undo and redo ----------------------------------------------------------------
@@ -162,7 +270,7 @@ function customRoomHtml(d) {
     `<button class="btn ghost sm shape-btn" data-shape="${k}"><svg viewBox="0 0 48 44"><path d="${SHAPE_ICONS[k]}"/></svg>${v.name}</button>`).join("");
   const rows = shapeWalls(d).map((w) => `<div class="wrow">
       <label class="check"><input type="checkbox" data-cab="${w.k}" ${d.cab[w.k] ? "checked" : ""}> <b>${WALL_NAMES[w.k]}</b></label>
-      ${num(`min="${6}" max="600" step="0.25" data-wlen="${w.i}"`, +w.len.toFixed(2))}
+      ${num(`min="${6}" max="600" step="0.25" data-wlen="${w.i}" aria-label="${WALL_NAMES[w.k]} length, inches"`, +w.len.toFixed(2))}
       <button class="icon-btn" data-split="${w.i}" title="Add a 12&quot; jog in the middle of ${WALL_NAMES[w.k].toLowerCase()}">⌐</button>
     </div>`).join("");
   return `<div class="custom-room">
@@ -302,7 +410,7 @@ function renderModules() {
   const widthChips = WIDTHS.map((w) => {
     const ok = widths.includes(w);
     const fits = w <= g.free + 0.001;
-    return `<button class="chip ${ui.width === w ? "on" : ""} ${ok && !fits ? "nofit" : ""}" data-width="${w}" ${ok ? "" : "disabled"}>${w}"</button>`;
+    return `<button class="chip ${ui.width === w ? "on" : ""} ${ok && !fits ? "nofit" : ""}" data-width="${w}" ${ok ? "" : "disabled"} ${ok && !fits ? `title="Wider than the ${g.free}&quot; left on this wall" aria-label="${w} inches, wider than the space left"` : ""}>${w}"</button>`;
   }).join("");
   const preview = custom ? { code: customCode(ui.width, ui.depth), price: null } : moduleInfo({ style: ui.style, w: ui.width, depth: ui.depth, hinge: "L" });
   const fill = custom ? [] : fillWidths(Math.max(0, g.free), widths);
@@ -313,6 +421,8 @@ function renderModules() {
     ? `<button class="btn ghost full filler-btn" id="fillerBtn">Close the ${g.free}" gap with ${gapFill.length === 2 ? `two fillers, ${gapFill[1]}" and ${gapFill[0]}" at each end` : `a ${gapFill[0]}" filler`}</button>`
     : "";
   const clash = clashSet(d);
+  // The same options as the right-click menu, for the keyboard and for touch.
+  const moreBtn = `<button class="mini-btn" data-act="more" aria-haspopup="dialog" title="More options: depth, duplicate, fillers, move to another wall">More…</button>`;
   const list = d.walls[ui.wall].modules.map((m, i) => {
     const info = moduleInfo(m);
     const bad = clash.has(`${ui.wall}:${i}`) ? " clash" : "";
@@ -322,7 +432,7 @@ function renderModules() {
       return `<li class="${sel ? "sel" : ""} filler-row${bad}" data-index="${i}">
       ${icon(info.look, Math.max(m.w, 3))}
       <div class="meta"><b>${info.code}</b><span>Filler strip · ${money(info.price)}</span>
-        <div class="row-ctl"><label class="fw">Width <input type="number" min="${FILLER_MIN}" max="${FILLER_MAX}" step="0.25" value="${m.w}" data-act="fwidth"> in</label></div></div>
+        <div class="row-ctl"><label class="fw">Width <input type="number" min="${FILLER_MIN}" max="${FILLER_MAX}" step="0.25" value="${m.w}" data-act="fwidth"> in</label>${moreBtn}</div></div>
       <div class="order">
         <button class="icon-btn" data-act="left" title="Move left" ${i === 0 ? "disabled" : ""}>‹</button>
         <button class="icon-btn" data-act="right" title="Move right" ${i === d.walls[ui.wall].modules.length - 1 ? "disabled" : ""}>›</button>
@@ -340,7 +450,7 @@ function renderModules() {
         <div class="row-ctl">
           <select data-act="style">${styleOpts}</select>
           <select data-act="width" title="Width">${widthOpts}</select>${hinge}
-          <button class="mini-btn" data-act="interior" title="Choose shelves, rods, drawers and doors">Interior…</button>
+          <button class="mini-btn" data-act="interior" title="Choose shelves, rods, drawers and doors">Interior…</button>${moreBtn}
         </div></div>
       <div class="order">
         <button class="icon-btn" data-act="left" title="Move left" ${i === 0 ? "disabled" : ""}>‹</button>
@@ -380,12 +490,19 @@ function crownHtml(d) {
 }
 
 // ---- summary ---------------------------------------------------------------------------
+let spokenState = null; // price and problems as last read out
 function renderSummary() {
   const d = D();
   const items = lineItems(d);
   const total = totalPrice(d);
   const warn = problems(d);
   const parts = partsList(d);
+  const words = describeDesign(d);
+  $("#view3d").setAttribute("aria-label", `3D picture of the closet. ${words.short} The full description is under “Read this design as text”.`);
+  // say what changed, but not on the first draw
+  const state = `${total}|${warn.join("|")}`;
+  if (spokenState !== null && state !== spokenState) announce(`Estimated price ${money(total)}.${warn.length ? ` ${warn.length === 1 ? "1 problem" : `${warn.length} problems`} to fix: ${warn[0]}` : ""}`);
+  spokenState = state;
   $("#total").textContent = money(total);
   $("#summary").innerHTML = `
     <div class="total-card"><span>Estimated MSRP</span><b>${money(total)}</b>
@@ -394,9 +511,12 @@ function renderSummary() {
     <button class="btn primary full" id="sendBtn2" ${items.length ? "" : "disabled"}>Send design to Artisan</button>
     <h3>Your closet <small>${items.filter((it) => !it.crown).length} module${items.filter((it) => !it.crown).length === 1 ? "" : "s"}</small></h3>
     <ul class="lines">${items.map((it) => `<li><span><b>${it.code}</b><i>${esc(it.wall)} · ${esc(it.name)}</i></span><em>${money(it.price)}</em></li>`).join("") || `<li class="empty">Nothing added yet.</li>`}</ul>
-    <details><summary>Parts list (${parts.reduce((a, p) => a + p.qty, 0)} parts)</summary>
+    <details data-keep="parts" ${ui.open.parts ? "open" : ""}><summary>Parts list (${parts.reduce((a, p) => a + p.qty, 0)} parts)</summary>
       <table class="parts"><thead><tr><th>Part</th><th>Qty</th><th>Total</th></tr></thead>
       <tbody>${parts.map((p) => `<tr><td>${esc(p.part)}</td><td>${p.qty}</td><td>${money(p.total)}</td></tr>`).join("")}</tbody></table>
+    </details>
+    <details class="words" data-keep="words" ${ui.open.words ? "open" : ""}><summary>Read this design as text</summary>
+      <ul>${words.lines.map((l) => `<li>${esc(l)}</li>`).join("")}<li>Estimated MSRP ${money(total)}${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}.</li></ul>
     </details>
     <div class="side-actions">
       ${ownDesign() ? `<button class="btn ghost" id="ownBtn" title="The design you had before you opened a shared link">Back to my own design</button>` : ""}
@@ -408,8 +528,11 @@ function renderSummary() {
 function render() {
   if (menuAt && !menuOk()) closeMenu();
   if (ui.selected && !(walls().includes(ui.selected.wall) && D().walls[ui.selected.wall].modules[ui.selected.index])) ui.selected = null;
-  $("#panel").innerHTML = renderSpace() + renderModules();
-  renderSummary();
+  keepFocus(() => {
+    $("#panel").innerHTML = renderSpace() + renderModules();
+    renderSummary();
+  });
+  polish($("#panel"));
   if (ui.view === "3d") scene.update(D(), { doorsOpen: ui.doorsOpen, selected: ui.selected, sketch: ui.sketch });
   else drawDrawings();
   renderTools();
@@ -419,7 +542,10 @@ function render() {
   document.querySelectorAll(".only3d").forEach((b) => b.classList.toggle("off3d", ui.view !== "3d"));
   $("#lookBtn").textContent = ui.look ? "Back to overview" : "Look around";
   $("#lookBtn").classList.toggle("active", ui.look);
+  $("#lookBtn").setAttribute("aria-pressed", ui.look);
   $("#sketchBtn").classList.toggle("active", ui.sketch);
+  $("#sketchBtn").setAttribute("aria-pressed", ui.sketch);
+  $("#doorsBtn").setAttribute("aria-pressed", ui.doorsOpen);
   $("#motionBtn").hidden = !(ui.look && TOUCH);
   $("#motionBtn").textContent = scene.motion ? "Stop phone motion" : "Use phone motion";
   $("#shotBtn").textContent = ui.shots.length ? `Add view to PDF (${ui.shots.length})` : "Add view to PDF";
@@ -429,11 +555,15 @@ function render() {
     : ui.look ? (scene.motion ? "Move your phone to look around" : "Drag to look around")
     : TOUCH ? "Drag to turn · hold a module to move it or change it"
     : "Drag a module to move it · right-click it to change it · drag the room to turn";
-  document.querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === ui.view));
+  document.querySelectorAll("[data-view]").forEach((b) => { b.classList.toggle("on", b.dataset.view === ui.view); b.setAttribute("aria-pressed", b.dataset.view === ui.view); });
 }
 
 // ---- view tools: camera views, measuring, zoom ------------------------------------------
 function renderTools() {
+  keepFocus(drawTools);
+  polish($("#tools"));
+}
+function drawTools() {
   const t = $("#tools");
   const btn = (attrs, label, on, title) => `<button type="button" class="tb${on ? " on" : ""}" ${attrs} title="${esc(title)}">${label}</button>`;
   const ruler = `<svg viewBox="0 0 16 16" class="ico"><path d="M1.5 10.5l9-9 4 4-9 9z M4 8l1.5 1.5 M6 6l2 2 M8 4l1.5 1.5"/></svg>`;
@@ -522,6 +652,8 @@ function drawDrawings() {
     svg.dataset.vb0 = svg.getAttribute("viewBox");
     const vb = ui.vb[svg.closest("figure").dataset.key];
     if (vb) { svg.setAttribute("viewBox", vb.join(" ")); svg.classList.add("zoomed"); }
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", `Drawing: ${svg.closest("figure").querySelector("figcaption")?.textContent.trim() || "closet"}. The same information is under “Read this design as text”.`);
   });
 }
 
@@ -728,7 +860,10 @@ document.addEventListener("keydown", (e) => {
   if (mod && k === "z") { e.preventDefault(); return travel(e.shiftKey ? 1 : -1); }
   if (mod && k === "y") { e.preventDefault(); return travel(1); }
   if (mod || e.altKey) return;
-  if (k === "m") return setMeasure(!ui.measure);
+  // Letter shortcuts act only from the pictures or the cabinet list, so a stray letter on some other control does nothing.
+  const letters = e.target === document.body || !!e.target.closest?.(".stage, .mods");
+  if (k === "m") { if (letters) setMeasure(!ui.measure); return; }
+  if (k === "d" && !letters) return;
   const sel = ui.selected;
   if (!sel || !D().walls[sel.wall]?.modules[sel.index]) return;
   const act = { delete: "remove", backspace: "remove", arrowleft: "left", arrowright: "right", d: "dup" }[k];
@@ -782,6 +917,7 @@ $("#panel").addEventListener("click", (e) => {
   if (b.dataset.delopen) { d.openings.splice(+b.dataset.delopen, 1); return commit({ room: true }); }
   if (b.dataset.delob) { d.obstacles.splice(+b.dataset.delob, 1); return commit({ room: true }); }
   if (b.dataset.act === "interior") { const li = b.closest(".mods li"); return openInterior({ wall: ui.wall, index: +li.dataset.index }); }
+  if (b.dataset.act === "more") { const li = b.closest(".mods li"), r = b.getBoundingClientRect(); return openMenu({ wall: ui.wall, index: +li.dataset.index }, r.left, r.bottom + 4); }
   if (b.dataset.wallcolor) { d.room.wall = b.dataset.wallcolor; return commit(); }
   if (b.dataset.crown !== undefined) { d.crown = b.dataset.crown || null; return commit(); }
   if (b.dataset.floor) { d.room.floor = b.dataset.floor; return commit(); }
@@ -802,6 +938,7 @@ $("#panel").addEventListener("click", (e) => {
     d.walls[ui.wall].modules.push(m);
     const at = { wall: ui.wall, index: d.walls[ui.wall].modules.length - 1 };
     ui.selected = at;
+    ui.say = `${moduleInfo(m).code} added to ${wallRef(ui.wall)}.`;
     if (commit() && custom) openInterior(at);
     return;
   }
@@ -872,7 +1009,8 @@ function modAction(at, act, value) {
   const m = mods?.[i];
   if (!m) return null;
   let to = { ...at };
-  if (act === "remove") { mods.splice(i, 1); ui.selected = null; return null; }
+  const code = moduleInfo(m).code, wallName = wallRef(at.wall);
+  if (act === "remove") { mods.splice(i, 1); ui.selected = null; ui.say = `${code} removed from ${wallName}.`; return null; }
   if (act === "left" && i > 0) { [mods[i - 1], mods[i]] = [mods[i], mods[i - 1]]; to.index = i - 1; }
   if (act === "right" && i < mods.length - 1) { [mods[i + 1], mods[i]] = [mods[i], mods[i + 1]]; to.index = i + 1; }
   if (act === "hinge") m.hinge = m.hinge === "R" ? "L" : "R";
@@ -904,6 +1042,12 @@ function modAction(at, act, value) {
     if (old) toast(`${old} isn’t made ${DEPTHS[value].label}, so it became ${styleById[m.style].name.toLowerCase()}.`);
   }
   ui.selected = to; ui.wall = to.wall;
+  // for screen readers: where the cabinet is now (read out once the change is accepted)
+  const n = d.walls[to.wall].modules.length;
+  if (act === "left" || act === "right") ui.say = `${code} is now number ${to.index + 1} of ${n} on ${wallName}.`;
+  if (act === "dup") ui.say = `${code} duplicated. ${n} cabinets on ${wallName}.`;
+  if (act === "towall") ui.say = `${code} moved to ${wallRef(to.wall)}.`;
+  if (act === "addfiller") ui.say = `Filler added ${value === "L" ? "left" : "right"} of ${code}.`;
   return to;
 }
 
@@ -941,10 +1085,15 @@ function renderInterior() {
   const bottom = c.drawers ? "drawers" : c.shoe ? "shoe" : "none";
   const list = (k, label) => c[k].map((y, i) => lockedShelf(y)
     ? `<div class="iv-item locked"><span>Shelf over the drawers</span><span>${y}"</span></div>`
-    : `<div class="iv-item"><span>${label}</span>${num(`step="${SNAP}" data-iv="${k}" data-i="${i}"`, y)}<button class="icon-btn del" data-iv="del" data-k="${k}" data-i="${i}" title="Remove">×</button></div>`).join("");
+    : `<div class="iv-item"><span>${label}</span>${num(`step="${SNAP}" data-iv="${k}" data-i="${i}" aria-label="${label} ${i + 1} height from the floor, inches"`, y)}<button class="icon-btn del" data-iv="del" data-k="${k}" data-i="${i}" title="Remove" aria-label="Remove ${label.toLowerCase()} ${i + 1} at ${y} inches">×</button></div>`).join("");
+  keepFocus(() => drawInterior(list, { w, depth, c, probs, info, parts, price, bottom }));
+  polish($("#ivBody"));
+  $("#ivApply").disabled = probs.length > 0;
+}
+function drawInterior(list, { w, depth, c, probs, info, parts, price, bottom }) {
   $("#ivBody").innerHTML = `
-    <div class="iv-draw"><svg id="ivSvg" viewBox="-4 -5 ${w + 16} ${HEIGHT + 9}"><g id="ivG">${ivGraphic()}</g></svg>
-      <p class="tiny">Drag a shelf or rod to move it. Heights are from the floor.</p></div>
+    <div class="iv-draw"><svg id="ivSvg" aria-hidden="true" viewBox="-4 -5 ${w + 16} ${HEIGHT + 9}"><g id="ivG">${ivGraphic()}</g></svg>
+      <p class="tiny">Drag a shelf or rod to move it, or type its height in the list. Heights are from the floor.</p></div>
     <div class="iv-ctl">
       <div class="ctx-head"><b>${info.code}</b><span>${info.custom ? "" : `Same as the catalog ${esc(info.name.toLowerCase())} · `}${w}" wide · ${DEPTHS[depth].label} · ${money(price)}</span></div>
       <label class="ctx-row"><span>Start from a catalog style</span><select data-iv="from"><option value="">Choose…</option>
@@ -957,10 +1106,9 @@ function renderInterior() {
         ${list("shelves", "Shelf") || `<p class="tiny">No shelves.</p>`}</div>
       <div class="iv-list"><div class="iv-lh"><b>Hanging rods</b><button class="btn ghost sm" data-iv="add" data-k="rods">+ Rod</button></div>
         ${list("rods", "Rod") || `<p class="tiny">No rods.</p>`}</div>
-      ${probs.length ? probs.map((p) => `<p class="warn">${esc(p)}</p>`).join("")
-        : `<p class="ok">Made from ${parts.reduce((a, [, q]) => a + q, 0)} Artisan catalog parts.</p>`}
+      <div role="status">${probs.length ? probs.map((p) => `<p class="warn">${esc(p)}</p>`).join("")
+        : `<p class="ok">Made from ${parts.reduce((a, [, q]) => a + q, 0)} Artisan catalog parts.</p>`}</div>
     </div>`;
-  $("#ivApply").disabled = probs.length > 0;
 }
 // Put a new shelf or rod in the biggest open space that can take it. Returns false if none can.
 function ivAdd(k) {
@@ -1048,7 +1196,12 @@ $("#ivApply").addEventListener("click", () => {
 
 // ---- right-click menu ----------------------------------------------------------------------
 let menuAt = null;
-function closeMenu() { $("#ctx").hidden = true; menuAt = null; }
+function closeMenu() {
+  const el = $("#ctx");
+  const had = !el.hidden && el.contains(document.activeElement);
+  el.hidden = true; menuAt = null;
+  if (had) ($("#panel .mods li.sel [data-act=more]") || $("#addBtn"))?.focus({ preventScroll: true }); // back to where the keyboard was
+}
 function openMenu(at, x, y) {
   menuAt = at;
   if (!at.corner) { ui.selected = { wall: at.wall, index: at.index }; ui.wall = at.wall; render(); }
@@ -1058,8 +1211,16 @@ function openMenu(at, x, y) {
   const r = el.getBoundingClientRect();
   el.style.left = `${Math.max(8, Math.min(x, innerWidth - r.width - 8))}px`;
   el.style.top = `${Math.max(8, Math.min(y, innerHeight - r.height - 8))}px`;
+  [...el.querySelectorAll("select, button, input")].find(canFocus)?.focus({ preventScroll: true });
 }
 function renderMenu() {
+  keepFocus(drawMenu);
+  if (!menuAt) return;
+  const el = $("#ctx");
+  el.setAttribute("aria-label", `Options for ${el.querySelector(".ctx-head b")?.textContent || "this cabinet"}`);
+  polish(el);
+}
+function drawMenu() {
   const d = D();
   const at = menuAt;
   if (!at) return;
@@ -1155,6 +1316,15 @@ $("#ctx").addEventListener("change", (e) => {
 });
 document.addEventListener("pointerdown", (e) => { if (!$("#ctx").hidden && !e.target.closest("#ctx") && !e.target.closest("#view3d")) closeMenu(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+// Tab stays inside the open menu; Escape closes it and returns to the list.
+$("#ctx").addEventListener("keydown", (e) => {
+  if (e.key !== "Tab") return;
+  const items = [...$("#ctx").querySelectorAll("select, button, input")].filter(canFocus);
+  const edge = e.shiftKey ? items[0] : items[items.length - 1];
+  if (document.activeElement !== edge) return;
+  e.preventDefault();
+  (e.shiftKey ? items[items.length - 1] : items[0])?.focus();
+});
 addEventListener("resize", closeMenu);
 
 $("#panel").addEventListener("change", (e) => {
@@ -1307,6 +1477,7 @@ $("#photoBtn").addEventListener("click", () => {
 });
 $("#photoDownload").addEventListener("click", () => download($("#photoImg").src, "artisan-closet.png"));
 
+$("#summary").addEventListener("toggle", (e) => { const k = e.target.dataset?.keep; if (k) ui.open[k] = e.target.open; }, true);
 $("#summary").addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
@@ -1445,6 +1616,7 @@ function download(url, name) {
 let toastTimer;
 function toast(msg) {
   const t = $("#toast");
+  announce(msg);
   t.textContent = msg;
   t.hidden = false;
   clearTimeout(toastTimer);

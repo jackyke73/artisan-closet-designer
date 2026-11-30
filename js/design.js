@@ -1,6 +1,7 @@
 // The design: room, walls, modules, corners. Pure data and math, no DOM.
 import { DEPTHS, HEIGHT, styleById, cornerByCode, cornerParts, cornerCode, CORNER_INTERIORS, FILLER_MAX, FILLER_MIN, clampFiller, customLook, customParts, customCode, customName, normalizeCustom, customFromLook, STYLES, CROWNS, CROWN_STICK, WIDTHS } from "./catalog.js";
 import { priceOf } from "./pricing.js";
+import { fmtIn } from "./units.js";
 
 // A reach-in has cabinets on its back wall only. A walk-in can have cabinets
 // on any mix of its left, back and right walls; the front wall has the entry.
@@ -931,4 +932,66 @@ export function decode(text) {
     .filter((b) => isObj(b) && own(OBSTACLE_DEFAULTS, b.kind))
     .map((b) => tidyObstacle({ kind: b.kind, x: b.x, z: b.z, w: b.w, d: b.d, bottom: b.bottom }));
   return d;
+}
+
+// ---- the design in words ------------------------------------------------------------------
+// For people who can't use the pictures: the room, then each wall's cabinets in order.
+// Returns { short, lines }. `short` is one sentence; `lines` is the full description.
+export function describeDesign(design) {
+  const d = design;
+  const geo = wallGeometry(d);
+  const walls = activeWalls(d);
+  const custom = isCustom(d);
+  const inches = (n) => fmtIn(+(+n).toFixed(2), { feet: false });
+  const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const lines = [];
+
+  const room = custom
+    ? `Custom room with ${d.shape.ids.length} walls, ${inches(shapeBox(d).W)} by ${inches(shapeBox(d).D)} overall`
+    : isWalk(d)
+      ? `${layoutName(d)}. The room is ${inches(d.walls.back.width)} wide and ${inches(roomDepth(d))} deep`
+      : `${layoutName(d)} closet, ${inches(d.walls.back.width)} wide`;
+  lines.push(`${room}, with a ${inches(d.ceiling)} ceiling.`);
+
+  let count = 0;
+  for (const side of ["left", "right"]) {
+    const c = cornerOn(d, side);
+    if (!c) continue;
+    const info = cornerInfo(c);
+    count++;
+    lines.push(`Back-${side} corner: ${info.name}, part ${info.code}.`);
+  }
+  for (const k of walls) {
+    const mods = d.walls[k].modules;
+    const order = custom ? "in order along the wall" : k === "back" ? "from left to right" : "from the back of the room toward the front";
+    const free = +geo[k].free.toFixed(2);
+    const room = free > 0 ? ` ${inches(free)} of the wall is left open.` : free < 0 ? ` The cabinets are ${inches(-free)} too wide for the wall.` : " The wall is full.";
+    if (!mods.length) { lines.push(`${WALL_NAMES[k]}: no cabinets yet.`); continue; }
+    count += mods.filter((m) => !styleById[m.style].filler).length;
+    const list = mods.map((m) => {
+      const info = moduleInfo(m);
+      return styleById[m.style].filler ? `a ${inches(m.w)} filler strip` : `${info.name}, ${inches(m.w)} wide, part ${info.code}`;
+    });
+    lines.push(`${WALL_NAMES[k]}, ${order}: ${list.join("; ")}.${room}`);
+  }
+
+  const crown = crownItem(d);
+  lines.push(crown ? `Crown moulding: ${CROWNS[d.crown].name}, about ${Math.ceil(crown.inches / 12)} feet. With it the closet is ${inches(cabinetTop(d))} tall.` : `No crown moulding. The cabinets are ${inches(HEIGHT)} tall.`);
+
+  const shown = d.openings.filter((o) => custom || isWalk(d) || o.wall === "back");
+  for (const o of shown) {
+    const from = custom ? "the start of the wall" : o.wall === "left" || o.wall === "right" ? "the back" : "the left";
+    const extra = o.kind === "window" ? `, with its sill ${inches(o.sill)} from the floor` : o.swing === "out" ? ", opening outward or sliding" : ", swinging into the closet";
+    lines.push(`${o.kind === "window" ? "Window" : "Door"} on ${wallRef(o.wall)}: ${inches(o.w)} wide and ${inches(o.h)} high, ${inches(o.at)} from ${from}${extra}.`);
+  }
+  for (const b of d.obstacles) {
+    lines.push(`${b.kind === "column" ? "Column" : `Soffit with its underside at ${inches(b.bottom)}`}: ${inches(b.w)} by ${inches(b.d)}, ${inches(b.x)} from the left and ${inches(b.z)} from the back.`);
+  }
+  if (d.slope && !custom) lines.push(`Sloped ceiling: it comes down to ${inches(d.slope.knee)} at ${wallRef(d.slope.wall)} over ${inches(d.slope.run)}.`);
+
+  const probs = problems(d);
+  lines.push(probs.length ? `${plural(probs.length, "problem")} to fix: ${probs.join(" ")}` : "No problems found.");
+
+  const short = `${custom ? "Custom room" : layoutName(d)} with ${plural(count, "cabinet")} on ${plural(walls.length, "wall")}${crown ? ` and ${CROWNS[d.crown].name.toLowerCase()} crown moulding` : ""}${probs.length ? `. ${plural(probs.length, "problem")} to fix` : ""}.`;
+  return { short, lines };
 }

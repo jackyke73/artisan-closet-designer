@@ -39,6 +39,7 @@ function onFrame(o, f, t) {
   o.position.set(f.A[0] + f.u[0] * t, 0, f.A[1] + f.u[1] * t);
 }
 
+const CALM = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
 const OPEN_ANGLE = 1.75; // about 100 degrees
 const EYE = 63;           // standing eye height for the look-around view, inches
 const ORBIT_FOV = 38, LOOK_FOV = 74;
@@ -633,7 +634,7 @@ export class ClosetScene {
   }
 
   _moveTo(pos, target, instant) {
-    if (instant) {
+    if (instant || CALM.matches) { // no camera swing for people who asked their device for less motion
       this.tween = null;
       this.camera.position.copy(pos);
       this.controls.target.copy(target);
