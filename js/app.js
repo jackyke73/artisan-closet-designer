@@ -1,5 +1,5 @@
 import { CROWNS, STYLES, GROUPS, DEPTHS, WIDTHS, CORNERS, CORNER_INTERIORS, styleById, allowedWidths, fillWidths, HEIGHT, FILLER_MIN, FILLER_MAX, clampFiller, customFromLook, normalizeCustom, customProblems, customLook, customParts, customCode, customName, SNAP, DRAWER_TOP, SHOE_TOP, TOE, T, CUSTOM_SHOE_WIDTHS, ROD_DROP, MIN_GAP } from "./catalog.js";
-import { clashSet, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, tidyOpening, tidyObstacle, newProblems, describeDesign } from "./design.js";
+import { clashSet, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, tidyOpening, tidyObstacle, newProblems, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall } from "./design.js";
 import { priceOf } from "./pricing.js";
 import { money, PRICES_ARE_SAMPLE } from "./pricing.js";
 import { elevationsHtml, drawModule, wallSvg } from "./elevation.js";
@@ -458,6 +458,13 @@ function renderModules() {
         <button class="icon-btn del" data-act="remove" title="Remove">×</button>
       </div></li>`;
   }).join("");
+  // whole-wall shortcuts: copy this wall onto the one opposite, or turn its run around
+  const n = d.walls[ui.wall].modules.length;
+  const opp = mirrorTarget(d, ui.wall);
+  const wallActs = n ? `<div class="wall-acts">
+      ${opp ? `<button class="btn ghost sm" data-mirror="${ui.wall}" title="Replaces the cabinets on the ${WALL_NAMES[opp].toLowerCase()} with a mirror image of this wall. Undo brings them back.">Mirror onto the ${WALL_NAMES[opp].toLowerCase()}</button>` : ""}
+      ${n > 1 ? `<button class="btn ghost sm" data-flip="${ui.wall}" title="First cabinet becomes last, and door hinges swap sides">Reverse the order</button>` : ""}
+    </div>` : "";
   return `
     <section class="step"><h2><b>2</b>Add modules</h2>
       <div class="tabs">${tabs}</div>
@@ -474,6 +481,7 @@ function renderModules() {
       ${fillerBtn}
       <h3>On this wall</h3>
       ${list ? `<ul class="mods">${list}</ul>` : `<p class="empty">No modules yet. Pick one above and add it.</p>`}
+      ${wallActs}
       ${crownHtml(d)}
     </section>`;
 }
@@ -498,6 +506,14 @@ function renderSummary() {
   const warn = problems(d);
   const parts = partsList(d);
   const words = describeDesign(d);
+  const st = storageSummary(d);
+  const ft = (n) => `${+(n / 12).toFixed(1)} ft`;
+  const holds = [
+    st.rods && ["Hanging", ft(st.hangIn), `${st.rods} rod${st.rods === 1 ? "" : "s"}`],
+    st.shelves && ["Shelves", st.shelves, `${ft(st.shelfIn)} of shelf`],
+    st.drawers && ["Drawers", st.drawers, ""],
+    st.shoePairs && ["Shoes", `about ${st.shoePairs} pairs`, `${st.shoeShelves} slanted shelves`],
+  ].filter(Boolean);
   $("#view3d").setAttribute("aria-label", `3D picture of the closet. ${words.short} The full description is under “Read this design as text”.`);
   // say what changed, but not on the first draw
   const state = `${total}|${warn.join("|")}`;
@@ -511,6 +527,7 @@ function renderSummary() {
     <button class="btn primary full" id="sendBtn2" ${items.length ? "" : "disabled"}>Send design to Artisan</button>
     <h3>Your closet <small>${items.filter((it) => !it.crown).length} module${items.filter((it) => !it.crown).length === 1 ? "" : "s"}</small></h3>
     <ul class="lines">${items.map((it) => `<li><span><b>${it.code}</b><i>${esc(it.wall)} · ${esc(it.name)}</i></span><em>${money(it.price)}</em></li>`).join("") || `<li class="empty">Nothing added yet.</li>`}</ul>
+    ${holds.length ? `<h3>Storage</h3><dl class="storage">${holds.map(([k, v, note]) => `<div><dt>${k}</dt><dd>${v}${note ? ` <small>${note}</small>` : ""}</dd></div>`).join("")}</dl>` : ""}
     <details data-keep="parts" ${ui.open.parts ? "open" : ""}><summary>Parts list (${parts.reduce((a, p) => a + p.qty, 0)} parts)</summary>
       <table class="parts"><thead><tr><th>Part</th><th>Qty</th><th>Total</th></tr></thead>
       <tbody>${parts.map((p) => `<tr><td>${esc(p.part)}</td><td>${p.qty}</td><td>${money(p.total)}</td></tr>`).join("")}</tbody></table>
@@ -946,6 +963,21 @@ $("#panel").addEventListener("click", (e) => {
     const g = wallGeometry(d)[ui.wall];
     for (const w of fillWidths(g.free, allowedWidths(ui.style, ui.depth))) d.walls[ui.wall].modules.push({ style: ui.style, w, depth: ui.depth, hinge: "L" });
     addFillers(d, ui.wall);
+    return commit();
+  }
+  if (b.dataset.mirror) {
+    const had = d.walls[mirrorTarget(d, b.dataset.mirror)]?.modules.length;
+    const to = mirrorWall(d, b.dataset.mirror);
+    if (!to) return;
+    ui.selected = null;
+    ui.say = `The ${WALL_NAMES[to].toLowerCase()} now mirrors the ${WALL_NAMES[b.dataset.mirror].toLowerCase()}.`;
+    if (commit()) toast(`The ${WALL_NAMES[to].toLowerCase()} now mirrors the ${WALL_NAMES[b.dataset.mirror].toLowerCase()}.${had ? " Undo brings back what was there." : ""}`);
+    return;
+  }
+  if (b.dataset.flip) {
+    flipWall(d, b.dataset.flip);
+    ui.selected = null;
+    ui.say = `${WALL_NAMES[b.dataset.flip]} reversed.`;
     return commit();
   }
   if (b.id === "fillerBtn") {

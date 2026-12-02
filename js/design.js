@@ -1,5 +1,5 @@
 // The design: room, walls, modules, corners. Pure data and math, no DOM.
-import { DEPTHS, HEIGHT, styleById, cornerByCode, cornerParts, cornerCode, CORNER_INTERIORS, FILLER_MAX, FILLER_MIN, clampFiller, customLook, customParts, customCode, customName, normalizeCustom, customFromLook, STYLES, CROWNS, CROWN_STICK, WIDTHS } from "./catalog.js";
+import { T, DEPTHS, HEIGHT, styleById, cornerByCode, cornerParts, cornerCode, CORNER_INTERIORS, FILLER_MAX, FILLER_MIN, clampFiller, customLook, customParts, customCode, customName, normalizeCustom, customFromLook, STYLES, CROWNS, CROWN_STICK, WIDTHS } from "./catalog.js";
 import { priceOf } from "./pricing.js";
 import { fmtIn } from "./units.js";
 
@@ -989,9 +989,76 @@ export function describeDesign(design) {
   }
   if (d.slope && !custom) lines.push(`Sloped ceiling: it comes down to ${inches(d.slope.knee)} at ${wallRef(d.slope.wall)} over ${inches(d.slope.run)}.`);
 
+  const st = storageSummary(d);
+  const feet = (n) => `${+(n / 12).toFixed(1)} feet`;
+  const holds = [
+    st.rods ? `${feet(st.hangIn)} of hanging rod` : "",
+    st.shelves ? `${plural(st.shelves, "shelf", "shelves")}, ${feet(st.shelfIn)} in all` : "",
+    st.drawers ? plural(st.drawers, "drawer") : "",
+    st.shoePairs ? `shoe shelves for about ${plural(st.shoePairs, "pair")}` : "",
+  ].filter(Boolean);
+  if (holds.length) lines.push(`Storage: ${holds.join("; ")}.`);
+
   const probs = problems(d);
   lines.push(probs.length ? `${plural(probs.length, "problem")} to fix: ${probs.join(" ")}` : "No problems found.");
 
   const short = `${custom ? "Custom room" : layoutName(d)} with ${plural(count, "cabinet")} on ${plural(walls.length, "wall")}${crown ? ` and ${CROWNS[d.crown].name.toLowerCase()} crown moulding` : ""}${probs.length ? `. ${plural(probs.length, "problem")} to fix` : ""}.`;
   return { short, lines };
+}
+
+// ---- storage summary ------------------------------------------------------------------------
+// What the closet holds, counted from the interiors: hanging length, shelves, drawers, shoes.
+// Hanging and shelf lengths are the inside width of each cabinet. Shoe pairs are an estimate.
+export const SHOE_TIERS = 5;      // slanted shelves in a shoe rack
+export const SHOE_PAIR_WIDTH = 7.5; // inches of shelf one pair takes, side by side
+export function storageSummary(design) {
+  const s = { hangIn: 0, rods: 0, shelves: 0, shelfIn: 0, drawers: 0, shoeShelves: 0, shoePairs: 0 };
+  const add = (look, inside) => {
+    const rods = (look.rods || []).length, shelves = (look.shelves || []).length;
+    s.rods += rods; s.hangIn += rods * inside;
+    s.shelves += shelves; s.shelfIn += shelves * inside;
+    if (look.drawers) s.drawers += 3;
+    if (look.shoe) { s.shoeShelves += SHOE_TIERS; s.shoePairs += SHOE_TIERS * Math.max(1, Math.floor(inside / SHOE_PAIR_WIDTH)); }
+  };
+  for (const k of activeWalls(design)) {
+    for (const m of design.walls[k].modules) {
+      if (styleById[m.style].filler) continue;
+      add(moduleInfo(m).look, m.w - 2 * T);
+    }
+  }
+  for (const side of ["left", "right"]) {
+    const c = cornerOn(design, side);
+    if (!c) continue;
+    const cc = cornerByCode[c.code];
+    // a corner unit has a rod (or shelf) along each of its two wings
+    const look = cornerInfo(c).look, wing = cc.size - DEPTHS[cc.depth].inches - T;
+    add({ rods: [...(look.rods || []), ...(look.rods || [])], shelves: look.shelves }, wing);
+  }
+  s.hangIn = +s.hangIn.toFixed(2); s.shelfIn = +s.shelfIn.toFixed(2);
+  return s;
+}
+
+// ---- mirror and flip ------------------------------------------------------------------------
+// Cabinets on a side wall run from the back of the room to the front, so the wall opposite takes
+// the same order with each door hinged on the other side.
+const flipped = (m) => ({ ...JSON.parse(JSON.stringify(m)), hinge: m.hinge === "R" ? "L" : "R" });
+export const OPPOSITE = { left: "right", right: "left" };
+// The wall that `k` can be mirrored onto, or null.
+export function mirrorTarget(design, k) {
+  const to = OPPOSITE[k];
+  return !isCustom(design) && isWalk(design) && to && design.cab[k] && design.cab[to] ? to : null;
+}
+export function mirrorWall(design, from) {
+  const to = mirrorTarget(design, from);
+  if (!to) return null;
+  design.walls[to].modules = design.walls[from].modules.map(flipped);
+  design.walls[to].depth = design.walls[from].depth;
+  return to;
+}
+// Turn one wall's run around: first cabinet becomes last, hinges swap sides.
+export function flipWall(design, k) {
+  const wall = design.walls[k];
+  if (!wall) return false;
+  wall.modules = wall.modules.map(flipped).reverse();
+  return true;
 }

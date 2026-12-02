@@ -533,3 +533,11 @@ h3 small, summary small { font-size: inherit; }
 @media (forced-colors: active) {
   .mods li.sel, .card.on, .chip.on, .seg.on, .tab.on, .layout.on, .swatch.on, .crown-opt.on, .tb.on { outline: 2px solid Highlight; }
 }
+
+/* ---- whole-wall actions and the storage summary ---- */
+.wall-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.storage { margin: 0 0 6px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.storage div { border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; }
+.storage dt { font-size: 12px; color: var(--muted); }
+.storage dd { margin: 2px 0 0; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+.storage dd small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
