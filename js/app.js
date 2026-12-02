@@ -1,12 +1,13 @@
-import { CROWNS, STYLES, GROUPS, DEPTHS, WIDTHS, CORNERS, CORNER_INTERIORS, styleById, allowedWidths, fillWidths, HEIGHT, FILLER_MIN, FILLER_MAX, clampFiller, customFromLook, normalizeCustom, customProblems, customLook, customParts, customCode, customName, SNAP, DRAWER_TOP, SHOE_TOP, TOE, T, CUSTOM_SHOE_WIDTHS, ROD_DROP, MIN_GAP } from "./catalog.js";
-import { clashSet, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, tidyOpening, tidyObstacle, newProblems, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall } from "./design.js";
+import { CROWNS, STYLES, GROUPS, DEPTHS, WIDTHS, CORNERS, CORNER_INTERIORS, cornerByCode, styleById, allowedWidths, fillWidths, HEIGHT, FILLER_MIN, FILLER_MAX, clampFiller, customFromLook, normalizeCustom, customProblems, customLook, customParts, customCode, customName, SNAP, DRAWER_TOP, SHOE_TOP, TOE, T, CUSTOM_SHOE_WIDTHS, ROD_DROP, MIN_GAP, INSIDE_FLOOR, INSIDE_H } from "./catalog.js";
+import { clashSet, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, tidyOpening, tidyObstacle, newProblems, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall } from "./design.js";
 import { priceOf } from "./pricing.js";
 import { money, PRICES_ARE_SAMPLE } from "./pricing.js";
 import { elevationsHtml, drawModule, wallSvg } from "./elevation.js";
 import { planHtml } from "./plan.js";
 import { ClosetScene, VIEWS } from "./scene.js";
 import { fmtIn } from "./units.js";
-import { initAuth } from "./auth.js";
+import { initAuth, signedIn } from "./auth.js";
+import { loadLibrary, storeLibrary, find, designOf, sameDesign, addDesign, updateDesign, renameDesign, copyDesign, removeDesign, cardOf, cartOf, suggestName, cleanName, MAX_DESIGNS } from "./library.js";
 
 const SALES_EMAIL = "sales@artisancabinets.co";
 const STORE_KEY = "artisan-closet-design-v1";
@@ -18,12 +19,20 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const fromHash = location.hash.length > 1 ? decode(location.hash.slice(1)) : null;
 let saved = null;
 try { saved = decode(localStorage.getItem(STORE_KEY) || ""); } catch { /* private mode */ }
+// My designs: the saved closets of whoever is signed in (library.js). `lib.current` is the one open here.
+let owner = signedIn()?.email || null;
+let lib = loadLibrary(owner);
+const openItem = find(lib, lib.current);
 const ui = {
-  design: fromHash || saved || defaultDesign(),
+  design: fromHash || saved || designOf(openItem) || defaultDesign(),
+  docId: openItem && (!fromHash || sameDesign(openItem, fromHash)) ? openItem.id : null, // the saved design being edited, if it is one
   wall: "back",
   depth: "S",
   style: "2hr",
   width: 30,
+  fillerW: 3,       // width of the filler strip being added
+  fillerSide: "R",  // which end of the run it goes on
+  corner: { side: "left", code: "ER3090", interior: "5s" }, // the corner unit being added
   selected: null,
   open: { parts: false, words: false }, // which summary sections are unfolded
   say: null, // what the last cabinet action did, read out once the change is accepted
@@ -39,7 +48,6 @@ const ui = {
   m2pend: null,    // { key, a } first point of a drawing measurement
   grid: false,     // floor plan grid
   clear: true,     // floor plan walkway sizes
-  heights: false,  // front drawings: shelf heights on every module
   vb: {},          // zoomed drawings: { figureKey: [x, y, w, h] }
 };
 const MAX_SHOTS = 6;
@@ -49,6 +57,7 @@ if (fromHash) history.replaceState(null, "", location.pathname);
 const OWN_KEY = `${STORE_KEY}-own`;
 const openedLink = !!(fromHash && saved && encode(saved) !== encode(fromHash));
 if (openedLink) { try { localStorage.setItem(OWN_KEY, encode(saved)); } catch { /* private mode */ } }
+let viaLink = !!fromHash && !ui.docId; // looking at someone's shared design
 function ownDesign() { try { return decode(localStorage.getItem(OWN_KEY) || ""); } catch { return null; } }
 
 let dragWarned = false;
@@ -108,6 +117,7 @@ function commit({ room = false } = {}) {
   lastGood = snap();
   remember();
   try { localStorage.setItem(STORE_KEY, encode(D())); } catch { /* ignore */ }
+  syncDoc();
   render();
   if (ui.say) announce(ui.say);
   ui.say = null;
@@ -117,7 +127,7 @@ function commit({ room = false } = {}) {
 // ---- keyboard focus and screen readers ------------------------------------------------
 // Redrawing replaces a panel's HTML, which would drop the keyboard focus on every change.
 // keepFocus() remembers which control had it and hands it back to the same control afterwards.
-const FOCUS_ROOTS = ["#panel", "#summary", "#tools", "#ctx", "#ivBody", "#shotsField"];
+const FOCUS_ROOTS = ["#panel", "#summary", "#tools", "#ctx", "#ivBody", "#shotsField", "#libBody"];
 const focusSig = (el) => [el.tagName, el.id, el.name || "", ...Object.entries(el.dataset).map(([k, v]) => `${k}=${v}`).sort()].join("|");
 const focusKeys = (el) => [el.tagName, ...Object.keys(el.dataset).sort()].join("|");
 const canFocus = (el) => !el.disabled && el.getClientRects().length > 0;
@@ -237,12 +247,435 @@ function travel(step) {
   if (!walls().includes(ui.wall)) ui.wall = walls()[0];
   lastGood = snap();
   try { localStorage.setItem(STORE_KEY, encode(D())); } catch { /* ignore */ }
+  syncDoc();
   closeMenu();
   render();
   toast(step < 0 ? "Undone" : "Redone");
 }
 $("#undoBtn").addEventListener("click", () => travel(-1));
 $("#redoBtn").addEventListener("click", () => travel(1));
+
+// ---- my designs: save, open, rename, copy, delete ---------------------------------------
+const docItem = () => find(lib, ui.docId);
+const blankDesign = () => { const d = defaultDesign(); d.walls.back.modules = []; return d; };
+let baseline = encode(ui.design); // the design as it was opened, to tell whether it has been worked on
+let memLib = null;                // the list, when the browser refuses to keep it (private window, storage full)
+let libWarned = false;
+const freshLib = () => (memLib ? JSON.parse(JSON.stringify(memLib)) : loadLibrary(owner));
+// Every change re-reads the list first, so a second tab can't wipe out what this one saved.
+function saveLib(change) {
+  const fresh = freshLib();
+  const before = JSON.stringify(fresh);
+  const out = change?.(fresh);
+  if (ui.docId && !find(fresh, ui.docId)) ui.docId = null; // deleted somewhere else: carry on as an unsaved design
+  fresh.current = ui.docId;
+  lib = fresh;
+  if (JSON.stringify(fresh) === before) return out;
+  if (memLib || !storeLibrary(owner, fresh)) {
+    memLib = fresh;
+    if (!libWarned) { libWarned = true; toast("This browser isn’t keeping saved designs (private window, or its storage is full). They last until you close this tab."); }
+  }
+  return out;
+}
+const syncDoc = () => saveLib((l) => { if (ui.docId) updateDesign(l, ui.docId, D()); });
+
+// Leaving a design never loses it: one that has been worked on but not saved joins the list by itself.
+// Returns false (and says why) only when the list is full.
+let keptName = "";
+function leaveDesign() {
+  keptName = "";
+  if (ui.docId) { syncDoc(); return true; }
+  const now = encode(D());
+  const worked = lineItems(D()).length > 0 && now !== encode(defaultDesign()) && (!viaLink || now !== baseline);
+  if (!worked) return true;
+  const item = saveLib((l) => { const it = addDesign(l, D(), suggestName(l, D())); if (it) ui.docId = it.id; return it; });
+  if (!item) { libSay(`My designs is full (${MAX_DESIGNS}). Delete one to make room first.`); return false; }
+  keptName = item.name;
+  return true;
+}
+const keptNote = () => (keptName ? ` The closet you were working on is in My designs as “${keptName}”.` : "");
+
+function loadDesign(design, id) {
+  ui.design = design;
+  ui.docId = id;
+  ui.selected = null;
+  ui.shots = []; ui.m2 = {}; ui.m2pend = null; ui.vb = {}; // views, measurements and zoom belonged to the old design
+  if (!walls().includes(ui.wall)) ui.wall = walls()[0];
+  hist.list = []; hist.at = -1; // so does the undo history: undo must never write one design over another
+  lastGood = null;              // take it as it was saved
+  viaLink = false;
+  closeMenu();
+  commit();
+  baseline = encode(D());
+}
+function openDesign(id) {
+  if (id === ui.docId) return true;
+  if (!leaveDesign()) return false;
+  const item = find(lib, id);
+  const design = designOf(item);
+  if (!design) { libSay("That design is no longer in your list."); return false; }
+  loadDesign(design, id);
+  toast(`Opened “${item.name}”.${keptNote()}`);
+  return true;
+}
+function newDesign() {
+  if (!leaveDesign()) return false;
+  loadDesign(blankDesign(), null);
+  toast(`New design started.${keptNote()}`);
+  return true;
+}
+
+// One small window asks for a name, for saving the open design or renaming a saved one.
+let naming = null; // { id } to rename, {} to save the open design
+function askName(what) {
+  naming = what;
+  const item = what.id ? find(lib, what.id) : null;
+  if (what.id && !item) return;
+  const f = $("#nameForm");
+  $("#nameTitle").textContent = item ? "Rename this design" : "Save to My designs";
+  $("#nameHelp").textContent = item ? "" : "Name it after the room it’s for. After this, your changes save by themselves.";
+  $("#nameHelp").hidden = !!item;
+  $("#nameOk").textContent = item ? "Rename" : "Save";
+  f.name.value = item ? item.name : suggestName(lib, D());
+  $("#nameDlg").showModal();
+  f.name.select();
+}
+$("#nameForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = cleanName(e.target.name.value, "");
+  if (!name || !naming) return;
+  $("#nameDlg").close();
+  if (naming.id) {
+    const item = saveLib((l) => renameDesign(l, naming.id, name));
+    libSay(item ? `Renamed to “${item.name}”.` : "That design is no longer in your list.");
+  } else {
+    const item = saveLib((l) => { const it = addDesign(l, D(), name); if (it) ui.docId = it.id; return it; });
+    if (item) { viaLink = false; baseline = encode(D()); }
+    libSay(item ? `Saved as “${item.name}”. Your changes now save by themselves.` : `My designs is full (${MAX_DESIGNS}). Delete one to make room first.`);
+  }
+  naming = null;
+  render();
+  if ($("#libDlg").open) renderLib();
+});
+
+// The list itself.
+const cart = new Set();     // the designs ticked for one request to Artisan
+const thumbs = new Map();   // small pictures, by design, drawn when first needed
+let libNote = "";           // what the last action in the list did
+const libOpen = () => $("#libDlg").open;
+function libSay(msg) {
+  if (!libOpen()) return toast(msg);
+  libNote = msg;
+  announce(msg);
+}
+function openLib() {
+  libNote = "";
+  syncDoc();
+  renderLib();
+  if (!libOpen()) $("#libDlg").showModal();
+}
+function renderLib() { keepFocus(drawLib); }
+function drawLib() {
+  const cards = lib.items.map(cardOf);
+  for (const id of [...cart]) if (!find(lib, id)) cart.delete(id);
+  for (const h of [...thumbs.keys()]) if (!cards.some((c) => c.hash === h)) thumbs.delete(h);
+  const missing = cards.filter((c) => !thumbs.has(c.hash));
+  if (missing.length) {
+    for (const c of missing) thumbs.set(c.hash, scene.thumbnail(c.design));
+    scene.update(D(), { doorsOpen: ui.doorsOpen, selected: ui.selected, sketch: ui.sketch }); // put the open design back on screen
+  }
+  const chosen = cartOf(lib, [...cart]);
+  const n = chosen.cards.length;
+  const unsaved = !ui.docId && lineItems(D()).length > 0;
+  const when = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const row = (c) => {
+    const now = c.id === ui.docId, name = esc(c.name);
+    return `<li class="${now ? "now" : ""}">
+      <input type="checkbox" data-pick="${c.id}" ${cart.has(c.id) ? "checked" : ""} ${c.modules ? "" : "disabled"} aria-label="Include ${name} in the request to Artisan" title="${c.modules ? "Include in the request to Artisan" : "Nothing in this closet yet"}">
+      ${thumbs.get(c.hash) ? `<img src="${thumbs.get(c.hash)}" alt="" width="96" height="72">` : `<span class="lib-nopic"></span>`}
+      <div class="lib-meta"><span class="lib-name"><b>${name}</b>${now ? `<span class="lib-tag">Open now</span>` : ""}</span>
+        <i>${esc(c.layout)} · ${c.modules} module${c.modules === 1 ? "" : "s"} · saved ${when(c.updated)}</i></div>
+      <em>${money(c.total)}</em>
+      <div class="lib-acts">
+        <button type="button" class="btn ghost sm" data-lib="open" data-id="${c.id}" ${now ? "disabled" : ""} aria-label="Open ${name}">Open</button>
+        <button type="button" class="btn ghost sm" data-lib="rename" data-id="${c.id}" aria-label="Rename ${name}">Rename</button>
+        <button type="button" class="btn ghost sm" data-lib="copy" data-id="${c.id}" aria-label="Duplicate ${name}">Duplicate</button>
+        <button type="button" class="btn ghost sm danger" data-lib="del" data-id="${c.id}" aria-label="Delete ${name}">Delete</button>
+      </div></li>`;
+  };
+  $("#libBody").innerHTML = `
+    <p class="lib-intro">Save a closet for every room, then send the ones you want to Artisan as one request.</p>
+    ${unsaved ? `<div class="lib-unsaved"><span>${viaLink ? "The shared closet on screen isn’t in your list." : "The closet you’re working on isn’t saved yet."}</span><button type="button" class="btn dark sm" data-lib="save">Save it</button></div>` : ""}
+    ${cards.length ? `<ul class="lib">${cards.map(row).join("")}</ul>` : `<p class="lib-empty">No saved designs yet.${unsaved ? "" : " Add a cabinet to your closet, then save it here."}</p>`}
+    <p class="lib-flash" ${libNote ? "" : "hidden"}>${esc(libNote)}</p>
+    <div class="lib-foot">
+      <p class="lib-sum">${n ? `<span>${n} closet${n === 1 ? "" : "s"} in this request</span><b>${money(chosen.total)}</b>` : `<span>${cards.length ? "Tick the closets you want to send together." : ""}</span>`}</p>
+      <div class="dlg-actions">
+        <button type="button" class="btn ghost" data-lib="new">New design</button>
+        <button type="button" class="btn ghost" data-lib="close">Close</button>
+        <button type="button" class="btn primary" data-lib="send" ${n ? "" : "disabled"}>${n > 1 ? `Send ${n} closets to Artisan` : "Send to Artisan"}</button>
+      </div>
+      <p class="lib-demo">Demo: this list is kept in this browser. With a real account it follows you to any device.</p>
+    </div>`;
+}
+$("#libBody").addEventListener("change", (e) => {
+  const id = e.target.dataset?.pick;
+  if (!id) return;
+  if (e.target.checked) cart.add(id); else cart.delete(id);
+  libNote = "";
+  renderLib();
+});
+$("#libBody").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-lib]");
+  if (!b) return;
+  const act = b.dataset.lib, id = b.dataset.id;
+  const item = id ? find(lib, id) : null;
+  libNote = "";
+  if (act === "close") return $("#libDlg").close();
+  if (act === "save") return askName({});
+  if (act === "rename") return askName({ id });
+  if (act === "send") return openSend([...cart]);
+  if (act === "new") { if (newDesign()) $("#libDlg").close(); else renderLib(); return; }
+  if (act === "open") { if (openDesign(id)) $("#libDlg").close(); else renderLib(); return; }
+  if (act === "copy") {
+    const copy = saveLib((l) => copyDesign(l, id));
+    libSay(copy ? `Added “${copy.name}”.` : item ? `My designs is full (${MAX_DESIGNS}). Delete one to make room first.` : "That design is no longer in your list.");
+  }
+  let deletedAt = -1;
+  if (act === "del" && item && confirm(`Delete “${item.name}”? This can’t be undone.`)) {
+    const wasOpen = id === ui.docId;
+    deletedAt = lib.items.indexOf(item);
+    saveLib((l) => removeDesign(l, id));
+    cart.delete(id);
+    if (wasOpen) loadDesign(blankDesign(), null); // the editor doesn't keep a closet the customer just threw away
+    libSay(`Deleted “${item.name}”.`);
+  }
+  render();
+  renderLib();
+  if (deletedAt >= 0) { // the keyboard moves to the next design's name button, never onto another Delete
+    const rows = [...document.querySelectorAll(".lib li")];
+    (rows[Math.min(deletedAt, rows.length - 1)]?.querySelector('[data-lib="rename"]') || $('#libBody [data-lib="close"]')).focus();
+  }
+});
+$("#libBtn").addEventListener("click", openLib);
+
+// ---- draw the room: corner by corner, on a grid ------------------------------------------
+// The customer clicks corners (or types each wall's direction and length). Walls are always
+// square to each other; closing the outline makes it the room (applyOutline in design.js).
+const DIRS = { U: { name: "Up", arrow: "↑", v: [0, -1] }, R: { name: "Right", arrow: "→", v: [1, 0] }, D: { name: "Down", arrow: "↓", v: [0, 1] }, L: { name: "Left", arrow: "←", v: [-1, 0] } };
+const SNAPS = [[12, "1 ft"], [6, '6"'], [1, '1"']];
+const DRAW_VIEW = [-48, -36, 360, 240]; // the part of the floor on show at first, in inches
+const draw = { pts: [], closed: null, hover: null, dir: "R", snap: 6, box: [...DRAW_VIEW], msg: "" };
+const dirOf = (a, b) => (b[0] > a[0] ? "R" : b[0] < a[0] ? "L" : b[1] > a[1] ? "D" : "U");
+const segLen = (a, b) => Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]);
+
+function openDraw() {
+  Object.assign(draw, { pts: [], closed: null, hover: null, dir: "R", box: [...DRAW_VIEW], msg: "" });
+  $("#drawDlg").showModal();
+  renderDraw();
+}
+// Keep everything drawn on show, with room to carry on; the view only ever grows.
+function fitDraw() {
+  const all = draw.closed || draw.pts;
+  if (!all.length) return;
+  const pad = 60, [bx, bz, bw, bh] = draw.box;
+  const x0 = Math.min(bx, ...all.map((p) => p[0] - pad)), z0 = Math.min(bz, ...all.map((p) => p[1] - pad));
+  const x1 = Math.max(bx + bw, ...all.map((p) => p[0] + pad)), z1 = Math.max(bz + bh, ...all.map((p) => p[1] + pad));
+  let w = x1 - x0, h = z1 - z0;
+  if (w / h < 1.5) w = h * 1.5; else h = w / 1.5; // the drawing area is 3 wide by 2 high
+  draw.box = [x0 - (w - (x1 - x0)) / 2, z0 - (h - (z1 - z0)) / 2, w, h];
+}
+// Where a click at floor position (x, z) puts the next corner: square to the last wall, on the
+// snap grid, and in line with an earlier corner when it is close to one.
+function drawTarget(x, z) {
+  const g = draw.snap, grid = (v) => Math.round(v / g) * g;
+  if (!draw.pts.length) return [grid(x), grid(z)];
+  const last = draw.pts[draw.pts.length - 1];
+  const tol = draw.box[2] / 55; // about a dozen pixels
+  const near = (v, axis) => {
+    let best = grid(v);
+    for (const p of draw.pts) if (Math.abs(p[axis] - v) < tol && Math.abs(p[axis] - v) < Math.abs(best - v) + tol / 2) best = p[axis];
+    return best;
+  };
+  return Math.abs(x - last[0]) >= Math.abs(z - last[1]) ? [near(x, 0), last[1]] : [last[0], near(z, 1)];
+}
+// Why a wall to `p` can't be added, or "" when it can. `base` is the corners it would follow.
+function drawRefusal(base, p) {
+  const last = base[base.length - 1];
+  const len = segLen(last, p);
+  if (len < MIN_WALL) return `A wall has to be at least ${MIN_WALL}" long.`;
+  if (len > LIMITS.wall[1]) return `A wall can be ${LIMITS.wall[1]}" at most.`;
+  if (base.length >= LIMITS.shapeWalls) return `That is the most walls a room can have (${LIMITS.shapeWalls}).`;
+  if (wallCrosses(base, p)) return "That wall would cross one you already drew.";
+  return "";
+}
+// Add a corner. A wall that carries straight on from the last one just makes that wall longer.
+function drawAddPoint(p) {
+  if (draw.closed) return false;
+  if (!draw.pts.length) { draw.pts.push(p); draw.msg = "First corner placed. Now the next one."; return true; }
+  const n = draw.pts.length, last = draw.pts[n - 1], prev = draw.pts[n - 2];
+  if (p[0] === last[0] && p[1] === last[1]) return false;
+  const straight = prev && dirOf(prev, last) === dirOf(last, p);
+  const back = prev && ((prev[0] === last[0] && last[0] === p[0]) || (prev[1] === last[1] && last[1] === p[1])) && !straight;
+  if (back) { draw.msg = "That goes back over the last wall. Use Undo to shorten it."; return false; }
+  const base = straight ? draw.pts.slice(0, -1) : draw.pts;
+  const why = drawRefusal(base, p);
+  if (why) { draw.msg = why; return false; }
+  if (straight) draw.pts[n - 1] = p; else draw.pts.push(p);
+  draw.dir = { R: "D", D: "L", L: "U", U: "R" }[dirOf(draw.pts[draw.pts.length - 2], p)]; // most rooms turn right next
+  draw.msg = `Wall ${draw.pts.length - 1}: ${fmtIn(segLen(draw.pts[draw.pts.length - 2], p))}.`;
+  fitDraw();
+  return true;
+}
+function drawShut() {
+  if (draw.closed) return;
+  const out = closeOutline(draw.pts);
+  if (!out) { draw.msg = draw.pts.length < 3 ? "Place at least three corners first." : "Those corners don’t close into a room. Undo the last one, or add a wall that leads back to the start."; return; }
+  draw.closed = out;
+  draw.hover = null;
+  draw.msg = `Room closed: ${out.length} walls. Use it, or Undo to keep drawing.`;
+  fitDraw();
+}
+function renderDraw() {
+  const svg = $("#drawSvg");
+  const [bx, bz, bw, bh] = draw.box;
+  const px = bw / (svg.clientWidth || 640); // inches per screen pixel
+  const fs = 12.5 * px;
+  const label = (a, b, cls = "") => {
+    const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, horiz = a[1] === b[1];
+    const text = `${+segLen(a, b).toFixed(2)}"`;
+    const w = text.length * fs * 0.62 + fs * 0.7;
+    const tx = horiz ? mx : mx + w / 2 + 5 * px, tz = horiz ? mz - 11 * px : mz;
+    return `<g class="dlab ${cls}"><rect x="${tx - w / 2}" y="${tz - fs * 0.75}" width="${w}" height="${fs * 1.5}" rx="${fs * 0.3}"/><text x="${tx}" y="${tz}" font-size="${fs}" text-anchor="middle" dominant-baseline="central">${text}</text></g>`;
+  };
+  const pts = draw.closed || draw.pts;
+  const n = pts.length;
+  const segs = [];
+  for (let i = 0; i + 1 < n; i++) segs.push([pts[i], pts[i + 1]]);
+  if (draw.closed) segs.push([pts[n - 1], pts[0]]);
+  const hv = !draw.closed && draw.hover;
+  const last = draw.pts[draw.pts.length - 1];
+  const first = draw.pts[0];
+  const gx0 = Math.floor(bx / 12) * 12, gz0 = Math.floor(bz / 12) * 12;
+  svg.setAttribute("viewBox", draw.box.join(" "));
+  svg.innerHTML = `
+    <defs><pattern id="drawGrid" width="12" height="12" patternUnits="userSpaceOnUse" x="${gx0}" y="${gz0}"><path d="M12 0H0V12" class="dgrid"/></pattern>
+      <pattern id="drawGrid5" width="60" height="60" patternUnits="userSpaceOnUse" x="${Math.floor(bx / 60) * 60}" y="${Math.floor(bz / 60) * 60}"><path d="M60 0H0V60" class="dgrid five"/></pattern></defs>
+    <rect x="${bx}" y="${bz}" width="${bw}" height="${bh}" fill="url(#drawGrid)"/><rect x="${bx}" y="${bz}" width="${bw}" height="${bh}" fill="url(#drawGrid5)"/>
+    ${draw.closed ? `<polygon class="droom" points="${pts.map((p) => p.join(",")).join(" ")}"/>` : ""}
+    ${segs.map(([a, b]) => `<line class="dwall" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/>`).join("")}
+    ${hv && last && !hv.close ? `<line class="dwall next ${hv.bad ? "bad" : ""}" x1="${last[0]}" y1="${last[1]}" x2="${hv.p[0]}" y2="${hv.p[1]}"/>` : ""}
+    ${hv && hv.close ? `<line class="dwall next" x1="${last[0]}" y1="${last[1]}" x2="${first[0]}" y2="${first[1]}" stroke-dasharray="${6 * px} ${5 * px}"/>` : ""}
+    ${segs.map(([a, b]) => label(a, b)).join("")}
+    ${hv && last && !hv.close && segLen(last, hv.p) > 0 ? label(last, hv.p, hv.bad ? "next bad" : "next") : ""}
+    ${draw.closed ? "" : draw.pts.map((p, i) => `<circle class="dpt ${i === 0 ? "first" : ""} ${i === 0 && hv?.close ? "hit" : ""}" cx="${p[0]}" cy="${p[1]}" r="${(i === 0 ? 6 : 4) * px}"/>`).join("")}
+    ${hv && !hv.close && !last ? `<circle class="dpt ghost" cx="${hv.p[0]}" cy="${hv.p[1]}" r="${5 * px}"/>` : ""}
+    <text class="dscale" x="${bx + 8 * px}" y="${bz + bh - 8 * px}" font-size="${fs}">Each square is 1 ft</text>`;
+  svg.setAttribute("aria-label", draw.closed ? `A closed room with ${n} walls.` : n ? `${n} corner${n === 1 ? "" : "s"} placed. The room is not closed yet.` : "Empty drawing area. Click to place the first corner.");
+  // the wall list, in words
+  const rows = segs.map(([a, b], i) => `<li>${draw.closed ? "" : `${DIRS[dirOf(a, b)].name} `}<b>${fmtIn(segLen(a, b))}</b></li>`);
+  $("#drawList").innerHTML = rows.join("") || `<li class="none">None yet.</li>`;
+  $("#drawDirs").innerHTML = Object.entries(DIRS).map(([k, v]) => `<button type="button" class="chip ${draw.dir === k ? "on" : ""}" data-dir="${k}" aria-pressed="${draw.dir === k}"><span aria-hidden="true">${v.arrow}</span> ${v.name}</button>`).join("");
+  $("#drawSnap").innerHTML = `<span>Corners snap to</span>${SNAPS.map(([v, name]) => `<button type="button" class="chip ${draw.snap === v ? "on" : ""}" data-snap="${v}" aria-pressed="${draw.snap === v}">${name}</button>`).join("")}`;
+  $("#drawTypeTitle").textContent = n && !draw.closed ? "Or type the next wall" : "Or type a wall";
+  $("#drawAdd").disabled = !!draw.closed;
+  $("#drawUndo").disabled = !draw.pts.length;
+  $("#drawClear").disabled = !draw.pts.length;
+  $("#drawShut").disabled = !!draw.closed || draw.pts.length < 3;
+  $("#drawUse").disabled = !draw.closed;
+  const msg = $("#drawMsg");
+  if (msg.textContent !== draw.msg) msg.textContent = draw.msg;
+}
+const drawAt = (e) => {
+  const svg = $("#drawSvg"), m = svg.getScreenCTM();
+  if (!m) return null;
+  const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+  return [p.x, p.y];
+};
+// What a pointer at this spot would do: close the room, or place a corner (maybe not allowed).
+function drawHover(e) {
+  const at = drawAt(e);
+  if (!at || draw.closed) return null;
+  const first = draw.pts[0];
+  const reach = draw.box[2] / 45;
+  if (draw.pts.length >= 3 && Math.hypot(at[0] - first[0], at[1] - first[1]) < reach) return { close: true };
+  const p = drawTarget(at[0], at[1]);
+  if (!draw.pts.length) return { p };
+  const n = draw.pts.length, last = draw.pts[n - 1], prev = draw.pts[n - 2];
+  const straight = prev && dirOf(prev, last) === dirOf(last, p);
+  return { p, bad: segLen(last, p) > 0 && !!drawRefusal(straight ? draw.pts.slice(0, -1) : draw.pts, p) };
+}
+$("#drawSvg").addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") { draw.hover = drawHover(e); renderDraw(); } });
+$("#drawSvg").addEventListener("pointerleave", () => { draw.hover = null; renderDraw(); });
+$("#drawSvg").addEventListener("click", (e) => {
+  const h = drawHover(e);
+  if (!h) return;
+  if (h.close) drawShut(); else drawAddPoint(h.p);
+  draw.hover = null;
+  renderDraw();
+});
+$("#drawDlg").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.dir) draw.dir = b.dataset.dir;
+  else if (b.dataset.snap) draw.snap = +b.dataset.snap;
+  else if (b.id === "drawUndo") {
+    if (draw.closed) { draw.closed = null; draw.msg = "The room is open again."; }
+    else { draw.pts.pop(); draw.msg = draw.pts.length ? "Last corner removed." : ""; }
+  } else if (b.id === "drawClear") Object.assign(draw, { pts: [], closed: null, hover: null, box: [...DRAW_VIEW], msg: "" });
+  else if (b.id === "drawShut") drawShut();
+  else if (b.id === "drawUse") {
+    if (!draw.closed) return;
+    const hadCabinets = lineItems(D()).length > 0;
+    if (!applyOutline(D(), draw.closed)) { draw.msg = "That outline can’t be used as a room."; return renderDraw(); }
+    $("#drawDlg").close();
+    ui.selected = null;
+    ui.wall = walls()[0];
+    ui.m2 = {}; ui.m2pend = null; ui.vb = {};
+    commit({ room: true });
+    return toast(`Your room is drawn: ${draw.closed.length} walls.${hadCabinets ? " Undo brings back the old room and its cabinets." : " Tick the walls that get cabinets, and move the door if it’s in the wrong place."}`);
+  } else return;
+  keepFocusIn("#drawDlg", renderDraw);
+});
+// Typing a wall: a direction and a length, from the last corner (the first wall starts the room).
+$("#drawForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (draw.closed) return;
+  const len = Math.round((+e.target.len.value || 0) * 4) / 4;
+  const started = draw.pts.length > 0;
+  if (!started) draw.pts.push([0, 0]);
+  const last = draw.pts[draw.pts.length - 1], v = DIRS[draw.dir].v;
+  if (!drawAddPoint([last[0] + v[0] * len, last[1] + v[1] * len]) && !started) draw.pts.pop();
+  keepFocusIn("#drawDlg", renderDraw);
+});
+// Redraw part of a window without losing the keyboard: the same button gets the focus back.
+function keepFocusIn(sel, drawFn) {
+  const el = document.activeElement;
+  const key = el && $(sel).contains(el) ? (el.id ? `#${el.id}` : el.dataset.dir ? `[data-dir="${el.dataset.dir}"]` : el.dataset.snap ? `[data-snap="${el.dataset.snap}"]` : el.name ? `[name="${el.name}"]` : null) : null;
+  drawFn();
+  if (!key) return;
+  const again = $(`${sel} ${key}`);
+  if (again && !again.disabled) again.focus();
+  else if (again) (["#drawUse", "#drawShut", "#drawAdd"].map((s) => $(s)).find((b) => b && !b.disabled) || $(`${sel} [data-close]`)).focus();
+}
+
+// Someone else signs in (or this person signs out): the list and the open design are theirs, not the next person's.
+function switchOwner(user) {
+  const next = user?.email || null;
+  if ((next || "").toLowerCase() === (owner || "").toLowerCase()) return;
+  const hadDoc = !!ui.docId;
+  leaveDesign();
+  const wasSaved = hadDoc || !!ui.docId;
+  owner = next;
+  memLib = null; libWarned = false;
+  cart.clear(); thumbs.clear();
+  ui.docId = null;
+  lib = loadLibrary(owner);
+  const item = find(lib, lib.current), design = designOf(item);
+  if (design) loadDesign(design, item.id);
+  else if (wasSaved) loadDesign(defaultDesign(), null);
+  else render();
+}
 function icon(look, w) {
   return `<svg viewBox="-2 -6 ${w + 4} ${HEIGHT + 10}" class="mini">${drawModule(0, w, look, "", false)}</svg>`;
 }
@@ -274,7 +707,8 @@ function customRoomHtml(d) {
       <button class="icon-btn" data-split="${w.i}" title="Add a 12&quot; jog in the middle of ${WALL_NAMES[w.k].toLowerCase()}">⌐</button>
     </div>`).join("");
   return `<div class="custom-room">
-      <div class="shape-row"><span>Start from</span>${shapes}</div>
+      <button class="btn dark full draw-open" id="drawBtn"><svg viewBox="0 0 24 24" class="ico"><path d="M4 20l1-5L16 4l4 4L9 19z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Draw the walls yourself</button>
+      <div class="shape-row"><span>Or start from</span>${shapes}</div>
       <div class="wrows"><div class="wrow head"><span>Wall · cabinets</span><span>Length</span><span>Jog</span></div>${rows}</div>
       <p class="tiny">Tick the walls that get cabinets. Drag a wall on the floor plan to move it, or type its length; the walls next to it stretch to match.</p>
     </div>`;
@@ -291,7 +725,7 @@ function renderSpace() {
       <span>${v.name}</span></button>`).join("") + `
     <button class="layout wide-tile ${custom ? "on" : ""}" data-preset="custom">
       <svg viewBox="0 0 48 44"><path d="M6 18h12V6h24v32H6z" class="outline"/><path d="M18 6v12H6" class="jog"/></svg>
-      <span>Custom room<small>any shape, any wall</small></span></button>`;
+      <span>Custom room<small>draw the walls, or pick a shape</small></span></button>`;
   const cabChecks = custom ? "" : walk ? `<div class="cabwalls"><span>Cabinets on</span>${SIDES.map((k) =>
     `<label class="check"><input type="checkbox" data-cab="${k}" ${d.cab[k] ? "checked" : ""}> ${WALL_NAMES[k].replace(" wall", "")}</label>`).join("")}</div>` : "";
   const sizeInputs = `
@@ -394,26 +828,52 @@ function renderModules() {
   }).join("");
   const depthBtns = Object.entries(DEPTHS).map(([k, v]) => `<button class="seg ${ui.depth === k ? "on" : ""}" data-depth="${k}">${v.label}</button>`).join("");
   const available = STYLES.filter((s) => s.depths.includes(ui.depth));
-  if (ui.style !== "custom" && !available.find((s) => s.id === ui.style)) ui.style = available[0].id;
-  const custom = ui.style === "custom";
-  const styleCards = GROUPS.map((grp) => {
-    const list = available.filter((s) => s.group === grp);
-    if (!list.length) return "";
-    return `<div class="group"><h3>${grp}</h3><div class="cards">${list.map((s) => `
-      <button class="card ${ui.style === s.id ? "on" : ""}" data-style="${s.id}" title="${esc(s.name)}">
-        ${icon(s.look(), 24)}<span>${esc(s.name)}</span></button>`).join("")}</div></div>`;
-  }).join("") + `<div class="group"><h3>Custom</h3><div class="cards">
+  const custom = ui.style === "custom", filler = ui.style === "filler", corner = ui.style === "corner";
+  if (!custom && !filler && !corner && !available.find((s) => s.id === ui.style)) ui.style = available[0].id;
+  // Corner units sit where the back wall meets a side wall that also has cabinets.
+  const cornerSides = isWalk(d) && d.cab.back ? ["left", "right"].filter((k) => d.cab[k]) : [];
+  const cn = ui.corner;
+  if (cornerSides.length && !cornerSides.includes(cn.side)) cn.side = cornerSides[0];
+  if (!CORNER_INTERIORS.some((i) => i.id === cn.interior && (!i.only || i.only === cn.code))) cn.interior = CORNER_INTERIORS[0].id;
+  const cornerName = (k) => (k === "left" ? "back-left" : "back-right");
+  const cornerNow = cornerSides.includes(cn.side) ? d.corners[cn.side] : null;
+  const cornerPick = !cornerSides.length
+    ? `<p class="hint corner-hint">A corner unit goes where the back wall meets a side wall. ${isCustom(d) ? "Custom rooms don’t take corner units yet." : "Pick a walk-in layout above with cabinets on the back and on a side wall, then come back here."}</p>`
+    : `<h3>Which corner</h3><div class="segs" aria-label="Which corner">${cornerSides.map((k) => `<button class="seg ${cn.side === k ? "on" : ""}" data-cside="${k}">${k === "left" ? "Back-left" : "Back-right"}${d.corners[k] ? " ✓" : ""}</button>`).join("")}</div>
+      <h3>Size</h3><div class="chips">${CORNERS.map((c) => `<button class="chip ${cn.code === c.code ? "on" : ""}" data-ccode="${c.code}" title="${c.code}: ${c.size}&quot; along each wall, ${DEPTHS[c.depth].label}">${c.size}" · ${DEPTHS[c.depth].label}</button>`).join("")}</div>
+      <h3>Inside</h3><div class="chips">${CORNER_INTERIORS.filter((i) => !i.only || i.only === cn.code).map((i) => `<button class="chip ${cn.interior === i.id ? "on" : ""}" data-cint="${i.id}">${esc(i.name.replace(/^Corner (with )?/, "").replace(/^./, (ch) => ch.toUpperCase()))}</button>`).join("")}</div>
+      <p class="hint">It takes ${cornerByCode[cn.code].size}" of the back wall and ${cornerByCode[cn.code].size}" of the ${cn.side} wall, so the cabinets there need to leave that much room.</p>`;
+  // One compact grid, in the catalog's group order, then "build your own" and the filler strip.
+  const styleCards = `<div class="cards" aria-label="Cabinet type">${GROUPS.flatMap((grp) => available.filter((s) => s.group === grp)).map((s) => `
+      <button class="card ${ui.style === s.id ? "on" : ""}" data-style="${s.id}" title="${esc(s.group)}: ${esc(s.name)}">
+        ${icon(s.look(), 24)}<span>${esc(s.name)}</span></button>`).join("")}
       <button class="card ${custom ? "on" : ""}" data-style="custom" title="Choose your own shelves, rods, drawers and doors">
-        ${icon({ shelves: [52, 70], rods: [43], drawers: false }, 24)}<span>Build your own interior</span></button></div></div>`;
-  const widths = custom ? WIDTHS : allowedWidths(ui.style, ui.depth);
-  if (!widths.includes(ui.width)) ui.width = widths.find((w) => w <= g.free) || widths[widths.length - 1];
-  const widthChips = WIDTHS.map((w) => {
+        ${icon({ shelves: [52, 70], rods: [43], drawers: false }, 24)}<span>Build your own</span></button>
+      <button class="card ${corner ? "on" : ""}" data-style="corner" title="An L-shaped unit that fills the corner where two walls of cabinets meet">
+        <svg viewBox="0 0 40 64" class="mini corner-ico"><path d="M5 12h30v14H19v26H5z"/><path d="M19 26L5 12" class="thin"/></svg><span>Corner unit</span></button>
+      <button class="card ${filler ? "on" : ""}" data-style="filler" title="A strip that closes a gap between the cabinets and a wall, up to ${FILLER_MAX}&quot; wide">
+        ${icon({ filler: true }, 5)}<span>Filler strip</span></button></div>`;
+  const widths = custom ? WIDTHS : filler || corner ? [] : allowedWidths(ui.style, ui.depth);
+  if (!filler && !corner && !widths.includes(ui.width)) ui.width = widths.find((w) => w <= g.free) || widths[widths.length - 1];
+  const fw = clampFiller(ui.fillerW);
+  const gapFits = g.free >= FILLER_MIN && g.free <= FILLER_MAX;
+  const fillerPick = `<div class="chips">${gapFits ? `<button class="chip ${fw === g.free ? "on" : ""}" data-fw="${g.free}" title="Exactly the space left on this wall">Fit the ${g.free}" gap</button>` : ""}${
+      [1, 1.5, 2, 3, 4, 6].filter((w) => !(gapFits && w === g.free)).map((w) => `<button class="chip ${fw === w ? "on" : ""} ${w > g.free + 0.001 ? "nofit" : ""}" data-fw="${w}" ${w > g.free + 0.001 ? `title="Wider than the ${g.free}&quot; left on this wall" aria-label="${w} inches, wider than the space left"` : ""}>${w}"</button>`).join("")}
+      <label class="fw any">or ${num(`min="${FILLER_MIN}" max="${FILLER_MAX}" step="0.25" data-fwpick aria-label="Filler width, inches"`, fw)}</label></div>
+    <div class="segs filler-side" aria-label="Where the filler goes"><button class="seg ${ui.fillerSide === "L" ? "on" : ""}" data-fside="L">At the left end</button><button class="seg ${ui.fillerSide === "R" ? "on" : ""}" data-fside="R">At the right end</button></div>`;
+  const widthChips = filler || corner ? "" : WIDTHS.map((w) => {
     const ok = widths.includes(w);
     const fits = w <= g.free + 0.001;
     return `<button class="chip ${ui.width === w ? "on" : ""} ${ok && !fits ? "nofit" : ""}" data-width="${w}" ${ok ? "" : "disabled"} ${ok && !fits ? `title="Wider than the ${g.free}&quot; left on this wall" aria-label="${w} inches, wider than the space left"` : ""}>${w}"</button>`;
   }).join("");
-  const preview = custom ? { code: customCode(ui.width, ui.depth), price: null } : moduleInfo({ style: ui.style, w: ui.width, depth: ui.depth, hinge: "L" });
-  const fill = custom ? [] : fillWidths(Math.max(0, g.free), widths);
+  const preview = custom ? { code: customCode(ui.width, ui.depth), price: null }
+    : corner ? cornerInfo({ code: cn.code, interior: cn.interior })
+    : moduleInfo({ style: ui.style, w: filler ? fw : ui.width, depth: ui.depth, hinge: "L" });
+  const fill = custom || filler || corner ? [] : fillWidths(Math.max(0, g.free), widths);
+  const sameCorner = cornerNow && cornerNow.code === cn.code && cornerNow.interior === cn.interior;
+  const addLabel = custom ? "Add and design"
+    : corner ? (cornerNow ? "Change this corner" : `Add to the ${cornerName(cn.side)} corner`)
+    : `Add to ${WALL_NAMES[ui.wall].toLowerCase()}`;
   const fillLeft = +(g.free - fill.reduce((a, w) => a + w, 0)).toFixed(2);
   const fillFill = fillerPlan(fillLeft) || [];
   const gapFill = fillerPlan(g.free);
@@ -422,7 +882,7 @@ function renderModules() {
     : "";
   const clash = clashSet(d);
   // The same options as the right-click menu, for the keyboard and for touch.
-  const moreBtn = `<button class="mini-btn" data-act="more" aria-haspopup="dialog" title="More options: depth, duplicate, fillers, move to another wall">More…</button>`;
+  const moreBtn = `<button class="mini-btn" data-act="more" aria-haspopup="dialog" title="More options: depth, fillers, move to another wall">More…</button>`;
   const list = d.walls[ui.wall].modules.map((m, i) => {
     const info = moduleInfo(m);
     const bad = clash.has(`${ui.wall}:${i}`) ? " clash" : "";
@@ -450,7 +910,8 @@ function renderModules() {
         <div class="row-ctl">
           <select data-act="style">${styleOpts}</select>
           <select data-act="width" title="Width">${widthOpts}</select>${hinge}
-          <button class="mini-btn" data-act="interior" title="Choose shelves, rods, drawers and doors">Interior…</button>${moreBtn}
+          <button class="mini-btn" data-act="interior" title="Choose shelves, rods, drawers and doors">Interior…</button>
+          <button class="mini-btn" data-act="dup" title="Duplicate: add a copy next to it, same interior (D)">Duplicate</button>${moreBtn}
         </div></div>
       <div class="order">
         <button class="icon-btn" data-act="left" title="Move left" ${i === 0 ? "disabled" : ""}>‹</button>
@@ -471,12 +932,14 @@ function renderModules() {
       <div class="meter"><div style="width:${Math.min(100, (g.used / Math.max(g.space, 1)) * 100)}%" class="${g.free < 0 ? "bad" : ""}"></div></div>
       <p class="hint">${g.used}" of ${+g.space.toFixed(2)}" used on the ${WALL_NAMES[ui.wall].toLowerCase()}.</p>
       <div class="segs">${depthBtns}</div>
+      <h3>Cabinet</h3>
       ${styleCards}
-      <h3>Width</h3><div class="chips">${widthChips}</div>
+      ${corner ? cornerPick : `<h3>Width</h3>${filler ? fillerPick : `<div class="chips">${widthChips}</div>`}`}
       <div class="add-row">
         <div class="add-info"><b>${preview.code}</b><span>${custom ? "You choose the interior next" : `${money(preview.price)} MSRP`}</span></div>
-        <button class="btn primary" id="addBtn">${custom ? "Add and design" : `Add to ${WALL_NAMES[ui.wall].toLowerCase()}`}</button>
+        <button class="btn primary" id="addBtn" ${corner && (!cornerSides.length || sameCorner) ? "disabled" : ""}>${addLabel}</button>
       </div>
+      ${corner && cornerNow ? `<button class="btn ghost full" id="cornerOff">Remove the ${cornerName(cn.side)} corner unit (${cornerInfo(cornerNow).code})</button>` : ""}
       ${fill.length ? `<button class="btn ghost full" id="fillBtn">Fill the rest with ${esc(styleById[ui.style].name.toLowerCase())}: ${fill.map((w) => w + '"').join(" + ")}${fillFill.length ? ` + ${fillFill.map((w) => w + '"').join(" + ")} filler` : ""}</button>` : ""}
       ${fillerBtn}
       <h3>On this wall</h3>
@@ -520,7 +983,11 @@ function renderSummary() {
   if (spokenState !== null && state !== spokenState) announce(`Estimated price ${money(total)}.${warn.length ? ` ${warn.length === 1 ? "1 problem" : `${warn.length} problems`} to fix: ${warn[0]}` : ""}`);
   spokenState = state;
   $("#total").textContent = money(total);
+  const doc = docItem();
   $("#summary").innerHTML = `
+    <div class="doc">${doc
+      ? `<span><small>Saved in My designs</small><b>${esc(doc.name)}</b></span><button class="btn ghost sm" id="renameBtn" aria-label="Rename this design">Rename</button>`
+      : `<span><small>${viaLink ? "A shared design" : "Not saved yet"}</small><b>${items.length ? "Unsaved closet" : "New closet"}</b></span><button class="btn dark sm" id="saveBtn" ${items.length ? "" : "disabled"} title="Keep this closet in My designs">Save</button>`}</div>
     <div class="total-card"><span>Estimated MSRP</span><b>${money(total)}</b>
       ${PRICES_ARE_SAMPLE ? `<small class="sample">Sample prices for the demo. Final pricing confirmed by Artisan.</small>` : ""}</div>
     ${warn.length ? `<div class="warn-box"><b>⚠ ${warn.length === 1 ? "1 problem" : `${warn.length} problems`} to fix before ordering</b>${warn.map((w) => `<p class="warn">${esc(w)}</p>`).join("")}<small>Cabinets in red overlap something. Undo, move or remove them.</small></div>` : ""}
@@ -538,7 +1005,8 @@ function renderSummary() {
     <div class="side-actions">
       ${ownDesign() ? `<button class="btn ghost" id="ownBtn" title="The design you had before you opened a shared link">Back to my own design</button>` : ""}
       <button class="btn ghost" id="shareBtn">Copy link to this design</button>
-      <button class="btn ghost" id="resetBtn">Start over</button>
+      <button class="btn ghost" id="libBtn2">My designs${lib.items.length ? ` (${lib.items.length})` : ""}</button>
+      <button class="btn ghost" id="resetBtn" title="Start another closet. This one is kept in My designs.">New design</button>
     </div>`;
 }
 
@@ -553,6 +1021,8 @@ function render() {
   if (ui.view === "3d") scene.update(D(), { doorsOpen: ui.doorsOpen, selected: ui.selected, sketch: ui.sketch });
   else drawDrawings();
   renderTools();
+  $("#libBtn").innerHTML = `My designs${lib.items.length ? ` <b>${lib.items.length}</b>` : ""}`;
+  $("#libBtn").setAttribute("aria-label", `My designs, ${lib.items.length} saved`);
   $("#undoBtn").disabled = hist.at <= 0;
   $("#redoBtn").disabled = hist.at >= hist.list.length - 1;
   $("#doorsBtn").textContent = ui.doorsOpen ? "Close doors" : "Open doors";
@@ -598,7 +1068,7 @@ function drawTools() {
   t.innerHTML = `<div class="seg">${btn('data-zoom="in"', "+", false, "Zoom in")}${btn('data-zoom="out"', "−", false, "Zoom out")}${btn('data-zoom="fit"', "Fit", false, "Show the whole drawing")}</div>
     <div class="seg">${ui.view === "plan"
       ? btn('data-tool="grid"', "Grid", ui.grid, "Show a 1 ft grid") + btn('data-tool="clearance"', "Walkways", ui.clear, "Show the walking room between cabinets")
-      : btn('data-tool="heights"', "Shelf heights", ui.heights, "Show shelf and rod heights on every module")}${btn('data-tool="measure"', `${ruler} Measure`, ui.measure, "Click two points to measure the distance")}${n ? btn('data-tool="clear"', `Clear ${n}`, false, "Remove your measurements") : ""}</div>`;
+      : ""}${btn('data-tool="measure"', `${ruler} Measure`, ui.measure, "Click two points to measure the distance")}${n ? btn('data-tool="clear"', `Clear ${n}`, false, "Remove your measurements") : ""}</div>`;
 }
 
 function setMeasure(on) {
@@ -634,7 +1104,6 @@ $("#tools").addEventListener("click", (e) => {
   }
   if (t === "grid") { ui.grid = !ui.grid; return render(); }
   if (t === "clearance") { ui.clear = !ui.clear; return render(); }
-  if (t === "heights") { ui.heights = !ui.heights; return render(); }
   renderTools();
 });
 
@@ -658,7 +1127,7 @@ const withMeasures = (html, key) =>
 
 function drawingHtml(d, selected) {
   if (ui.view === "plan") return withMeasures(planHtml(d, selected, { grid: ui.grid, clear: ui.clear }), "plan");
-  return walls().map((k) => withMeasures(wallSvg(d, k, selected, { heights: ui.heights ? "all" : "selected" }), `elev-${k}`)).join("");
+  return walls().map((k) => withMeasures(wallSvg(d, k, selected), `elev-${k}`)).join("");
 }
 
 function drawDrawings() {
@@ -907,9 +1376,10 @@ $("#panel").addEventListener("click", (e) => {
     ui.selected = null;
     if (!walls().includes(ui.wall)) ui.wall = walls()[0];
     if (hadCorners) toast("Corner modules aren’t available in custom rooms yet, so they were left out.");
-    if (ui.view === "3d") toast("Now drag the walls on the floor plan, or type their lengths.");
+    toast("Draw the walls yourself, pick a shape, or type each wall’s length.");
     return commit({ room: true });
   }
+  if (b.id === "drawBtn") return openDraw();
   if (b.dataset.shape) {
     applyShape(d, b.dataset.shape);
     ui.selected = null;
@@ -945,8 +1415,41 @@ $("#panel").addEventListener("click", (e) => {
     return render();
   }
   if (b.dataset.depth) { ui.depth = b.dataset.depth; return render(); }
-  if (b.dataset.style) { ui.style = b.dataset.style; return render(); }
+  if (b.dataset.style) {
+    ui.style = b.dataset.style;
+    const free = wallGeometry(d)[ui.wall].free;
+    if (ui.style === "filler" && free >= FILLER_MIN && free <= FILLER_MAX) ui.fillerW = free; // start at the size of the gap
+    return render();
+  }
   if (b.dataset.width) { ui.width = +b.dataset.width; return render(); }
+  if (b.dataset.fw) { ui.fillerW = clampFiller(b.dataset.fw); return render(); }
+  if (b.dataset.cside) { ui.corner.side = b.dataset.cside; const c = d.corners[ui.corner.side]; if (c) Object.assign(ui.corner, c); return render(); }
+  if (b.dataset.ccode) { ui.corner.code = b.dataset.ccode; return render(); }
+  if (b.dataset.cint) { ui.corner.interior = b.dataset.cint; return render(); }
+  if (b.id === "cornerOff") {
+    const k = ui.corner.side;
+    if (!d.corners[k]) return;
+    ui.say = `Corner unit removed from the ${k === "left" ? "back-left" : "back-right"} corner.`;
+    d.corners[k] = null;
+    return commit();
+  }
+  if (b.id === "addBtn" && ui.style === "corner") {
+    const { side, code, interior } = ui.corner;
+    if (!(isWalk(d) && d.cab.back && d.cab[side])) return;
+    d.corners[side] = { code, interior };
+    ui.selected = null;
+    ui.say = `${cornerInfo(d.corners[side]).code} added to the ${side === "left" ? "back-left" : "back-right"} corner.`;
+    return commit();
+  }
+  if (b.dataset.fside) { ui.fillerSide = b.dataset.fside; return render(); }
+  if (b.id === "addBtn" && ui.style === "filler") {
+    const mods = d.walls[ui.wall].modules;
+    const m = { style: "filler", w: clampFiller(ui.fillerW), depth: ui.depth, hinge: "L" };
+    if (ui.fillerSide === "L") mods.unshift(m); else mods.push(m);
+    ui.selected = { wall: ui.wall, index: ui.fillerSide === "L" ? 0 : mods.length - 1 };
+    ui.say = `${moduleInfo(m).code} added at the ${ui.fillerSide === "L" ? "left" : "right"} end of ${wallRef(ui.wall)}.`;
+    return commit();
+  }
   if (b.id === "addBtn") {
     d.walls[ui.wall].depth = ui.depth;
     const custom = ui.style === "custom";
@@ -1095,6 +1598,9 @@ function openInterior(at) {
   $("#interiorDlg").showModal();
 }
 const lockedShelf = (y) => iv.c.drawers && y === DRAWER_TOP;
+// Shelf and rod heights are kept from the room's floor, but shown the way a cabinet is measured:
+// inside it, up from the cabinet's own floor (above the toe kick and the bottom panel).
+const inside = (y) => +(y - INSIDE_FLOOR).toFixed(2);
 function ivGraphic() {
   const { w, c } = iv;
   const yy = (v) => HEIGHT - v;
@@ -1105,8 +1611,7 @@ function ivGraphic() {
   const doors = c.doors ? `<rect x="0.4" y="0.4" width="${w - 0.8}" height="${HEIGHT - (c.drawers ? DRAWER_TOP : TOE) - 0.4}" class="ivdoor ${c.doors}"/>` : "";
   return drawModule(0, w, { ...customLook(c), doors: null }, "", false) + doors + items.map((it) =>
     `<g class="ivh ${it.k}${it.locked ? " locked" : ""}" data-k="${it.k}" data-i="${it.i}">
-      <rect x="-1" y="${yy(it.y) - 1.8}" width="${w + 2}" height="3.6" class="hit"/>
-      <text x="${w + 2.5}" y="${yy(it.y) + 1.1}" class="ivlab">${+it.y.toFixed(2)}"</text></g>`).join("");
+      <rect x="-1" y="${yy(it.y) - 1.8}" width="${w + 2}" height="3.6" class="hit"/></g>`).join("");
 }
 function renderInterior() {
   const { w, depth, c } = iv;
@@ -1116,16 +1621,16 @@ function renderInterior() {
   const price = info.price;
   const bottom = c.drawers ? "drawers" : c.shoe ? "shoe" : "none";
   const list = (k, label) => c[k].map((y, i) => lockedShelf(y)
-    ? `<div class="iv-item locked"><span>Shelf over the drawers</span><span>${y}"</span></div>`
-    : `<div class="iv-item"><span>${label}</span>${num(`step="${SNAP}" data-iv="${k}" data-i="${i}" aria-label="${label} ${i + 1} height from the floor, inches"`, y)}<button class="icon-btn del" data-iv="del" data-k="${k}" data-i="${i}" title="Remove" aria-label="Remove ${label.toLowerCase()} ${i + 1} at ${y} inches">×</button></div>`).join("");
+    ? `<div class="iv-item locked"><span>Shelf over the drawers</span><span>${inside(y)}"</span></div>`
+    : `<div class="iv-item"><span>${label}</span>${num(`step="${SNAP}" min="${INSIDE_FLOOR % SNAP}" max="${INSIDE_H}" data-iv="${k}" data-i="${i}" aria-label="${label} ${i + 1} height inside the cabinet, inches"`, inside(y))}<button class="icon-btn del" data-iv="del" data-k="${k}" data-i="${i}" title="Remove" aria-label="Remove ${label.toLowerCase()} ${i + 1} at ${inside(y)} inches">×</button></div>`).join("");
   keepFocus(() => drawInterior(list, { w, depth, c, probs, info, parts, price, bottom }));
   polish($("#ivBody"));
   $("#ivApply").disabled = probs.length > 0;
 }
 function drawInterior(list, { w, depth, c, probs, info, parts, price, bottom }) {
   $("#ivBody").innerHTML = `
-    <div class="iv-draw"><svg id="ivSvg" aria-hidden="true" viewBox="-4 -5 ${w + 16} ${HEIGHT + 9}"><g id="ivG">${ivGraphic()}</g></svg>
-      <p class="tiny">Drag a shelf or rod to move it, or type its height in the list. Heights are from the floor.</p></div>
+    <div class="iv-draw"><svg id="ivSvg" aria-hidden="true" viewBox="-4 -5 ${w + 8} ${HEIGHT + 9}"><g id="ivG">${ivGraphic()}</g></svg>
+      <p class="tiny">Drag a shelf or rod to move it, or type its height in the list. Heights are measured inside the cabinet, up from its floor. The inside is ${INSIDE_H}" tall: ${HEIGHT}" less the ${TOE}" toe kick and the ${T}" panels top and bottom.</p></div>
     <div class="iv-ctl">
       <div class="ctx-head"><b>${info.code}</b><span>${info.custom ? "" : `Same as the catalog ${esc(info.name.toLowerCase())} · `}${w}" wide · ${DEPTHS[depth].label} · ${money(price)}</span></div>
       <label class="ctx-row"><span>Start from a catalog style</span><select data-iv="from"><option value="">Choose…</option>
@@ -1187,7 +1692,7 @@ $("#ivBody").addEventListener("click", (e) => {
 $("#ivBody").addEventListener("change", (e) => {
   const t = e.target;
   if (t.dataset.iv === "from" && t.value) iv.c = customFromLook(styleById[t.value].look());
-  else if (t.dataset.iv === "shelves" || t.dataset.iv === "rods") iv.c[t.dataset.iv][+t.dataset.i] = Math.round((+t.value || 0) / SNAP) * SNAP;
+  else if (t.dataset.iv === "shelves" || t.dataset.iv === "rods") iv.c[t.dataset.iv][+t.dataset.i] = Math.round(((+t.value || 0) + INSIDE_FLOOR) / SNAP) * SNAP;
   else return;
   iv.c = normalizeCustom(iv.c);
   renderInterior();
@@ -1363,6 +1868,7 @@ $("#panel").addEventListener("change", (e) => {
   const t = e.target;
   const d = D();
   if (t.dataset.decor !== undefined) { d.room.decor = t.checked; return commit(); }
+  if (t.dataset.fwpick !== undefined) { ui.fillerW = clampFiller(t.value); return render(); }
   if (t.dataset.cab) {
     const k = t.dataset.cab;
     if (!t.checked && walls().length === 1) { t.checked = true; return toast("A walk-in needs cabinets on at least one wall."); }
@@ -1520,23 +2026,25 @@ $("#summary").addEventListener("click", (e) => {
   }
   if (b.id === "ownBtn") {
     const own = ownDesign();
+    const asideId = find(lib, lib.aside) ? lib.aside : null; // it was one of the saved designs
+    if (asideId && !openDesign(asideId)) return;
     try { localStorage.removeItem(OWN_KEY); } catch { /* ignore */ }
-    if (!own) return render();
+    saveLib((l) => { l.aside = null; });
+    if (asideId || !own) return render();
     ui.design = own;
     ui.selected = null;
     ui.shots = []; ui.m2 = {}; ui.m2pend = null; ui.vb = {};
     if (!walls().includes(ui.wall)) ui.wall = walls()[0];
     lastGood = null; // take it as it was saved
+    viaLink = false;
     commit();
+    baseline = encode(D());
     return toast("Your own design is back. Undo returns to the shared one.");
   }
-  if (b.id === "resetBtn" && confirm("Start a new design? This clears the current one.")) {
-    ui.design = defaultDesign();
-    ui.design.walls.back.modules = [];
-    ui.selected = null;
-    ui.shots = []; ui.m2 = {}; ui.m2pend = null; ui.vb = {}; // views, measurements and zoom belonged to the old design
-    commit();
-  }
+  if (b.id === "saveBtn") askName({});
+  if (b.id === "renameBtn") askName({ id: ui.docId });
+  if (b.id === "libBtn2") openLib();
+  if (b.id === "resetBtn") newDesign();
 });
 $("#sendBtn").addEventListener("click", openSend);
 
@@ -1548,23 +2056,39 @@ function snapshot() {
   return url;
 }
 
-function openSend() {
-  if (!lineItems(D()).length) return;
-  renderShots();
+// What is being sent: null for the design on screen, or the saved designs ticked in My designs.
+let sending = null;
+function openSend(ids) {
+  sending = null;
+  if (Array.isArray(ids)) {
+    syncDoc();
+    const picked = cartOf(lib, ids);
+    if (!picked.cards.length) return;
+    if (!(picked.cards.length === 1 && picked.cards[0].id === ui.docId)) sending = picked; // just the open one: the usual window, with its views
+  }
+  if (!sending && !lineItems(D()).length) return;
+  const n = sending?.cards.length;
+  const others = lib.items.length - (ui.docId ? 1 : 0);
+  $("#sendTitle").textContent = sending ? (n === 1 ? "Send this closet to Artisan" : `Send ${n} closets to Artisan`) : "Send your design to Artisan";
+  $("#sendWhat").innerHTML = sending
+    ? `<ul class="lines">${sending.cards.map((c) => `<li><span><b>${esc(c.name)}</b><i>${esc(c.layout)} · ${c.modules} module${c.modules === 1 ? "" : "s"}</i></span><em>${money(c.total)}</em></li>`).join("")}</ul>
+       ${n > 1 ? `<p class="send-total"><span>Together${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}</span><b>${money(sending.total)}</b></p>` : ""}`
+    : others > 0 && !$("#libDlg").open ? `<p class="tiny">Sending more than one closet? <button type="button" class="link" id="sendMore">Choose them in My designs</button></p>` : "";
+  $("#shotsField").hidden = !!sending;
+  if (!sending) renderShots();
   $("#sendDlg").showModal();
 }
+$("#sendWhat").addEventListener("click", (e) => {
+  if (e.target.id !== "sendMore") return;
+  $("#sendDlg").close();
+  if (ui.docId) cart.add(ui.docId);
+  openLib();
+});
 
-function summaryText(form) {
-  const d = D();
+// The lines that describe one closet in the email.
+function designLines(d, { parts = true } = {}) {
   const geo = wallGeometry(d);
-  const lines = [
-    `New closet design from the website`,
-    ``,
-    `Name: ${form.name}`, `Email: ${form.email}`, `Phone: ${form.phone || "-"}`, `ZIP: ${form.zip || "-"}`,
-    `Installation: ${form.install || "Not sure yet"}`,
-    ui.shots.length ? `Views saved for the PDF: ${ui.shots.length}` : "",
-    form.notes ? `Notes: ${form.notes}` : "",
-    ``,
+  return [
     `Layout: ${layoutName(d)}`,
     `Room: ${roomText(d)}, ceiling ${d.ceiling}"${d.slope ? `, sloping down to ${d.slope.knee}" at the ${WALL_NAMES[d.slope.wall].toLowerCase()} over ${d.slope.run}"` : ""}`,
     ...(isCustom(d) ? shapeWalls(d).map((w) => `${WALL_NAMES[w.k]}: ${+w.len.toFixed(2)}"`) : []),
@@ -1574,25 +2098,45 @@ function summaryText(form) {
     ``,
     `MODULES`,
     ...lineItems(d).map((it) => `- ${it.code}  (${it.wall}, ${it.name})  ${money(it.price)}`),
-    ``,
-    `PARTS`,
-    ...partsList(d).map((p) => `- ${p.part} x${p.qty}`),
+    ...(parts ? [``, `PARTS`, ...partsList(d).map((p) => `- ${p.part} x${p.qty}`)] : []),
     ``,
     `Estimated MSRP: ${money(totalPrice(d))}${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}`,
     ``,
     `Open this design: ${location.origin}${location.pathname}#${encode(d)}`,
   ];
-  return lines.filter((l) => l !== "").join("\n").replace(/\n(MODULES|PARTS|Layout|Estimated)/g, "\n\n$1");
+}
+
+function summaryText(form) {
+  const n = sending?.cards.length;
+  const lines = [
+    n > 1 ? `${n} closet designs from the website` : `New closet design from the website`,
+    ``,
+    `Name: ${form.name}`, `Email: ${form.email}`, `Phone: ${form.phone || "-"}`, `ZIP: ${form.zip || "-"}`,
+    `Installation: ${form.install || "Not sure yet"}`,
+    !sending && ui.shots.length ? `Views saved for the PDF: ${ui.shots.length}` : "",
+    form.notes ? `Notes: ${form.notes}` : "",
+    ``,
+    ...(sending
+      ? [
+          ...sending.cards.flatMap((c, i) => [``, n > 1 ? `CLOSET ${i + 1} OF ${n}: ${c.name}` : `Design: ${c.name}`, ...designLines(c.design, { parts: n === 1 })]),
+          ...(n > 1 ? [``, `PARTS FOR ALL ${n} CLOSETS`, ...sending.parts.map((p) => `- ${p.part} x${p.qty}`),
+            ``, `TOTAL FOR ALL ${n} CLOSETS: ${money(sending.total)}${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}`] : []),
+        ]
+      : [docItem() ? `Design: ${docItem().name}` : "", ...designLines(D())]),
+  ];
+  return lines.filter((l) => l !== "").join("\n").replace(/\n(MODULES|PARTS|Layout|Estimated|CLOSET \d|TOTAL FOR)/g, "\n\n$1");
 }
 
 $("#sendForm").addEventListener("submit", (e) => {
   e.preventDefault();
   const form = Object.fromEntries(new FormData(e.target));
   const wantsInstall = (form.install || "").startsWith("Yes");
-  const subject = `Closet design: ${form.name} · ${money(totalPrice(D()))}${wantsInstall ? " · installation requested" : ""}`;
+  const n = sending?.cards.length;
+  const subject = `${n > 1 ? `${n} closet designs` : "Closet design"}: ${form.name} · ${money(sending ? sending.total : totalPrice(D()))}${wantsInstall ? " · installation requested" : ""}`;
   location.href = `mailto:${SALES_EMAIL}?cc=${encodeURIComponent(form.email)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(summaryText(form))}`;
   $("#sendDlg").close();
-  toast("Your email app opened with the design. Press send to deliver it to Artisan.");
+  if ($("#libDlg").open) $("#libDlg").close();
+  toast(`Your email app opened with ${n > 1 ? `all ${n} designs` : "the design"}. Press send to deliver it to Artisan.`);
 });
 $("#printBtn").addEventListener("click", () => printSummary(Object.fromEntries(new FormData($("#sendForm")))));
 document.querySelectorAll("dialog [data-close]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
@@ -1606,37 +2150,63 @@ function autoViews() {
   return imgs;
 }
 
-function printSummary(form) {
-  const d = D();
-  const date = new Date().toLocaleDateString();
-  const views = [...shotImages().map((src, i) => ({ src, name: `Your view ${i + 1}` })), ...autoViews()].slice(0, 8);
+// The pages for one closet. `open` is the design on screen, which also has the customer's own views and measurements.
+function designSheets({ name, design: d, open }, form, many) {
+  let views;
+  if (open) views = [...shotImages().map((src, i) => ({ src, name: `Your view ${i + 1}` })), ...autoViews()].slice(0, 8);
+  else {
+    const names = isWalk(d) || isCustom(d) ? ["overview", "top", "cornerL", "cornerR"] : ["overview", "front", "top", "cornerL"];
+    const first = scene.renderDesign(d, names[0]); // builds this closet in the 3D view; the caller puts the open one back
+    views = [first, ...names.slice(1).map((v) => scene.renderView(v))].map((src, i) => ({ src, name: names[i] === "overview" ? "3D view" : VIEWS[names[i]].name }));
+  }
+  const drawn = (html, key) => (open ? withMeasures(html, key) : html);
+  const room = `${isCustom(d) ? roomText(d) : `${layoutName(d)} · ${roomText(d)}`} · ceiling ${fmtIn(d.ceiling)}`;
   const sheets = [];
   sheets.push({ title: "3D views", body: `
     ${form.name ? `<p>${esc(form.name)} · ${esc(form.email || "")} · ${esc(form.phone || "")}</p>` : ""}
     ${form.install ? `<p><b>Installation:</b> ${esc(form.install)}</p>` : ""}
     <div class="print-shots multi">${views.map((v) => `<figure><img src="${v.src}" class="print-shot"><figcaption>${esc(v.name)}</figcaption></figure>`).join("")}</div>` });
-  sheets.push({ title: "Floor plan", body: withMeasures(planHtml(d, null, { grid: ui.grid, clear: true }), "plan") });
-  for (const k of activeWalls(d)) sheets.push({ title: `${WALL_NAMES[k]} elevation`, body: withMeasures(wallSvg(d, k, null, { heights: "all" }), `elev-${k}`) });
+  sheets.push({ title: "Floor plan", body: drawn(planHtml(d, null, { grid: open && ui.grid, clear: true }), "plan") });
+  for (const k of activeWalls(d)) sheets.push({ title: `${WALL_NAMES[k]} elevation`, body: drawn(wallSvg(d, k, null), `elev-${k}`) });
   sheets.push({ title: "Modules and parts", body: `
   <table class="parts"><thead><tr><th>Closet code</th><th>Where</th><th>Description</th><th>MSRP</th></tr></thead><tbody>
   ${lineItems(d).map((it) => `<tr><td>${it.code}</td><td>${esc(it.wall)}</td><td>${esc(it.name)}</td><td>${money(it.price)}</td></tr>`).join("")}
   <tr class="tot"><td colspan="3">Estimated MSRP${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}</td><td>${money(totalPrice(d))}</td></tr></tbody></table>
   <h3>Parts to order</h3><table class="parts"><tbody>${partsList(d).map((p) => `<tr><td>${esc(p.part)}</td><td>× ${p.qty}</td></tr>`).join("")}</tbody></table>
   <p class="fine">Designs are for planning. Artisan confirms all dimensions, parts and prices before ordering.</p>` });
-  const room = `${isCustom(d) ? roomText(d) : `${layoutName(d)} · ${roomText(d)}`} · ceiling ${fmtIn(d.ceiling)}`;
+  return sheets.map((sh) => ({ ...sh, title: many && name ? `${name}: ${sh.title}` : sh.title, room }));
+}
+
+function printSummary(form) {
+  const date = new Date().toLocaleDateString();
+  const docs = sending
+    ? sending.cards.map((c) => (c.id === ui.docId ? { name: c.name, design: D(), open: true } : { name: c.name, design: c.design, open: false }))
+    : [{ name: docItem()?.name || "", design: D(), open: true }];
+  const many = docs.length > 1;
+  const sheets = [];
+  if (many) sheets.push({ title: `${docs.length} closets`, room: "One request to Artisan", body: `
+    ${form.name ? `<p>${esc(form.name)} · ${esc(form.email || "")} · ${esc(form.phone || "")}</p>` : ""}
+    ${form.install ? `<p><b>Installation:</b> ${esc(form.install)}</p>` : ""}
+    <table class="parts"><thead><tr><th>Closet</th><th>Layout</th><th>Modules</th><th>MSRP</th></tr></thead><tbody>
+    ${sending.cards.map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.layout)}</td><td>${c.modules}</td><td>${money(c.total)}</td></tr>`).join("")}
+    <tr class="tot"><td colspan="3">Estimated MSRP for all ${docs.length}${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}</td><td>${money(sending.total)}</td></tr></tbody></table>
+    <h3>Parts to order for all ${docs.length}</h3><table class="parts"><tbody>${sending.parts.map((p) => `<tr><td>${esc(p.part)}</td><td>× ${p.qty}</td></tr>`).join("")}</tbody></table>
+    <p class="fine">Designs are for planning. Artisan confirms all dimensions, parts and prices before ordering.</p>` });
+  for (const doc of docs) sheets.push(...designSheets(doc, many ? {} : form, many || !!(sending && doc.name)));
+  if (docs.some((doc) => !doc.open)) scene.update(D(), { doorsOpen: ui.doorsOpen, selected: ui.selected, sketch: ui.sketch }); // the open design goes back on screen
   document.querySelector("#printFrame")?.remove();
   const frame = document.createElement("iframe");
   frame.id = "printFrame";
   frame.style.cssText = "position:fixed;width:0;height:0;border:0;right:0;bottom:0";
-  frame.srcdoc = `<!doctype html><html><head><title>Artisan closet design${form.name ? " · " + esc(form.name) : ""}</title>
+  frame.srcdoc = `<!doctype html><html><head><title>Artisan closet design${many ? "s" : ""}${form.name ? " · " + esc(form.name) : ""}</title>
   <link rel="stylesheet" href="${new URL("css/app.css", location.href)}"></head><body class="print">
   ${sheets.map((sh, i) => `<section class="sheet">
-    <header class="print-head"><div class="brand">artisan.</div><div><b>${esc(sh.title)}</b><br>${esc(room)}</div></header>
+    <header class="print-head"><div class="brand">artisan.</div><div><b>${esc(sh.title)}</b><br>${esc(sh.room)}</div></header>
     <div class="sheet-body">${sh.body}</div>
-    <footer class="tblock"><span><b>Artisan Cabinets</b> · Closet design${form.name ? ` for ${esc(form.name)}` : ""}</span><span>${date}</span><span>Inches · not to scale</span><span>Sheet ${i + 1} of ${sheets.length}</span></footer>
+    <footer class="tblock"><span><b>Artisan Cabinets</b> · ${!many && docs[0].name ? `${esc(docs[0].name)}` : `Closet design${many ? "s" : ""}`}${form.name ? ` for ${esc(form.name)}` : ""}</span><span>${date}</span><span>Inches · not to scale</span><span>Sheet ${i + 1} of ${sheets.length}</span></footer>
   </section>`).join("")}
   </body></html>`;
-  frame.onload = () => setTimeout(() => frame.contentWindow.print(), 300);
+  frame.onload = () => setTimeout(() => frame.contentWindow?.print(), 300);
   document.body.appendChild(frame);
   toast("Choose “Save as PDF” in the print window.");
 }
@@ -1660,5 +2230,6 @@ remember();
 render();
 if (openedLink) toast("This is a shared design. Your own is kept: “Back to my own design” is under the price.");
 
+if (openedLink && viaLink && lib.current) saveLib((l) => { l.aside = l.current; }); // the saved design that was open stays in the list
 // Sign-in screen (demo), on top of the designer.
-initAuth();
+initAuth({ onUser: switchOwner, onDesigns: openLib });

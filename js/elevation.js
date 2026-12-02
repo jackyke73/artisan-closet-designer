@@ -75,24 +75,7 @@ function dim(x0, x1, yy, label, cls = "") {
     `<text x="${(x0 + x1) / 2}" y="${yy - 1.6}">${label}</text></g>`;
 }
 
-// Heights of shelves and rods from the floor, written inside the module.
-function heightMarks(x, w, look) {
-  const marks = [];
-  if (!look.doors) {
-    for (const h of look.shelves || []) marks.push([h, "shelf"]);
-    for (const h of look.rods || []) marks.push([h, "rod"]);
-  }
-  if (look.drawers) marks.push([TOE + DRAWER_ZONE, "drawers"]);
-  if (!marks.length) return "";
-  marks.sort((a, b) => a[0] - b[0]);
-  return `<g class="hmarks">${marks.map(([h, kind]) =>
-    // shelf heights on the left, rod heights on the right, so a shelf just above a rod stays readable
-    kind === "rod"
-      ? `<text x="${x + w - 1.4}" y="${H - h - 0.9}" class="hmark hm-rod" text-anchor="end">rod ${+h.toFixed(2)}"</text>`
-      : `<text x="${x + 1.4}" y="${H - h - 0.9}" class="hmark">${+h.toFixed(2)}"</text>`).join("")}</g>`;
-}
-
-export function wallSvg(design, k, selected, { heights = "selected" } = {}) {
+export function wallSvg(design, k, selected) {
   const geo = wallGeometry(design)[k];
   const wall = design.walls[k];
   const custom = isCustom(design);
@@ -137,7 +120,6 @@ export function wallSvg(design, k, selected, { heights = "selected" } = {}) {
       const [l, r] = wallFrame(design, k)?.rev ? [plan[i].hi, plan[i].lo] : [plan[i].lo, plan[i].hi];
       parts.push(crownSvg(cr, x, x + m.w, l > 0, r > 0));
     }
-    if ((heights === "all" || sel) && !info.look.filler) parts.push(heightMarks(x, m.w, info.look));
     parts.push(dim(x, x + m.w, H + 10, `${m.w}"`));
     x += m.w;
   });

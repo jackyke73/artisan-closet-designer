@@ -25,8 +25,13 @@ function save(user) {
 const behind = (off) => document.querySelectorAll("body > header, body > main, body > .skip").forEach((el) => (el.inert = off));
 let gate = null;
 let sessionUser = null; // used when the browser won't keep anything
+// What the designer wants to hear about: onUser(user or null) when someone signs in or out,
+// onDesigns() when they pick "My designs" in the account menu.
+let hooks = {};
+export const signedIn = () => currentUser() || sessionUser;
 
-export function initAuth() {
+export function initAuth(listeners = {}) {
+  hooks = listeners;
   document.addEventListener("click", (e) => {
     const el = $("#account");
     if (el && !el.contains(e.target)) { const m = $(".acct-menu", el); if (m) m.hidden = true; }
@@ -43,12 +48,14 @@ function renderAccount(user) {
   el.hidden = !user;
   if (!user) { el.innerHTML = ""; return; }
   el.innerHTML = `<button class="acct-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Account: ${esc(user.email)}" title="${esc(user.email)}"><i>${esc(user.email[0].toUpperCase())}</i><span>${esc(user.email)}</span></button>
-    <div class="acct-menu" hidden><p>Signed in as<br><b>${esc(user.email)}</b></p><button type="button" class="btn ghost sm" data-signout>Sign out</button></div>`;
+    <div class="acct-menu" hidden><p>Signed in as<br><b>${esc(user.email)}</b></p><button type="button" class="btn ghost sm" data-designs>My designs</button><button type="button" class="btn ghost sm" data-signout>Sign out</button></div>`;
   const menu = $(".acct-menu", el);
   $(".acct-btn", el).onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; e.currentTarget.setAttribute("aria-expanded", !menu.hidden); };
+  $("[data-designs]", el).onclick = () => { menu.hidden = true; $(".acct-btn", el).setAttribute("aria-expanded", "false"); hooks.onDesigns?.(); };
   $("[data-signout]", el).onclick = () => {
     try { localStorage.removeItem(USER_KEY); } catch { /* ignore */ }
     sessionUser = null;
+    hooks.onUser?.(null);
     renderAccount(null);
     if (SIGN_IN_REQUIRED) showGate();
   };
@@ -133,4 +140,5 @@ function finish(user) {
   document.body.classList.remove("gated");
   behind(false);
   renderAccount(u);
+  hooks.onUser?.(u);
 }

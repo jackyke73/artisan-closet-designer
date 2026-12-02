@@ -685,6 +685,36 @@ export class ClosetScene {
     return url;
   }
 
+  // A picture of any design, not only the one on screen, from a named view. The customer's
+  // camera stays where it is; the caller rebuilds the scene afterwards (update).
+  renderDesign(design, name = "overview") {
+    const look = this.look;
+    if (look) this.setLook(false); // a room built for standing inside has no cut-away walls
+    this._holdFrame = true;
+    this.update(design);
+    const url = this.renderView(name);
+    this._holdFrame = false;
+    if (look) this.setLook(true);
+    return url;
+  }
+  // The same, as a small picture for a list.
+  thumbnail(design, w = 320, h = 240) {
+    this.renderDesign(design);
+    const src = this.renderer.domElement;
+    if (!src.width || !src.height) return "";
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const g = c.getContext("2d");
+    g.fillStyle = "#ece8e1";
+    g.fillRect(0, 0, w, h);
+    // Fill the frame, but never crop more than about an eighth off each side: the bands that
+    // are left are the scene's own background colour.
+    const fit = Math.min(w / src.width, h / src.height), fill = Math.max(w / src.width, h / src.height);
+    const k = Math.min(fill, fit * 1.35);
+    g.drawImage(src, (w - src.width * k) / 2, (h - src.height * k) / 2, src.width * k, src.height * k);
+    return c.toDataURL("image/jpeg", 0.82);
+  }
+
   // Hide each wall the camera is behind, so the cabinets on it stay visible.
   _cutaway() {
     const b = this.bounds;

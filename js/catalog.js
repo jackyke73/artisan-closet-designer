@@ -5,6 +5,8 @@
 export const HEIGHT = 90;       // overall height, inches
 export const TOE = 4.5;         // flush toe kick
 export const T = 0.75;          // panel thickness
+export const INSIDE_FLOOR = TOE + T;             // top of the bottom panel, above the room's floor
+export const INSIDE_H = HEIGHT - TOE - 2 * T;    // clear height inside the cabinet: 84"
 export const DRAWER_ZONE = 30;  // 85.5" opening minus the 55.5" door over drawers
 
 export const WIDTHS = [15, 18, 21, 24, 27, 30, 33, 36];
@@ -298,13 +300,13 @@ export function customProblems(w, d, c) {
   if (c.shoe && !SHOE_WIDTHS.includes(w)) out.push(`Shoe racks come in ${SHOE_WIDTHS.join(", ")}" widths.`);
   if (c.shoe && [...c.shelves, ...c.rods].some((y) => y < SHOE_TOP)) out.push(`Keep the bottom ${SHOE_TOP}" clear for the shoe rack.`);
   const items = [...c.shelves.filter((y) => !(c.drawers && y === DRAWER_TOP)).map((y) => ["Shelf", y]), ...c.rods.map((y) => ["Rod", y])];
-  if (items.some(([, y]) => y < lo || y > hi)) out.push(`Shelves and rods go between ${lo}" and ${hi}" from the floor.`);
+  if (items.some(([, y]) => y < lo || y > hi)) out.push(`Shelves and rods go between ${lo - INSIDE_FLOOR}" and ${hi - INSIDE_FLOOR}" up from the cabinet floor.`);
   const all = [...c.shelves, ...c.rods].sort((a, b) => a - b);
   for (let i = 1; i < all.length; i++) if (all[i] - all[i - 1] < MIN_GAP) { out.push(`Leave at least ${MIN_GAP}" between shelves and rods.`); break; }
   const floors = [TOE + T, ...c.shelves, ...(c.shoe ? [SHOE_TOP] : [])];
   for (const r of c.rods) {
     const below = Math.max(...floors.filter((y) => y < r), ...c.rods.filter((y) => y < r));
-    if (r - below < ROD_DROP) { out.push(`A rod needs ${ROD_DROP}" of hanging space below it (the rod at ${r}" has ${+(r - below).toFixed(2)}").`); break; }
+    if (r - below < ROD_DROP) { out.push(`A rod needs ${ROD_DROP}" of hanging space below it (the rod at ${+(r - INSIDE_FLOOR).toFixed(2)}" has ${+(r - below).toFixed(2)}").`); break; }
   }
   if (c.shelves.length > MAX_SHELVES) out.push(`Up to ${MAX_SHELVES} shelves per module.`);
   return out;

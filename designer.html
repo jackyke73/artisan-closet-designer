@@ -26,6 +26,7 @@
     <button class="btn ghost sm" id="redoBtn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷<span> Redo</span></button>
   </div>
   <div class="top-total">Estimated MSRP <b id="total">$0</b></div>
+  <button class="btn ghost sm" id="libBtn" title="The closets you have saved">My designs</button>
   <button class="btn primary" id="sendBtn">Send to Artisan</button>
   <div class="account" id="account" hidden></div>
 </header>
@@ -63,6 +64,7 @@
   <form id="sendForm">
     <h2 id="sendTitle">Send your design to Artisan</h2>
     <p>We’ll check the measurements and parts and reply with a confirmed quote.</p>
+    <div class="send-what" id="sendWhat"></div>
     <label>Name<input name="name" required autocomplete="name"></label>
     <label>Email<input name="email" type="email" required autocomplete="email"></label>
     <div class="two">
@@ -80,6 +82,50 @@
       <button type="button" class="btn ghost" id="printBtn">Download PDF</button>
       <button type="button" class="btn ghost" data-close>Cancel</button>
       <button class="btn primary">Send</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="drawDlg" class="draw-dlg" aria-labelledby="drawTitle">
+  <h2 id="drawTitle">Draw your room</h2>
+  <p>Looking down from above, click to place each corner. Walls stay square to each other. Click the first corner again to close the room.</p>
+  <div class="draw-wrap">
+    <svg id="drawSvg" class="draw-svg" role="img" aria-label="Drawing area"></svg>
+    <div class="draw-side">
+      <form id="drawForm" class="draw-type">
+        <h3 id="drawTypeTitle">Or type a wall</h3>
+        <div class="draw-dirs" role="group" aria-label="Direction of the next wall" id="drawDirs"></div>
+        <label>Length, inches<input name="len" type="number" min="6" max="400" step="0.25" inputmode="decimal" value="96"></label>
+        <button class="btn ghost full" id="drawAdd">Add this wall</button>
+      </form>
+      <div class="draw-snap" role="group" aria-label="Corners snap to" id="drawSnap"></div>
+      <h3>Walls so far</h3>
+      <ol id="drawList" class="draw-list"></ol>
+    </div>
+  </div>
+  <p id="drawMsg" class="draw-msg" role="status"></p>
+  <div class="dlg-actions">
+    <button type="button" class="btn ghost" id="drawUndo">Undo</button>
+    <button type="button" class="btn ghost" id="drawClear">Start again</button>
+    <button type="button" class="btn ghost" id="drawShut">Close the room</button>
+    <button type="button" class="btn ghost" data-close>Cancel</button>
+    <button type="button" class="btn primary" id="drawUse">Use this room</button>
+  </div>
+</dialog>
+
+<dialog id="libDlg" class="lib-dlg" aria-labelledby="libTitle">
+  <h2 id="libTitle">My designs</h2>
+  <div id="libBody"></div>
+</dialog>
+
+<dialog id="nameDlg" class="name-dlg" aria-labelledby="nameTitle">
+  <form id="nameForm">
+    <h2 id="nameTitle">Name this design</h2>
+    <p id="nameHelp"></p>
+    <label>Name<input name="name" maxlength="40" required autocomplete="off" placeholder="Master closet"></label>
+    <div class="dlg-actions">
+      <button type="button" class="btn ghost" data-close>Cancel</button>
+      <button class="btn primary" id="nameOk">Save</button>
     </div>
   </form>
 </dialog>

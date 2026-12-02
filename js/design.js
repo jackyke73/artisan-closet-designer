@@ -282,19 +282,104 @@ function renumberShape(design) {
 // except an entry door.
 export function applyShape(design, key) {
   const t = ROOM_SHAPES[key];
-  const ids = t.pts.map((_, i) => `w${i + 1}`);
+  startShape(design, t.pts, t.cab, t.door);
+}
+// Make `pts` the room: wall `cab` gets cabinets, wall `door` (if any) gets the entry door.
+function startShape(design, pts, cab, door) {
+  const ids = pts.map((_, i) => `w${i + 1}`);
   design.type = "custom";
-  design.shape = { pts: t.pts.map((p) => [...p]), ids, next: ids.length + 1 };
+  design.shape = { pts: pts.map((p) => [...p]), ids, next: ids.length + 1 };
   design.cab = Object.fromEntries(SIDES.map((k) => [k, !!design.cab?.[k]]));
   for (const k of Object.keys(design.walls)) if (isShapeWall(k)) delete design.walls[k];
   design.corners = design.corners || { left: null, right: null };
   design.slope = null;
   design.obstacles = [];
+  normalizeShape(design);
   syncShapeWalls(design);
-  design.cab[ids[t.cab]] = true;
-  const dw = shapeWalls(design)[t.door];
-  design.openings = [{ wall: dw.k, kind: "door", ...OPENING_DEFAULTS.door, at: +Math.max(0, (dw.len - 32) / 2).toFixed(2) }];
+  design.cab[ids[cab]] = true;
+  const dw = door == null ? null : shapeWalls(design)[door];
+  design.openings = dw ? [{ wall: dw.k, kind: "door", ...OPENING_DEFAULTS.door, at: +Math.max(0, (dw.len - OPENING_DEFAULTS.door.w) / 2).toFixed(2) }] : [];
 }
+
+// ---- a room drawn by hand ----------------------------------------------------------------
+// The customer clicks corner after corner; every wall is square to the one before it.
+export const DRAW_STEP = 0.25; // drawn corners land on quarter inches
+
+// Would a new wall from the last corner to `p` cross or lie along a wall already drawn?
+export function wallCrosses(points, p) {
+  const n = points.length;
+  if (n < 2) return false;
+  const a = points[n - 1];
+  const box = (q, r) => ({ x0: Math.min(q[0], r[0]), x1: Math.max(q[0], r[0]), z0: Math.min(q[1], r[1]), z1: Math.max(q[1], r[1]) });
+  const s = box(a, p);
+  for (let i = 0; i < n - 2; i++) { // the wall just before shares the corner, so it is skipped
+    const t = box(points[i], points[i + 1]);
+    if (s.x0 <= t.x1 + 1e-6 && t.x0 <= s.x1 + 1e-6 && s.z0 <= t.z1 + 1e-6 && t.z0 <= s.z1 + 1e-6) return true;
+  }
+  return false;
+}
+// Tidy an outline: quarter inches, no repeated corners, no corner in the middle of a straight
+// wall, clockwise, and starting at the top-left so "Wall 1" is the wall along the top.
+export function cleanOutline(points) {
+  let pts = points.map(([x, z]) => [Math.round(x / DRAW_STEP) * DRAW_STEP, Math.round(z / DRAW_STEP) * DRAW_STEP]);
+  for (let again = true; again && pts.length > 2; ) {
+    again = false;
+    for (let i = 0; i < pts.length && pts.length > 2; i++) {
+      const a = pts[(i - 1 + pts.length) % pts.length], b = pts[i], c = pts[(i + 1) % pts.length];
+      const same = a[0] === b[0] && a[1] === b[1];
+      const straight = (a[0] === b[0] && b[0] === c[0]) || (a[1] === b[1] && b[1] === c[1]);
+      if (same || straight) { pts.splice(i, 1); again = true; i--; }
+    }
+  }
+  let area = 0;
+  for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; area += a[0] * b[1] - b[0] * a[1]; }
+  if (area < 0) pts.reverse();
+  let first = 0;
+  for (let i = 1; i < pts.length; i++) if (pts[i][1] < pts[first][1] || (pts[i][1] === pts[first][1] && pts[i][0] < pts[first][0])) first = i;
+  return [...pts.slice(first), ...pts.slice(0, first)];
+}
+// Close a run of drawn corners into a room. If the last corner doesn't line up with the first,
+// one more corner squares it off. Returns the finished outline, or null if no room comes of it.
+export function closeOutline(points) {
+  if (points.length < 3) return null;
+  const a = points[0], z = points[points.length - 1];
+  const tries = a[0] === z[0] || a[1] === z[1] ? [points] : [[...points, [a[0], z[1]]], [...points, [z[0], a[1]]]];
+  for (const t of tries) {
+    const pts = cleanOutline(t);
+    if (outlineProblem(pts) === null) return pts;
+  }
+  return null;
+}
+// What is wrong with a finished outline, in words, or null when it can be a room.
+export function outlineProblem(pts) {
+  if (pts.length < 4) return "A room needs at least four walls.";
+  if (pts.length > LIMITS.shapeWalls) return `That is more than ${LIMITS.shapeWalls} walls. Draw a simpler outline.`;
+  const lens = pts.map((p, i) => { const q = pts[(i + 1) % pts.length]; return Math.hypot(q[0] - p[0], q[1] - p[1]); });
+  if (lens.some((l) => l < MIN_WALL - 1e-6)) return `Every wall has to be at least ${MIN_WALL}" long.`;
+  if (lens.some((l) => l > LIMITS.wall[1])) return `A wall can be ${LIMITS.wall[1]}" at most.`;
+  if (!shapeOk(pts)) return "Those walls cross each other.";
+  return null;
+}
+// Make a drawn outline the room. Cabinets start on the longest wall and the entry door goes
+// on the wall farthest from it. Returns false, changing nothing, if the outline can't be a room.
+export function applyOutline(design, points) {
+  const pts = cleanOutline(points);
+  if (outlineProblem(pts) !== null) return false;
+  const N = pts.length;
+  const mid = (i) => { const a = pts[i], b = pts[(i + 1) % N]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
+  const len = (i) => { const a = pts[i], b = pts[(i + 1) % N]; return Math.hypot(b[0] - a[0], b[1] - a[1]); };
+  let cab = 0;
+  for (let i = 1; i < N; i++) if (len(i) > len(cab) + 1e-6) cab = i;
+  let door = null, far = -1;
+  for (let i = 0; i < N; i++) {
+    if (i === cab || len(i) < OPENING_DEFAULTS.door.w + 2 * MIN_WALL) continue;
+    const d = Math.hypot(mid(i)[0] - mid(cab)[0], mid(i)[1] - mid(cab)[1]);
+    if (d > far + 1e-6) { far = d; door = i; }
+  }
+  startShape(design, pts, cab, door);
+  return true;
+}
+
 // Turn the current preset room into a custom rectangle, keeping its cabinets, windows and doors.
 export function toCustom(design) {
   if (isCustom(design)) return;
