@@ -644,3 +644,46 @@ dialog.draw-dlg { width: min(1040px, calc(100vw - 32px)); max-height: calc(100dv
 }
 @media (pointer: coarse) { .draw-dirs .chip, .draw-snap .chip { min-height: 36px; } }
 @media print { .draw-dlg { display: none; } }
+
+/* ---- the options panel and the hover card beside the picker ---- */
+.fly { position: fixed; z-index: 40; width: 330px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 78px); overflow-y: auto; background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 16px 44px rgba(0,0,0,.2); padding: 14px 16px 16px; font-size: 13px; }
+.fly:focus { outline: none; }
+.fly:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.fly-head { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.fly-head .mini { width: 34px; height: 54px; flex: none; }
+.fly-head > div { display: grid; min-width: 0; flex: 1; }
+.fly-head b { font-size: 15px; font-weight: 600; }
+.fly-head span { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.fly-head .icon-btn { flex: none; align-self: start; }
+.fly h3 { font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin: 14px 0 8px; }
+.fly .segs { margin-top: 0; }
+.fly .hint { margin-top: 8px; }
+.specs { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; }
+.specs dt { color: var(--muted); font-size: 12px; white-space: nowrap; padding-top: 1px; }
+.specs dd { margin: 0; overflow-wrap: anywhere; }
+.fly details { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.fly summary { cursor: pointer; font-weight: 500; }
+.fly-parts { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 12px; }
+.fly-parts li { display: flex; justify-content: space-between; gap: 10px; }
+.fly-parts b { white-space: nowrap; font-weight: 600; }
+.fly-acts { display: grid; gap: 8px; margin-top: 16px; position: sticky; bottom: -16px; background: #fff; padding: 10px 0 2px; }
+.tip { position: fixed; z-index: 45; width: 250px; background: var(--ink); color: #fff; border-radius: 12px; padding: 11px 13px 10px; font-size: 12px; line-height: 1.4; box-shadow: 0 12px 30px rgba(0,0,0,.25); }
+.tip b { display: block; font-size: 14px; font-weight: 600; }
+.tip-group { display: block; color: #cfcac2; }
+.tip p { margin: 6px 0 0; color: #e9e5de; }
+.tip dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 8px 0 0; }
+.tip dt { color: #cfcac2; }
+.tip dd { margin: 0; }
+.tip-more { color: #cfcac2 !important; border-top: 1px solid rgba(255,255,255,.18); padding-top: 6px; margin-top: 8px !important; }
+@media (max-width: 720px) {
+  .fly { left: 8px; right: 8px; bottom: 8px; top: auto; width: auto; max-height: 74dvh; border-radius: 16px; }
+  .tip { display: none; }
+}
+@media (forced-colors: active) { .fly, .tip { border: 1px solid CanvasText; } }
+@media print { .fly, .tip { display: none; } }
+
+/* ---- sliding a wall's cabinets along the wall ---- */
+.slide .segs { margin-top: 0; }
+.slide .fw.gap { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; font-size: 13px; }
+.slide .fw.gap .inch { flex: none; }
+.slide .fw.gap input { width: 76px; }

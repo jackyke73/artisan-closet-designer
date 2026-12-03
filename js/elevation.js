@@ -107,9 +107,9 @@ export function wallSvg(design, k, selected) {
       parts.push(`<rect x="${a}" y="0" width="${b - a}" height="${H}" class="deadzone"/>`);
       parts.push(`<text x="${(a + b) / 2}" y="${H / 2}" class="deadlabel" transform="rotate(-90 ${(a + b) / 2} ${H / 2})">corner</text>`);
     }
-  } else if (k !== "back" && !corner(k) && geo.start > 0) {
-    parts.push(`<rect x="0" y="0" width="${geo.start}" height="${H}" class="deadzone"/>`);
-    parts.push(`<text x="${geo.start / 2}" y="${H / 2}" class="deadlabel" transform="rotate(-90 ${geo.start / 2} ${H / 2})">back run</text>`);
+  } else if (k !== "back" && !corner(k) && geo.runStart > 0) {
+    parts.push(`<rect x="0" y="0" width="${geo.runStart}" height="${H}" class="deadzone"/>`);
+    parts.push(`<text x="${geo.runStart / 2}" y="${H / 2}" class="deadlabel" transform="rotate(-90 ${geo.runStart / 2} ${H / 2})">back run</text>`);
   }
   wall.modules.forEach((m, i) => {
     const info = moduleInfo(m);
@@ -124,9 +124,10 @@ export function wallSvg(design, k, selected) {
     x += m.w;
   });
   if (geo.free > 0.01) {
-    const ox = geo.openAt ?? x;
-    parts.push(`<rect x="${ox}" y="0" width="${geo.free}" height="${H}" class="free"/>`);
-    parts.push(dim(ox, ox + geo.free, H + 10, `${geo.free}" open`, "muted"));
+    for (const [ox, len] of geo.opens) {
+      parts.push(`<rect x="${ox}" y="0" width="${len}" height="${H}" class="free"/>`);
+      parts.push(dim(ox, ox + len, H + 10, `${len}" open`, "muted"));
+    }
   } else if (geo.free < -0.01) {
     parts.push(`<rect x="${geo.end ?? W}" y="0" width="${-geo.free}" height="${H}" class="over"/>`);
   }

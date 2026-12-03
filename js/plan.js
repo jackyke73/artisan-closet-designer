@@ -192,7 +192,7 @@ function customPlan(design, selected, { grid = false } = {}) {
     if (cabs.length) {
       for (let j = 0; j < cabs.length; j++) dims.push(dimAt(P(f, marks[j], off), P(f, marks[j + 1], off), `${cabs[j].w}"`));
       const g = geo[f.k];
-      if (g.free > 0.01) dims.push(dimAt(P(f, g.openAt, off), P(f, g.openAt + g.free, off), `${g.free}" open`, "muted"));
+      for (const [a, len] of g.opens) dims.push(dimAt(P(f, a, off), P(f, a + len, off), `${len}" open`, "muted"));
       off += 9;
     }
     dims.push(dimAt(P(f, 0, off), P(f, f.len, off), `${WALL_NAMES[f.k]} · ${n(f.len)}"`, "strong wlen"));
@@ -296,10 +296,10 @@ export function planHtml(design, selected, { grid = false, clear = true } = {}) 
       s += m.w;
     });
     const g = geo[k];
-    if (g.free > 0.01) {
-      if (k === "back") out.push(dimH(s, s + g.free, -WALL - 8, `${g.free}" open`, "muted"));
-      if (k === "left") out.push(dimV(s, s + g.free, -WALL - 8, `${g.free}" open`, "muted"));
-      if (k === "right") out.push(dimV(s, s + g.free, W + WALL + 12, `${g.free}" open`, "muted"));
+    for (const [a, len] of g.free > 0.01 ? g.opens : []) {
+      if (k === "back") out.push(dimH(a, a + len, -WALL - 8, `${len}" open`, "muted"));
+      if (k === "left") out.push(dimV(a, a + len, -WALL - 8, `${len}" open`, "muted"));
+      if (k === "right") out.push(dimV(a, a + len, W + WALL + 12, `${len}" open`, "muted"));
     }
   }
 

@@ -416,6 +416,7 @@ export function toCustom(design) {
 export const cornerOn = (design, side) => isWalk(design) && design.cab.back && design.cab[side] && design.corners[side] ? design.corners[side] : null;
 
 // Crown moulding on top of the cabinets, if any, and the height to the top of it.
+const RETIRED_CROWNS = ["cove", "classic"];
 export const crownOf = (design) => CROWNS[design.crown] || null;
 export const cabinetTop = (design) => HEIGHT + (crownOf(design)?.h || 0);
 const topLabel = (design) => (crownOf(design) ? `${cabinetTop(design)}" cabinets with crown moulding` : `${HEIGHT}" cabinets`);
@@ -487,6 +488,14 @@ export function activeWalls(design) {
 // Where each wall's run starts and how much room it has.
 // Corners take their size from both walls they touch. Without a corner,
 // the back wall runs into the corner and the side run starts in front of it.
+// A wall's cabinets stand in one run. The run can be slid along the wall: `offset` inches
+// from where it would start, or `align: "end"` to keep it hard against the far end. `lead`
+// is how far it is slid right now, never more than the room the wall has to spare.
+const leadOf = (wall, free) => (free <= 0 ? 0 : wall.align === "end" ? free : Math.min(Math.max(0, +wall.offset || 0), free));
+// The open stretches of a run, as [from, length]: before the cabinets and after them.
+const opensOf = (runStart, lead, used, free) => [[runStart, lead], [runStart + lead + used, free - lead]]
+  .filter(([, len]) => len > 0.01).map(([a, len]) => [+a.toFixed(2), +len.toFixed(2)]);
+
 export function wallGeometry(design) {
   if (isCustom(design)) return customGeometry(design);
   const walls = activeWalls(design);
@@ -506,6 +515,10 @@ export function wallGeometry(design) {
     g.space = g.end - g.start;
     g.used = design.walls[k].modules.reduce((a, m) => a + m.w, 0);
     g.free = +(g.space - g.used).toFixed(2);
+    g.runStart = g.start;
+    g.lead = leadOf(design.walls[k], g.free);
+    g.start = g.runStart + g.lead;
+    g.opens = opensOf(g.runStart, g.lead, g.used, g.free);
   }
   return geo;
 }
@@ -514,7 +527,7 @@ export function wallGeometry(design) {
 // goes into the corner and the later one starts in front of it, unless the later wall is
 // listed in shape.lead (it then goes into the corner instead). A wall with align "end"
 // packs its cabinets against its far end. `start` is where the cabinets begin, `runStart`
-// where the run begins, `openAt` where the open part of the run begins.
+// where the run begins, `lead` the gap between the two, `opens` the open stretches.
 function customGeometry(design) {
   const ws = shapeWalls(design);
   const lead = design.shape.lead || [];
@@ -527,8 +540,8 @@ function customGeometry(design) {
     const used = design.walls[w.k].modules.reduce((a, m) => a + m.w, 0);
     const space = end - runStart;
     const free = +(space - used).toFixed(2);
-    const atEnd = design.walls[w.k].align === "end" && free > 0;
-    geo[w.k] = { start: atEnd ? runStart + free : runStart, runStart, openAt: atEnd ? runStart : runStart + used, end, space, used, free };
+    const slid = leadOf(design.walls[w.k], free);
+    geo[w.k] = { start: runStart + slid, runStart, lead: slid, opens: opensOf(runStart, slid, used, free), end, space, used, free };
   });
   return geo;
 }
@@ -573,6 +586,18 @@ export function setWallDepth(design, k, depth) {
 }
 
 // Where a dragged module would land, from a point on the floor plan (x across, z out from the back wall).
+// Where along wall k a cabinet dropped at `t` goes: after every other cabinet whose middle
+// is before `t`. On its own wall the others are measured where they stand now, so a cabinet
+// only changes places once it has been carried past its neighbour's middle.
+function dropIndex(design, k, from, t) {
+  let s = wallGeometry(design)[k].start, index = 0;
+  design.walls[k].modules.forEach((m, i) => {
+    const own = k === from.wall && i === from.index;
+    if (!own && t > s + m.w / 2) index++;
+    s += m.w;
+  });
+  return index;
+}
 export function dropTarget(design, from, x, z) {
   if (isCustom(design)) {
     const ws = shapeWalls(design).filter((w) => design.cab[w.k]);
@@ -583,21 +608,14 @@ export function dropTarget(design, from, x, z) {
     };
     const w = ws.reduce((a, b) => (dist(b) < dist(a) ? b : a));
     const t = (x - w.A[0]) * w.u[0] + (z - w.A[1]) * w.u[1];
-    const mods = design.walls[w.k].modules.filter((_, i) => !(w.k === from.wall && i === from.index));
-    let s = wallGeometry(design)[w.k].start, index = 0;
-    for (const m of mods) { if (t > s + m.w / 2) index++; s += m.w; }
-    return { wall: w.k, index };
+    return { wall: w.k, index: dropIndex(design, w.k, from, t) };
   }
   const walls = activeWalls(design);
   const W = design.walls.back.width;
   const dist = { back: z, left: x, right: W - x };
   if (!walls.length) return from;
   const wall = walls.reduce((a, k) => (dist[k] < dist[a] ? k : a), walls[0]);
-  const mods = design.walls[wall].modules.filter((_, i) => !(wall === from.wall && i === from.index));
-  const t = wall === "back" ? x : z;
-  let s = wallGeometry(design)[wall].start, index = 0;
-  for (const m of mods) { if (t > s + m.w / 2) index++; s += m.w; }
-  return { wall, index };
+  return { wall, index: dropIndex(design, wall, from, wall === "back" ? x : z) };
 }
 
 // Fillers that close the gap left on a wall: one at the end, or one at each end if the gap is over 6".
@@ -609,9 +627,58 @@ export function fillerPlan(free) {
   if (f <= 2 * FILLER_MAX) { const a = Math.floor((f / 2) * 4) / 4; return [a, +(f - a).toFixed(2)]; }
   return null;
 }
+// Slide a wall's run so it starts `lead` inches along (quarter inches, within the room there
+// is). At the far end it stays put there as cabinets change. Returns where it ended up.
+export function setRunLead(design, k, lead) {
+  const wall = design.walls[k], g = wallGeometry(design)[k];
+  if (!wall || !g) return 0;
+  const room = Math.max(0, g.free);
+  const v = Math.max(0, Math.min(Math.round((+lead || 0) * 4) / 4, room));
+  delete wall.align; delete wall.offset;
+  if (room > 0 && v >= room - 0.001) wall.align = "end";
+  else if (v > 0) wall.offset = v;
+  return wallGeometry(design)[k].lead;
+}
+// Where a drag at floor point (x, z) wants the run, so cabinet `at` sits under the pointer.
+export function slideLead(design, at, x, z) {
+  const g = wallGeometry(design)[at.wall], mods = design.walls[at.wall]?.modules;
+  if (!g || !mods?.[at.index]) return 0;
+  let t = at.wall === "back" ? x : z;
+  if (isCustom(design)) {
+    const w = shapeWalls(design).find((v) => v.k === at.wall);
+    if (!w) return g.lead;
+    t = (x - w.A[0]) * w.u[0] + (z - w.A[1]) * w.u[1];
+  }
+  const before = mods.slice(0, at.index).reduce((a, m) => a + m.w, 0);
+  return t - mods[at.index].w / 2 - before - g.runStart;
+}
+// The fillers that would close a wall's gaps: one list for the start of the run and one for
+// its end. null when a gap is too wide for fillers.
+export function gapFillers(design, k) {
+  const g = wallGeometry(design)[k];
+  if (!g) return null;
+  if (g.lead < 0.01) {
+    const plan = fillerPlan(g.free);
+    return plan && { lo: plan.length === 2 ? [plan[1]] : [], hi: plan.length ? [plan[0]] : [] };
+  }
+  const lo = fillerPlan(g.lead), hi = fillerPlan(+(g.free - g.lead).toFixed(2));
+  if (!lo || !hi || lo.length > 1 || hi.length > 1) return null;
+  return { lo, hi };
+}
 export function addFillers(design, k) {
   const wall = design.walls[k];
-  const plan = fillerPlan(wallGeometry(design)[k].free);
+  const g = wallGeometry(design)[k];
+  if (g.lead >= 0.01) { // the run was slid along: a filler for the gap on each side of it
+    const gaps = gapFillers(design, k);
+    if (!gaps) return null;
+    const dp = wallDepth(design, k) === "D" ? "D" : "S";
+    const piece = (w) => ({ style: "filler", w: clampFiller(w), depth: dp, hinge: "L" });
+    if (gaps.lo.length) { wall.modules.unshift(piece(gaps.lo[0])); delete wall.offset; if (!gaps.hi.length && g.free - g.lead < 0.01) delete wall.align; }
+    if (gaps.hi.length) wall.modules.push(piece(gaps.hi[0]));
+    if (gaps.lo.length && gaps.hi.length) delete wall.align;
+    return [...gaps.hi, ...gaps.lo];
+  }
+  const plan = fillerPlan(g.free);
   if (!plan || !plan.length) return plan;
   const depth = wallDepth(design, k) === "D" ? "D" : "S";
   const make = (w) => ({ style: "filler", w: clampFiller(w), depth, hinge: "L" });
@@ -935,6 +1002,7 @@ function cleanWall(w, defWidth) {
   };
   if (own(DEPTHS, o.depth)) out.depth = o.depth;
   if (o.align === "end") out.align = "end";
+  else if (typeof o.offset === "number" && o.offset > 0) out.offset = Math.round(num(o.offset, 0, LIMITS.wall[1], 0) * 4) / 4;
   return out;
 }
 function cleanShape(sh) {
@@ -1003,7 +1071,8 @@ export function decode(text) {
   d.corners = { left: cleanCorner(corners.left), right: cleanCorner(corners.right) };
   const room = isObj(raw.room) ? raw.room : {};
   d.room = { wall: own(ROOM_WALLS, room.wall) ? room.wall : "white", floor: own(ROOM_FLOORS, room.floor) ? room.floor : "oak", decor: room.decor !== false };
-  d.crown = own(CROWNS, raw.crown) ? raw.crown : null;
+  // Artisan sells one crown for closets. Designs saved with an earlier profile keep a crown: the flat one.
+  d.crown = own(CROWNS, raw.crown) ? raw.crown : RETIRED_CROWNS.includes(raw.crown) ? "flat" : null;
   d.wallT = num(raw.wallT, WALL_T.min, WALL_T.max, WALL_T.def);
   d.ceiling = typeof raw.ceiling === "number" && raw.ceiling >= CEILING.min && raw.ceiling <= CEILING.max ? raw.ceiling : CEILING.def;
   const sl = raw.slope;
@@ -1050,7 +1119,10 @@ export function describeDesign(design) {
     const mods = d.walls[k].modules;
     const order = custom ? "in order along the wall" : k === "back" ? "from left to right" : "from the back of the room toward the front";
     const free = +geo[k].free.toFixed(2);
-    const room = free > 0 ? ` ${inches(free)} of the wall is left open.` : free < 0 ? ` The cabinets are ${inches(-free)} too wide for the wall.` : " The wall is full.";
+    const lead = geo[k].lead, after = +(free - lead).toFixed(2);
+    const room = free > 0
+      ? (lead > 0.01 ? ` ${inches(lead)} is left open before the cabinets${after > 0.01 ? ` and ${inches(after)} after them` : ", which stand against the far end"}.` : ` ${inches(free)} of the wall is left open.`)
+      : free < 0 ? ` The cabinets are ${inches(-free)} too wide for the wall.` : " The wall is full.";
     if (!mods.length) { lines.push(`${WALL_NAMES[k]}: no cabinets yet.`); continue; }
     count += mods.filter((m) => !styleById[m.style].filler).length;
     const list = mods.map((m) => {
@@ -1138,12 +1210,18 @@ export function mirrorWall(design, from) {
   if (!to) return null;
   design.walls[to].modules = design.walls[from].modules.map(flipped);
   design.walls[to].depth = design.walls[from].depth;
+  // side walls are both measured from the back, so the mirror image sits the same distance along
+  delete design.walls[to].offset; delete design.walls[to].align;
+  if (design.walls[from].offset) design.walls[to].offset = design.walls[from].offset;
+  if (design.walls[from].align) design.walls[to].align = design.walls[from].align;
   return to;
 }
 // Turn one wall's run around: first cabinet becomes last, hinges swap sides.
 export function flipWall(design, k) {
   const wall = design.walls[k];
   if (!wall) return false;
+  const g = wallGeometry(design)[k];
   wall.modules = wall.modules.map(flipped).reverse();
+  if (g && g.lead > 0) setRunLead(design, k, g.free - g.lead); // the gaps at the two ends swap as well
   return true;
 }

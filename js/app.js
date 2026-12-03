@@ -1,11 +1,12 @@
 import { CROWNS, STYLES, GROUPS, DEPTHS, WIDTHS, CORNERS, CORNER_INTERIORS, cornerByCode, styleById, allowedWidths, fillWidths, HEIGHT, FILLER_MIN, FILLER_MAX, clampFiller, customFromLook, normalizeCustom, customProblems, customLook, customParts, customCode, customName, SNAP, DRAWER_TOP, SHOE_TOP, TOE, T, CUSTOM_SHOE_WIDTHS, ROD_DROP, MIN_GAP, INSIDE_FLOOR, INSIDE_H } from "./catalog.js";
-import { clashSet, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, tidyOpening, tidyObstacle, newProblems, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall } from "./design.js";
+import { clashSet, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, tidyOpening, tidyObstacle, newProblems, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall, setRunLead, slideLead, gapFillers } from "./design.js";
 import { priceOf } from "./pricing.js";
 import { money, PRICES_ARE_SAMPLE } from "./pricing.js";
 import { elevationsHtml, drawModule, wallSvg } from "./elevation.js";
 import { planHtml } from "./plan.js";
 import { ClosetScene, VIEWS } from "./scene.js";
 import { fmtIn } from "./units.js";
+import { moduleSpecs, styleSummary } from "./specs.js";
 import { initAuth, signedIn } from "./auth.js";
 import { loadLibrary, storeLibrary, find, designOf, sameDesign, addDesign, updateDesign, renameDesign, copyDesign, removeDesign, cardOf, cartOf, suggestName, cleanName, MAX_DESIGNS } from "./library.js";
 
@@ -33,8 +34,9 @@ const ui = {
   fillerW: 3,       // width of the filler strip being added
   fillerSide: "R",  // which end of the run it goes on
   corner: { side: "left", code: "ER3090", interior: "5s" }, // the corner unit being added
+  fly: false,       // the options panel beside the picker is open (for ui.style)
   selected: null,
-  open: { parts: false, words: false }, // which summary sections are unfolded
+  open: { parts: false, words: false, flyParts: false }, // which fold-out sections are open
   say: null, // what the last cabinet action did, read out once the change is accepted
   doorsOpen: false,
   view: "3d",
@@ -69,15 +71,33 @@ const scene = new ClosetScene($("#view3d"), {
   },
   onMenu: (p, x, y) => (p ? openMenu(p, x, y) : closeMenu()),
   onDrag: (from, x, z) => dragModule(from, x, z),
-  onDragEnd: () => { dragWarned = false; commit(); },
+  onDragEnd: () => { dragWarned = false; dragGrab = null; commit(); },
   onMeasure: () => renderTools(),
 });
 
 // Live reorder while dragging a module (3D view or floor plan), from a point on the floor
 // (x across, z out from the back wall). Returns where the module is now.
+let dragGrab = null; // how far from the cabinet's middle it was picked up
 function dragModule(from, x, z) {
+  // The run slides along its wall with the cabinet, as far as the wall has room. Past that,
+  // carrying on changes the order (below).
+  let slid = false;
+  const g = wallGeometry(D())[from.wall];
+  if (g && g.free > 0.01) {
+    const want = slideLead(D(), from, x, z);
+    if (dragGrab == null) dragGrab = want - g.lead;
+    let lead = Math.round(want - dragGrab); // whole inches while dragging; the field takes quarters
+    if (lead < 1.5) lead = 0; else if (lead > g.free - 1.5) lead = g.free; // the two ends pull it in
+    if (Math.abs(lead - g.lead) > 0.001) {
+      const trial = JSON.parse(JSON.stringify(D()));
+      const n0 = collisions(trial).length;
+      setRunLead(trial, from.wall, lead);
+      if (collisions(trial).length <= n0) { setRunLead(D(), from.wall, lead); slid = true; } // not into a door swing or a column
+    }
+  }
   const to = dropTarget(D(), from, x, z);
-  if (to.wall === from.wall && to.index === from.index) return from;
+  if (to.wall === from.wall && to.index === from.index) { if (slid) render(); return from; }
+  if (to.wall !== from.wall) dragGrab = null;
   if (to.wall !== from.wall) {
     const trial = JSON.parse(JSON.stringify(D()));
     const n0 = collisions(trial).length;
@@ -127,7 +147,7 @@ function commit({ room = false } = {}) {
 // ---- keyboard focus and screen readers ------------------------------------------------
 // Redrawing replaces a panel's HTML, which would drop the keyboard focus on every change.
 // keepFocus() remembers which control had it and hands it back to the same control afterwards.
-const FOCUS_ROOTS = ["#panel", "#summary", "#tools", "#ctx", "#ivBody", "#shotsField", "#libBody"];
+const FOCUS_ROOTS = ["#panel", "#summary", "#tools", "#ctx", "#ivBody", "#shotsField", "#libBody", "#fly"];
 const focusSig = (el) => [el.tagName, el.id, el.name || "", ...Object.entries(el.dataset).map(([k, v]) => `${k}=${v}`).sort()].join("|");
 const focusKeys = (el) => [el.tagName, ...Object.keys(el.dataset).sort()].join("|");
 const canFocus = (el) => !el.disabled && el.getClientRects().length > 0;
@@ -845,13 +865,13 @@ function renderModules() {
       <p class="hint">It takes ${cornerByCode[cn.code].size}" of the back wall and ${cornerByCode[cn.code].size}" of the ${cn.side} wall, so the cabinets there need to leave that much room.</p>`;
   // One compact grid, in the catalog's group order, then "build your own" and the filler strip.
   const styleCards = `<div class="cards" aria-label="Cabinet type">${GROUPS.flatMap((grp) => available.filter((s) => s.group === grp)).map((s) => `
-      <button class="card ${ui.style === s.id ? "on" : ""}" data-style="${s.id}" title="${esc(s.group)}: ${esc(s.name)}">
+      <button class="card ${ui.style === s.id ? "on" : ""}" data-style="${s.id}" aria-haspopup="dialog" aria-expanded="${ui.fly && ui.style === s.id}">
         ${icon(s.look(), 24)}<span>${esc(s.name)}</span></button>`).join("")}
-      <button class="card ${custom ? "on" : ""}" data-style="custom" title="Choose your own shelves, rods, drawers and doors">
+      <button class="card ${custom ? "on" : ""}" data-style="custom" aria-haspopup="dialog" aria-expanded="${ui.fly && custom}">
         ${icon({ shelves: [52, 70], rods: [43], drawers: false }, 24)}<span>Build your own</span></button>
-      <button class="card ${corner ? "on" : ""}" data-style="corner" title="An L-shaped unit that fills the corner where two walls of cabinets meet">
+      <button class="card ${corner ? "on" : ""}" data-style="corner" aria-haspopup="dialog" aria-expanded="${ui.fly && corner}">
         <svg viewBox="0 0 40 64" class="mini corner-ico"><path d="M5 12h30v14H19v26H5z"/><path d="M19 26L5 12" class="thin"/></svg><span>Corner unit</span></button>
-      <button class="card ${filler ? "on" : ""}" data-style="filler" title="A strip that closes a gap between the cabinets and a wall, up to ${FILLER_MAX}&quot; wide">
+      <button class="card ${filler ? "on" : ""}" data-style="filler" aria-haspopup="dialog" aria-expanded="${ui.fly && filler}">
         ${icon({ filler: true }, 5)}<span>Filler strip</span></button></div>`;
   const widths = custom ? WIDTHS : filler || corner ? [] : allowedWidths(ui.style, ui.depth);
   if (!filler && !corner && !widths.includes(ui.width)) ui.width = widths.find((w) => w <= g.free) || widths[widths.length - 1];
@@ -876,9 +896,12 @@ function renderModules() {
     : `Add to ${WALL_NAMES[ui.wall].toLowerCase()}`;
   const fillLeft = +(g.free - fill.reduce((a, w) => a + w, 0)).toFixed(2);
   const fillFill = fillerPlan(fillLeft) || [];
-  const gapFill = fillerPlan(g.free);
-  const fillerBtn = gapFill && gapFill.length
-    ? `<button class="btn ghost full filler-btn" id="fillerBtn">Close the ${g.free}" gap with ${gapFill.length === 2 ? `two fillers, ${gapFill[1]}" and ${gapFill[0]}" at each end` : `a ${gapFill[0]}" filler`}</button>`
+  const gaps = gapFillers(d, ui.wall);
+  const gapFill = gaps ? [...gaps.hi, ...gaps.lo] : [];
+  const fillerBtn = gapFill.length
+    ? `<button class="btn ghost full filler-btn" id="fillerBtn">${g.lead >= 0.01
+        ? (gapFill.length === 2 ? `Close both gaps with fillers: ${gaps.lo[0]}" before the cabinets and ${gaps.hi[0]}" after` : `Close the ${gapFill[0]}" gap with a filler`)
+        : `Close the ${g.free}" gap with ${gapFill.length === 2 ? `two fillers, ${gapFill[1]}" and ${gapFill[0]}" at each end` : `a ${gapFill[0]}" filler`}`}</button>`
     : "";
   const clash = clashSet(d);
   // The same options as the right-click menu, for the keyboard and for touch.
@@ -919,12 +942,23 @@ function renderModules() {
         <button class="icon-btn del" data-act="remove" title="Remove">×</button>
       </div></li>`;
   }).join("");
+  flyParts = { custom, filler, corner, fw, cn, depthBtns, widthChips, fillerPick, cornerPick, preview, addLabel,
+    addOff: corner && (!cornerSides.length || sameCorner), cornerOk: cornerSides.length > 0 };
   // whole-wall shortcuts: copy this wall onto the one opposite, or turn its run around
   const n = d.walls[ui.wall].modules.length;
   const opp = mirrorTarget(d, ui.wall);
   const wallActs = n ? `<div class="wall-acts">
       ${opp ? `<button class="btn ghost sm" data-mirror="${ui.wall}" title="Replaces the cabinets on the ${WALL_NAMES[opp].toLowerCase()} with a mirror image of this wall. Undo brings them back.">Mirror onto the ${WALL_NAMES[opp].toLowerCase()}</button>` : ""}
       ${n > 1 ? `<button class="btn ghost sm" data-flip="${ui.wall}" title="First cabinet becomes last, and door hinges swap sides">Reverse the order</button>` : ""}
+    </div>` : "";
+  // slide the run along the wall: to either end, the middle, or an exact gap
+  const [loName, hiName] = isCustom(d) ? ["Start of wall", "End of wall"] : ui.wall === "back" ? ["Left end", "Right end"] : ["Back corner", "Front wall"];
+  const atLo = g.lead < 0.01, atHi = g.free - g.lead < 0.01, atMid = !atLo && !atHi && Math.abs(g.lead - Math.round(g.free * 2) / 4) < 0.26;
+  const slideHtml = n && g.free > 0.01 ? `<div class="slide">
+      <h3>Position on the wall <small>${g.free}" to spare</small></h3>
+      <div class="segs" aria-label="Where the cabinets stand on this wall"><button class="seg ${atLo ? "on" : ""}" data-slide="lo">${loName}</button><button class="seg ${atMid ? "on" : ""}" data-slide="mid">Centre</button><button class="seg ${atHi ? "on" : ""}" data-slide="hi">${hiName}</button></div>
+      <label class="fw gap">Gap before the first cabinet ${num(`min="0" max="${g.free}" step="0.25" data-lead aria-label="Gap before the first cabinet, inches"`, g.lead)}</label>
+      <p class="tiny">Or drag a cabinet along the wall in the 3D view or on the floor plan.</p>
     </div>` : "";
   return `
     <section class="step"><h2><b>2</b>Add modules</h2>
@@ -945,6 +979,7 @@ function renderModules() {
       <h3>On this wall</h3>
       ${list ? `<ul class="mods">${list}</ul>` : `<p class="empty">No modules yet. Pick one above and add it.</p>`}
       ${wallActs}
+      ${slideHtml}
       ${crownHtml(d)}
     </section>`;
 }
@@ -1016,6 +1051,7 @@ function render() {
   keepFocus(() => {
     $("#panel").innerHTML = renderSpace() + renderModules();
     renderSummary();
+    drawFly();
   });
   polish($("#panel"));
   if (ui.view === "3d") scene.update(D(), { doorsOpen: ui.doorsOpen, selected: ui.selected, sketch: ui.sketch });
@@ -1313,6 +1349,7 @@ addEventListener("pointermove", (e) => {
 });
 function endPlanDrag(e) {
   if (!pdrag || e.pointerId !== pdrag.id) return;
+  dragGrab = null;
   const moved = pdrag.on;
   pdrag = null;
   $("#elev").classList.remove("dragging");
@@ -1361,7 +1398,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ---- events ---------------------------------------------------------------------------
-$("#panel").addEventListener("click", (e) => {
+function panelClick(e) {
   const b = e.target.closest("button");
   if (!b) {
     const li = e.target.closest(".mods li");
@@ -1415,12 +1452,29 @@ $("#panel").addEventListener("click", (e) => {
     return render();
   }
   if (b.dataset.depth) { ui.depth = b.dataset.depth; return render(); }
+  if (b.dataset.do === "closefly") return closeFly();
   if (b.dataset.style) {
+    // picking a style opens its sizes, options and specs beside the picker; picking it again closes them
+    const again = ui.fly && ui.style === b.dataset.style;
     ui.style = b.dataset.style;
     const free = wallGeometry(d)[ui.wall].free;
     if (ui.style === "filler" && free >= FILLER_MIN && free <= FILLER_MAX) ui.fillerW = free; // start at the size of the gap
-    return render();
+    hideTip();
+    if (again) return closeFly();
+    ui.fly = true;
+    render();
+    $("#fly").focus({ preventScroll: true });
+    return;
   }
+  const isAdd = b.id === "addBtn" || b.dataset.do === "add" || b.dataset.do === "addcustom";
+  // adding from the options panel closes it, unless the cabinet didn't fit
+  const added = () => {
+    const fromFly = ui.fly;
+    ui.fly = false;
+    if (commit()) { if (fromFly) $(".cards .card.on")?.focus({ preventScroll: true }); return true; }
+    if (fromFly) { ui.fly = true; render(); }
+    return false;
+  };
   if (b.dataset.width) { ui.width = +b.dataset.width; return render(); }
   if (b.dataset.fw) { ui.fillerW = clampFiller(b.dataset.fw); return render(); }
   if (b.dataset.cside) { ui.corner.side = b.dataset.cside; const c = d.corners[ui.corner.side]; if (c) Object.assign(ui.corner, c); return render(); }
@@ -1433,33 +1487,34 @@ $("#panel").addEventListener("click", (e) => {
     d.corners[k] = null;
     return commit();
   }
-  if (b.id === "addBtn" && ui.style === "corner") {
+  if (isAdd && ui.style === "corner") {
     const { side, code, interior } = ui.corner;
     if (!(isWalk(d) && d.cab.back && d.cab[side])) return;
     d.corners[side] = { code, interior };
     ui.selected = null;
     ui.say = `${cornerInfo(d.corners[side]).code} added to the ${side === "left" ? "back-left" : "back-right"} corner.`;
-    return commit();
+    return added();
   }
   if (b.dataset.fside) { ui.fillerSide = b.dataset.fside; return render(); }
-  if (b.id === "addBtn" && ui.style === "filler") {
+  if (isAdd && ui.style === "filler") {
     const mods = d.walls[ui.wall].modules;
     const m = { style: "filler", w: clampFiller(ui.fillerW), depth: ui.depth, hinge: "L" };
     if (ui.fillerSide === "L") mods.unshift(m); else mods.push(m);
     ui.selected = { wall: ui.wall, index: ui.fillerSide === "L" ? 0 : mods.length - 1 };
     ui.say = `${moduleInfo(m).code} added at the ${ui.fillerSide === "L" ? "left" : "right"} end of ${wallRef(ui.wall)}.`;
-    return commit();
+    return added();
   }
-  if (b.id === "addBtn") {
+  if (isAdd) {
     d.walls[ui.wall].depth = ui.depth;
     const custom = ui.style === "custom";
+    const edit = custom || b.dataset.do === "addcustom"; // go straight on to the interior editor
     const m = { style: custom ? "5s" : ui.style, w: ui.width, depth: ui.depth, hinge: "L" };
     if (custom) m.custom = customFromLook({ shelves: [52, 70], rods: [43] });
     d.walls[ui.wall].modules.push(m);
     const at = { wall: ui.wall, index: d.walls[ui.wall].modules.length - 1 };
     ui.selected = at;
     ui.say = `${moduleInfo(m).code} added to ${wallRef(ui.wall)}.`;
-    if (commit() && custom) openInterior(at);
+    if (added() && edit) openInterior(at);
     return;
   }
   if (b.id === "fillBtn") {
@@ -1477,6 +1532,12 @@ $("#panel").addEventListener("click", (e) => {
     if (commit()) toast(`The ${WALL_NAMES[to].toLowerCase()} now mirrors the ${WALL_NAMES[b.dataset.mirror].toLowerCase()}.${had ? " Undo brings back what was there." : ""}`);
     return;
   }
+  if (b.dataset.slide) {
+    const g = wallGeometry(d)[ui.wall];
+    const lead = setRunLead(d, ui.wall, b.dataset.slide === "lo" ? 0 : b.dataset.slide === "hi" ? g.free : Math.round(g.free * 2) / 4);
+    ui.say = `The cabinets on ${wallRef(ui.wall)} now start ${lead}" along.`;
+    return commit();
+  }
   if (b.dataset.flip) {
     flipWall(d, b.dataset.flip);
     ui.selected = null;
@@ -1490,7 +1551,9 @@ $("#panel").addEventListener("click", (e) => {
   }
   const li = b.closest(".mods li");
   if (li && b.dataset.act) { modAction({ wall: ui.wall, index: +li.dataset.index }, b.dataset.act); return commit(); }
-});
+}
+$("#panel").addEventListener("click", panelClick);
+$("#fly").addEventListener("click", panelClick);
 $("#panel").addEventListener("toggle", (e) => { if (e.target.matches?.("details.roomx")) ui.roomOpen = e.target.open; }, true);
 $("#panel").addEventListener("contextmenu", (e) => {
   const li = e.target.closest(".mods li");
@@ -1534,6 +1597,143 @@ function addObstacle(kind) {
   if (kind === "column") d.obstacles.push({ kind, ...def, x: +(W - def.w).toFixed(2), z: 0 });
   else d.obstacles.push({ kind, ...def, w: Math.min(W, def.w), x: 0, z: 0 });
 }
+
+// ---- the options panel and the hover card beside the picker -------------------------------
+// Picking a style opens a panel next to it with that cabinet's sizes, options and full specs,
+// so nothing has to be scrolled to. Pointing at a style (or tabbing to it) shows a few facts.
+// Both read the same choices as the picker below the cards, so the two always agree.
+let flyParts = null; // set each time the picker is drawn
+const tipText = {
+  custom: () => `<b>Build your own</b><p>Choose your own shelves, rods, drawers and doors, in any width from ${WIDTHS[0]}" to ${WIDTHS[WIDTHS.length - 1]}".</p>`,
+  corner: () => `<b>Corner unit</b><p>An L-shaped unit for the corner where two walls of cabinets meet.</p><dl><dt>Sizes</dt><dd>${CORNERS.map((c) => `${c.size}"`).join(", ")} along each wall</dd><dt>Inside</dt><dd>Shelves, hanging or doors</dd><dt>Price</dt><dd>from ${money(Math.min(...CORNERS.flatMap((c) => CORNER_INTERIORS.filter((i) => !i.only || i.only === c.code).map((i) => cornerInfo({ code: c.code, interior: i.id }).price))))}</dd></dl>`,
+  filler: () => `<b>Filler strip</b><p>Closes a gap between the cabinets and a wall. Cut to fit on site.</p><dl><dt>Width</dt><dd>${FILLER_MIN}" to ${FILLER_MAX}"</dd><dt>Price</dt><dd>${money(moduleInfo({ style: "filler", w: 3, depth: ui.depth, hinge: "L" }).price)}</dd></dl>`,
+};
+function tipHtml(id) {
+  if (tipText[id]) return tipText[id]();
+  const g = styleSummary(id, ui.depth);
+  if (!g) return "";
+  const w = g.widths;
+  return `<b>${esc(g.name)}</b><span class="tip-group">${esc(g.group)}</span>
+    <dl><dt>Inside</dt><dd>${g.inside.map(esc).join(", ")}</dd>
+      <dt>Widths</dt><dd>${w.length > 4 ? `${w[0]}" to ${w[w.length - 1]}" (${w.length} sizes)` : w.map((x) => `${x}"`).join(", ")}</dd>
+      <dt>Depth</dt><dd>${g.depths.join(" or ")}${g.onlyDeep || g.onlyShallow ? " only" : ""}</dd>
+      <dt>Price</dt><dd>${g.from === g.to ? money(g.from) : `${money(g.from)} to ${money(g.to)}`}${PRICES_ARE_SAMPLE ? " (sample)" : ""}</dd></dl>`;
+}
+// Put a floating box beside the picker, level with the card it belongs to.
+function placeBeside(el, id) {
+  const card = $(`#panel .cards [data-style="${id}"]`);
+  if (innerWidth <= 720 || !card) { el.style.left = el.style.top = ""; return; } // phones: a sheet along the bottom (CSS)
+  const pr = $("#panel").getBoundingClientRect(), cr = card.getBoundingClientRect();
+  el.style.left = `${Math.round(pr.right + 10)}px`;
+  el.style.top = `${Math.round(Math.max(68, Math.min(cr.top - 10, innerHeight - el.offsetHeight - 10)))}px`;
+}
+let tipFor = null, tipShow = 0, tipHide = 0;
+function showTip(id) {
+  clearTimeout(tipHide);
+  if (ui.fly || tipFor === id) return;
+  const el = $("#tip"), html = tipHtml(id);
+  if (!html) return;
+  el.innerHTML = `${html}<p class="tip-more">Click for sizes, parts and options</p>`;
+  el.hidden = false;
+  tipFor = id;
+  placeBeside(el, id);
+  $(`#panel .cards [data-style="${id}"]`)?.setAttribute("aria-describedby", "tip");
+}
+function hideTip() {
+  clearTimeout(tipShow); clearTimeout(tipHide);
+  if (tipFor) $(`#panel .cards [data-style="${tipFor}"]`)?.removeAttribute("aria-describedby");
+  tipFor = null;
+  $("#tip").hidden = true;
+}
+const CAN_HOVER = matchMedia("(hover: hover)").matches;
+$("#panel").addEventListener("mouseover", (e) => {
+  const card = e.target.closest?.(".card[data-style]");
+  if (!card || !CAN_HOVER) return;
+  clearTimeout(tipHide); clearTimeout(tipShow);
+  tipShow = setTimeout(() => showTip(card.dataset.style), tipFor ? 160 : 320); // a pause, so passing over a card shows nothing
+});
+$("#panel").addEventListener("mouseout", (e) => {
+  if (!e.target.closest?.(".card[data-style]")) return;
+  clearTimeout(tipShow);
+  tipHide = setTimeout(hideTip, 380); // time to move the pointer onto the card's facts
+});
+$("#tip").addEventListener("mouseenter", () => clearTimeout(tipHide));
+$("#tip").addEventListener("mouseleave", () => { tipHide = setTimeout(hideTip, 200); });
+$("#panel").addEventListener("focusin", (e) => {
+  const card = e.target.closest?.(".card[data-style]");
+  if (card && card.matches(":focus-visible")) showTip(card.dataset.style); else if (tipFor && !card) hideTip();
+});
+$("#panel").addEventListener("focusout", (e) => { if (e.target.closest?.(".card[data-style]")) tipHide = setTimeout(hideTip, 120); });
+
+function drawFly() {
+  const el = $("#fly");
+  const p = flyParts;
+  if (!ui.fly || !p) { el.hidden = true; return; }
+  if (tipFor) hideTip();
+  const regular = !p.custom && !p.filler && !p.corner;
+  const m = regular ? { style: ui.style, w: ui.width, depth: ui.depth, hinge: "L" } : p.filler ? { style: "filler", w: p.fw, depth: ui.depth, hinge: "L" } : null;
+  const sp = m ? moduleSpecs(m) : null;
+  const cc = p.corner ? cornerByCode[p.cn.code] : null;
+  const title = regular ? styleById[ui.style].name : p.custom ? "Build your own" : p.filler ? "Filler strip" : "Corner unit";
+  const pic = p.corner ? `<svg viewBox="0 0 40 64" class="mini corner-ico"><path d="M5 12h30v14H19v26H5z"/><path d="M19 26L5 12" class="thin"/></svg>`
+    : icon(p.custom ? { shelves: [52, 70], rods: [43], drawers: false } : moduleInfo(m).look, p.filler ? 5 : ui.width);
+  const row = (k, v) => (v ? `<dt>${k}</dt><dd>${v}</dd>` : "");
+  const specs = sp
+    ? `<dl class="specs">${row("Size", esc(sp.size))}${row("Inside", sp.inside.map(esc).join("<br>"))}${row("Holds", sp.holds.map(esc).join("<br>"))}${row("Clear space", esc(sp.opening))}${row("Built with", esc(sp.toe))}${row("Closet code", esc(sp.code))}</dl>
+       <details data-keep="flyParts" ${ui.open.flyParts ? "open" : ""}><summary>Parts (${sp.parts.reduce((a, x) => a + x.qty, 0)})</summary><ul class="fly-parts">${sp.parts.map((x) => `<li><span>${esc(x.part)}</span><b>× ${x.qty}</b></li>`).join("")}</ul></details>`
+    : p.corner
+      ? `<dl class="specs">${row("Size", `${cc.size}" along each wall × ${DEPTHS[cc.depth].inches}" deep × ${HEIGHT}" high`)}${row("Inside", esc(p.preview.name))}${row("Closet code", esc(p.preview.code))}</dl>
+         <details data-keep="flyParts" ${ui.open.flyParts ? "open" : ""}><summary>Parts (${p.preview.parts.reduce((a, [, q]) => a + q, 0)})</summary><ul class="fly-parts">${p.preview.parts.map(([part, q]) => `<li><span>${esc(part)}</span><b>× ${q}</b></li>`).join("")}</ul></details>`
+      : `<p class="tiny">You choose the shelves, rods, drawers and doors in the next step. The price follows what you put in.</p>`;
+  const options = p.corner ? p.cornerPick
+    : p.filler ? `<h3>Width</h3>${p.fillerPick}`
+    : `<h3>Width</h3><div class="chips">${p.widthChips}</div><h3>Depth</h3><div class="segs">${p.depthBtns}</div>`;
+  el.innerHTML = `
+    <div class="fly-head">${pic}<div><b>${esc(title)}</b><span>${p.preview.price == null ? esc(p.preview.code) : `${esc(p.preview.code)} · ${money(p.preview.price)}${PRICES_ARE_SAMPLE ? " sample" : ""}`}</span></div>
+      <button class="icon-btn" data-do="closefly" title="Close" aria-label="Close these options">×</button></div>
+    ${options}
+    <h3>Specs</h3>
+    ${specs}
+    <div class="fly-acts">
+      <button class="btn primary full" data-do="add" ${p.addOff ? "disabled" : ""}>${p.addLabel}</button>
+      ${regular ? `<button class="btn ghost full" data-do="addcustom" title="Adds it, then opens the editor for shelves, rods, drawers and doors">Add and change the interior…</button>` : ""}
+    </div>`;
+  el.hidden = false;
+  polish(el);
+  placeBeside(el, ui.style);
+}
+// Putting the panel away doesn't redraw the picker, so a click that lands there still counts.
+function closeFly() {
+  if (!ui.fly) return;
+  const el = $("#fly");
+  const had = el.contains(document.activeElement);
+  ui.fly = false;
+  el.hidden = true;
+  document.querySelectorAll("#panel .card[aria-expanded]").forEach((c) => c.setAttribute("aria-expanded", "false"));
+  if (had) $("#panel .cards .card.on")?.focus({ preventScroll: true }); // back to the card that opened it
+}
+$("#fly").addEventListener("toggle", (e) => {
+  const k = e.target.dataset?.keep;
+  if (k) ui.open[k] = e.target.open;
+  placeBeside($("#fly"), ui.style); // it just got taller or shorter: keep all of it on screen
+}, true);
+$("#fly").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { e.stopPropagation(); return closeFly(); }
+  if (e.key !== "Tab") return;
+  const items = [...$("#fly").querySelectorAll("select, button, input, summary")].filter(canFocus);
+  const edge = e.shiftKey ? items[0] : items[items.length - 1];
+  if (document.activeElement !== edge && document.activeElement !== $("#fly")) return;
+  e.preventDefault();
+  (e.shiftKey ? items[items.length - 1] : items[0])?.focus();
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (tipFor) hideTip(); else if (ui.fly && !$("dialog[open]")) closeFly(); } });
+// a click anywhere else puts the panel away
+document.addEventListener("pointerdown", (e) => {
+  if (!ui.fly || e.target.closest("#fly, #panel .cards, dialog, #ctx, #tip")) return;
+  closeFly();
+});
+$("#panel").addEventListener("scroll", () => { if (ui.fly) placeBeside($("#fly"), ui.style); if (tipFor) hideTip(); }, { passive: true });
+addEventListener("resize", () => { if (ui.fly) placeBeside($("#fly"), ui.style); });
 
 // ---- module actions (list buttons and the right-click menu) ------------------------------
 // Returns the module's new place, or null if it was removed.
@@ -1864,11 +2064,16 @@ $("#ctx").addEventListener("keydown", (e) => {
 });
 addEventListener("resize", closeMenu);
 
-$("#panel").addEventListener("change", (e) => {
+function panelChange(e) {
   const t = e.target;
   const d = D();
   if (t.dataset.decor !== undefined) { d.room.decor = t.checked; return commit(); }
   if (t.dataset.fwpick !== undefined) { ui.fillerW = clampFiller(t.value); return render(); }
+  if (t.dataset.lead !== undefined) {
+    const lead = setRunLead(d, ui.wall, +t.value);
+    ui.say = `The cabinets on ${wallRef(ui.wall)} now start ${lead}" along.`;
+    return commit();
+  }
   if (t.dataset.cab) {
     const k = t.dataset.cab;
     if (!t.checked && walls().length === 1) { t.checked = true; return toast("A walk-in needs cabinets on at least one wall."); }
@@ -1940,7 +2145,9 @@ $("#panel").addEventListener("change", (e) => {
     if (t.dataset.act === "fwidth") m.w = clampFiller(t.value);
     return commit();
   }
-});
+}
+$("#panel").addEventListener("change", panelChange);
+$("#fly").addEventListener("change", panelChange);
 
 document.querySelector(".stage-tabs").addEventListener("click", (e) => {
   const b = e.target.closest("[data-view]");
