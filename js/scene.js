@@ -114,8 +114,9 @@ function mulberry(seed) {
 }
 
 export class ClosetScene {
-  constructor(container, { onPick, onMenu, onDrag, onDragEnd, onMeasure, onStep } = {}) {
+  constructor(container, { onPick, onMenu, onDrag, onDragEnd, onMeasure, onStep, canDragCorner } = {}) {
     this.onStep = onStep;
+    this.canDragCorner = canDragCorner;
     this.container = container;
     this.onPick = onPick;
     this.onMenu = onMenu;
@@ -269,7 +270,7 @@ export class ClosetScene {
     let drag = null;      // the module being dragged: { wall, index }
     let armed = false;    // touch: held long enough
     let holdTimer = null;
-    const canDrag = (p) => p && !this.look && !this.measuring; // corner units drag to the other back corner
+    const canDrag = (p) => p && (!p.corner || !!this.canDragCorner?.(p.wall)) && !this.look && !this.measuring; // a corner unit drags to the other back corner, if there is one
     const endDrag = (e) => {
       clearTimeout(holdTimer);
       const wasDrag = drag;
@@ -330,10 +331,13 @@ export class ClosetScene {
       }
       if (d.touch && wasArmed) return this.onMenu?.(d.pick, e.clientX, e.clientY);
       if (d.button === 2) {
-        if (d.pick) { this.onPick?.(d.pick.corner ? null : d.pick); this.onMenu?.(d.pick, e.clientX, e.clientY); }
+        if (d.pick) { this.onPick?.(d.pick); this.onMenu?.(d.pick, e.clientX, e.clientY); }
         return;
       }
-      if (d.button === 0) this.onPick?.(d.pick && !d.pick.corner ? d.pick : null);
+      if (d.button === 0) {
+        this.onPick?.(d.pick || null);
+        if (d.pick?.corner) this.onMenu?.(d.pick, e.clientX, e.clientY); // a corner unit's options open on a click
+      }
     };
     // looking around, the wheel walks in and out (the overview's zoom is off in that mode)
     box.addEventListener("wheel", (e) => {
@@ -432,6 +436,7 @@ export class ClosetScene {
         if (crowns) this._cornerCrown(g, design.crown, c, side === "right" ? W : null, crowns.corners[side]);
         g.userData.pick = { wall: side, corner: true };
         this.root.add(g);
+        if (selected?.corner && selected.wall === side) this._outline(g);
         if (clash.has(`corner:${side}`)) this._clashMark(g);
       }
     }

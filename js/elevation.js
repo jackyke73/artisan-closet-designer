@@ -96,7 +96,8 @@ export function wallSvg(design, k, selected) {
     const size = cornerByCode[c.code].size;
     const info = cornerInfo(c);
     const at = k === "back" ? cx : (k === "left" ? 0 : 0);
-    parts.push(`<g class="corner${clash.has(`corner:${side}`) ? " clash" : ""}">${drawModule(at, size, info.look, info.code, false, lift)}</g>`);
+    const sel = selected?.corner && selected.wall === side;
+    parts.push(`<g class="corner${clash.has(`corner:${side}`) ? " clash" : ""}" data-corner="${side}">${drawModule(at, size, info.look, info.code, sel, lift)}</g>`);
     if (cr) parts.push(crownSvg(cr, at, at + size, false, false));
     parts.push(dim(at, at + size, H + 10, `${size}"`));
   }

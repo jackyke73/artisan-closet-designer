@@ -2,7 +2,7 @@
 // Plan coordinates match the 3D view: x runs along the back wall, y (the 3D z)
 // comes out from the back wall into the room.
 import { DEPTHS, HEIGHT, cornerByCode } from "./catalog.js";
-import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, roomDepth, isWalk, wallLength, WALL_NAMES, clashSet, isCustom, shapeWalls, shapeBox, insideCornerAt , cabinetTop } from "./design.js";
+import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, roomDepth, isWalk, wallLength, WALL_NAMES, clashSet, isCustom, shapeWalls, shapeBox, insideCornerAt , cabinetTop, cornerFree } from "./design.js";
 
 let WALL = 4.5;     // drawn wall thickness, set from the design
 const REACH_DEPTH = 30; // drawn depth of a reach-in closet
@@ -276,7 +276,9 @@ export function planHtml(design, selected, { grid = false, clear = true } = {}) 
     const mx = (x) => (side === "right" ? W - x : x);
     const pts = [[0, 0], [S, 0], [S, d], [d, d], [d, S], [0, S]].map(([x, y]) => `${mx(x)},${y}`).join(" ");
     const info = cornerInfo(c);
-    out.push(`<g class="cnr" data-corner="${side}"><polygon points="${pts}" class="box corner${clash.has(`corner:${side}`) ? " clash" : ""}"/>`);
+    const sel = selected?.corner && selected.wall === side;
+    const movable = cornerFree(design, side === "left" ? "right" : "left");
+    out.push(`<g class="cnr${movable ? " movable" : ""}" data-corner="${side}"><polygon points="${pts}" class="box corner${clash.has(`corner:${side}`) ? " clash" : ""}${sel ? " sel" : ""}"/>`);
     out.push(`<text x="${mx(S / 2)}" y="${d / 2 + 1}" class="code">${info.code}</text></g>`);
   }
 
