@@ -118,6 +118,13 @@ function dragModule(from, x, z) {
 // ---- helpers ------------------------------------------------------------------
 const D = () => ui.design;
 const walls = () => activeWalls(D());
+// Words for the two ends of a wall's run (index 0 is the "lo" end). A side wall runs from the
+// back corner to the front, and seen from inside the room the left wall's back corner is on the
+// right, so "left" and "right" would point opposite ways on the two side walls. They say back and
+// front instead, which reads the same in the plan, the drawings and the 3D view.
+const ends = (k) => (!isCustom(D()) && (k === "left" || k === "right")
+  ? { lo: "back", hi: "front", moveLo: "‹ Toward back", moveHi: "Toward front ›", fillLo: "+ Filler, back side", fillHi: "+ Filler, front side" }
+  : { lo: "left", hi: "right", moveLo: "‹ Move left", moveHi: "Move right ›", fillLo: "+ Filler left", fillHi: "+ Filler right" });
 // Every change goes through commit(). A change that makes cabinets overlap is undone.
 const snap = () => JSON.stringify({ design: D(), selected: ui.selected, wall: ui.wall });
 let lastGood = null;
@@ -887,7 +894,7 @@ function renderModules() {
   const fillerPick = `<div class="chips">${gapFits ? `<button class="chip ${fw === g.free ? "on" : ""}" data-fw="${g.free}" title="Exactly the space left on this wall">Fit the ${g.free}" gap</button>` : ""}${
       [1, 1.5, 2, 3, 4, 6].filter((w) => !(gapFits && w === g.free)).map((w) => `<button class="chip ${fw === w ? "on" : ""} ${w > g.free + 0.001 ? "nofit" : ""}" data-fw="${w}" ${w > g.free + 0.001 ? `title="Wider than the ${g.free}&quot; left on this wall" aria-label="${w} inches, wider than the space left"` : ""}>${w}"</button>`).join("")}
       <label class="fw any">or ${num(`min="${FILLER_MIN}" max="${FILLER_MAX}" step="0.25" data-fwpick aria-label="Filler width, inches"`, fw)}</label></div>
-    <div class="segs filler-side" aria-label="Where the filler goes"><button class="seg ${ui.fillerSide === "L" ? "on" : ""}" data-fside="L">At the left end</button><button class="seg ${ui.fillerSide === "R" ? "on" : ""}" data-fside="R">At the right end</button></div>`;
+    <div class="segs filler-side" aria-label="Where the filler goes"><button class="seg ${ui.fillerSide === "L" ? "on" : ""}" data-fside="L">At the ${ends(ui.wall).lo} end</button><button class="seg ${ui.fillerSide === "R" ? "on" : ""}" data-fside="R">At the ${ends(ui.wall).hi} end</button></div>`;
   const widthChips = filler || corner ? "" : WIDTHS.map((w) => {
     const ok = widths.includes(w);
     const fits = w <= g.free + 0.001;
@@ -924,8 +931,8 @@ function renderModules() {
       <div class="meta"><b>${info.code}</b><span>Filler strip · ${money(info.price)}</span>
         <div class="row-ctl"><label class="fw">Width <input type="number" min="${FILLER_MIN}" max="${FILLER_MAX}" step="0.25" value="${m.w}" data-act="fwidth"> in</label>${moreBtn}</div></div>
       <div class="order">
-        <button class="icon-btn" data-act="left" title="Move left" ${i === 0 ? "disabled" : ""}>‹</button>
-        <button class="icon-btn" data-act="right" title="Move right" ${i === d.walls[ui.wall].modules.length - 1 ? "disabled" : ""}>›</button>
+        <button class="icon-btn" data-act="left" title="${ends(ui.wall).moveLo.slice(2)}" ${i === 0 ? "disabled" : ""}>‹</button>
+        <button class="icon-btn" data-act="right" title="${ends(ui.wall).moveHi.slice(0, -2)}" ${i === d.walls[ui.wall].modules.length - 1 ? "disabled" : ""}>›</button>
         <button class="icon-btn del" data-act="remove" title="Remove">×</button>
       </div></li>`;
     }
@@ -944,8 +951,8 @@ function renderModules() {
           <button class="mini-btn" data-act="dup" title="Duplicate: add a copy next to it, same interior (D)">Duplicate</button>${moreBtn}
         </div></div>
       <div class="order">
-        <button class="icon-btn" data-act="left" title="Move left" ${i === 0 ? "disabled" : ""}>‹</button>
-        <button class="icon-btn" data-act="right" title="Move right" ${i === d.walls[ui.wall].modules.length - 1 ? "disabled" : ""}>›</button>
+        <button class="icon-btn" data-act="left" title="${ends(ui.wall).moveLo.slice(2)}" ${i === 0 ? "disabled" : ""}>‹</button>
+        <button class="icon-btn" data-act="right" title="${ends(ui.wall).moveHi.slice(0, -2)}" ${i === d.walls[ui.wall].modules.length - 1 ? "disabled" : ""}>›</button>
         <button class="icon-btn del" data-act="remove" title="Remove">×</button>
       </div></li>`;
   }).join("");
@@ -1520,7 +1527,7 @@ function panelClick(e) {
     const m = { style: "filler", w: clampFiller(ui.fillerW), depth: ui.depth, hinge: "L" };
     if (ui.fillerSide === "L") mods.unshift(m); else mods.push(m);
     ui.selected = { wall: ui.wall, index: ui.fillerSide === "L" ? 0 : mods.length - 1 };
-    ui.say = `${moduleInfo(m).code} added at the ${ui.fillerSide === "L" ? "left" : "right"} end of ${wallRef(ui.wall)}.`;
+    ui.say = `${moduleInfo(m).code} added at the ${ui.fillerSide === "L" ? ends(ui.wall).lo : ends(ui.wall).hi} end of ${wallRef(ui.wall)}.`;
     if (added()) record("add", { style: "filler", w: m.w, depth: m.depth });
     return;
   }
@@ -1806,7 +1813,7 @@ function modAction(at, act, value) {
   if (act === "left" || act === "right") ui.say = `${code} is now number ${to.index + 1} of ${n} on ${wallName}.`;
   if (act === "dup") ui.say = `${code} duplicated. ${n} cabinets on ${wallName}.`;
   if (act === "towall") ui.say = `${code} moved to ${wallRef(to.wall)}.`;
-  if (act === "addfiller") ui.say = `Filler added ${value === "L" ? "left" : "right"} of ${code}.`;
+  if (act === "addfiller") ui.say = `Filler added on the ${value === "L" ? ends(at.wall).lo : ends(at.wall).hi} side of ${code}.`;
   return to;
 }
 
@@ -2013,8 +2020,8 @@ function drawMenu() {
       <label class="ctx-row"><span>Width (${FILLER_MIN}–${FILLER_MAX}")</span><input type="number" min="${FILLER_MIN}" max="${FILLER_MAX}" step="0.25" value="${m.w}" data-cact="fwidth"></label>
       <p class="ctx-note">Fillers close the gap between the modules and a wall. Artisan cuts them to fit on site.</p>
       <div class="ctx-acts">
-        <button data-cact="left" ${at.index === 0 ? "disabled" : ""}>‹ Move left</button>
-        <button data-cact="right" ${at.index === n - 1 ? "disabled" : ""}>Move right ›</button>
+        <button data-cact="left" ${at.index === 0 ? "disabled" : ""}>${ends(at.wall).moveLo}</button>
+        <button data-cact="right" ${at.index === n - 1 ? "disabled" : ""}>${ends(at.wall).moveHi}</button>
         ${otherWallBtns}
         <button data-cact="remove" class="danger">Remove</button>
       </div>`;
@@ -2038,12 +2045,12 @@ function drawMenu() {
       <button class="seg ${m.hinge !== "R" ? "on" : ""}" data-cact="hinge" data-v="L">Left</button>
       <button class="seg ${m.hinge === "R" ? "on" : ""}" data-cact="hinge" data-v="R">Right</button></div></div>` : ""}
     <div class="ctx-acts">
-      <button data-cact="left" ${at.index === 0 ? "disabled" : ""}>‹ Move left</button>
-      <button data-cact="right" ${at.index === n - 1 ? "disabled" : ""}>Move right ›</button>
+      <button data-cact="left" ${at.index === 0 ? "disabled" : ""}>${ends(at.wall).moveLo}</button>
+      <button data-cact="right" ${at.index === n - 1 ? "disabled" : ""}>${ends(at.wall).moveHi}</button>
       ${otherWalls.map((k) => `<button data-cact="towall" data-v="${k}">To ${WALL_NAMES[k].toLowerCase()}</button>`).join("")}
       <button data-cact="dup">Duplicate</button>
-      <button data-cact="addfiller" data-v="L">+ Filler left</button>
-      <button data-cact="addfiller" data-v="R">+ Filler right</button>
+      <button data-cact="addfiller" data-v="L">${ends(at.wall).fillLo}</button>
+      <button data-cact="addfiller" data-v="R">${ends(at.wall).fillHi}</button>
       <button data-cact="remove" class="danger">Remove</button>
     </div>`;
 }

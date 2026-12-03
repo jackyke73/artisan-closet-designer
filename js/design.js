@@ -598,6 +598,12 @@ function dropIndex(design, k, from, t) {
   });
   return index;
 }
+// The square where the back wall meets a side wall: the corner unit's size, or else the deeper
+// of the two runs that meet there.
+function cornerSquare(design, side) {
+  if (cornerOn(design, side)) return cornerByCode[design.corners[side].code].size;
+  return Math.max(maxDepth(design.walls.back.modules), maxDepth(design.walls[side].modules));
+}
 export function dropTarget(design, from, x, z) {
   if (isCustom(design)) {
     const ws = shapeWalls(design).filter((w) => design.cab[w.k]);
@@ -614,7 +620,16 @@ export function dropTarget(design, from, x, z) {
   const W = design.walls.back.width;
   const dist = { back: z, left: x, right: W - x };
   if (!walls.length) return from;
-  const wall = walls.reduce((a, k) => (dist[k] < dist[a] ? k : a), walls[0]);
+  let wall = walls.reduce((a, k) => (dist[k] < dist[a] ? k : a), walls[0]);
+  // In a back corner both walls are close, so the nearer one flips with every small move.
+  // A cabinet dragged into the corner square stays on its own wall and goes to that wall's
+  // corner end; it only changes walls once the pointer is past the corner.
+  const side = wall === "back" ? from.wall : wall;
+  if (wall !== from.wall && from.wall !== undefined && (side === "left" || side === "right") && walls.includes("back") && walls.includes(side)) {
+    const S = cornerSquare(design, side);
+    const across = side === "left" ? x : W - x;
+    if (across < S && z < S) wall = from.wall;
+  }
   return { wall, index: dropIndex(design, wall, from, wall === "back" ? x : z) };
 }
 
