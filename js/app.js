@@ -73,6 +73,7 @@ const scene = new ClosetScene($("#view3d"), {
   onDrag: (from, x, z) => dragModule(from, x, z),
   onDragEnd: () => { dragWarned = false; dragGrab = null; commit(); },
   onMeasure: () => renderTools(),
+  onStep: () => renderTools(),
 });
 
 // Live reorder while dragging a module (3D view or floor plan), from a point on the floor
@@ -131,6 +132,7 @@ function commit({ room = false } = {}) {
     ui.selected = sel && ui.design.walls[sel.wall]?.modules[sel.index] ? sel : null;
     render();
     ui.say = null;
+    ui.refused = fresh[0]; // also shown where the change was asked for (the right-click menu)
     toast(`Not placed: ${fresh[0]}`);
     return false;
   }
@@ -1075,7 +1077,7 @@ function render() {
   $("#hint").textContent = ui.measure ? (TOUCH ? "Tap two points to measure" : "Click two points to measure · hold Shift for a straight line · Esc to stop")
     : ui.view === "plan" ? (TOUCH ? "Drag a module to move it · tap it to select it · use + and − to zoom" : "Drag a module to move it · right-click it to change it · scroll to zoom")
     : ui.view !== "3d" ? (TOUCH ? "Tap a module to select it · use + and − to zoom" : "Click a module to select it · right-click to change it · pinch or Ctrl+scroll to zoom")
-    : ui.look ? (scene.motion ? "Move your phone to look around" : "Drag to look around")
+    : ui.look ? (scene.motion ? "Move your phone to look around · use the buttons to step back" : TOUCH ? "Drag to look around · use the buttons to step back or in" : "Drag to look around · scroll or use the buttons to step back or in")
     : TOUCH ? "Drag to turn · hold a module to move it or change it"
     : "Drag a module to move it · right-click it to change it · drag the room to turn";
   document.querySelectorAll("[data-view]").forEach((b) => { b.classList.toggle("on", b.dataset.view === ui.view); b.setAttribute("aria-pressed", b.dataset.view === ui.view); });
@@ -1091,8 +1093,13 @@ function drawTools() {
   const btn = (attrs, label, on, title) => `<button type="button" class="tb${on ? " on" : ""}" ${attrs} title="${esc(title)}">${label}</button>`;
   const ruler = `<svg viewBox="0 0 16 16" class="ico"><path d="M1.5 10.5l9-9 4 4-9 9z M4 8l1.5 1.5 M6 6l2 2 M8 4l1.5 1.5"/></svg>`;
   if (ui.view === "3d") {
-    t.hidden = ui.look;
-    if (ui.look) return;
+    t.hidden = false;
+    if (ui.look) {
+      // standing in the closet: walk in or back out (also the scroll wheel)
+      t.innerHTML = `<div class="seg">${btn('data-step="-18"', "← Step back", false, "Walk backwards, out through the wall if you like, to see more of the closet")}${btn('data-step="18"', "Step in →", false, "Walk towards what you are looking at")}${btn('data-step="0"', "Start spot", false, "Go back to where you started")}</div>`;
+      t.querySelector('[data-step="0"]').disabled = !scene.stepped;
+      return;
+    }
     const n = scene.measures.length;
     t.innerHTML = `<div class="seg">${Object.entries(VIEWS).map(([k, v]) =>
       btn(`data-cam="${k}"`, v.name, scene.viewName === k, v.title || "Three-quarter view")).join("")}</div>
@@ -1119,6 +1126,12 @@ $("#tools").addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   if (b.dataset.cam) { scene.setView(b.dataset.cam); return renderTools(); }
+  if (b.dataset.step != null) {
+    const n = +b.dataset.step;
+    if (!n) { scene.setLook(false); scene.setLook(true); scene.update(D(), { doorsOpen: ui.doorsOpen, selected: ui.selected, sketch: ui.sketch }); announce("Back at the starting spot."); }
+    else announce(scene.step(n) ? (n < 0 ? "Stepped back." : "Stepped in.") : (n < 0 ? "That is as far back as you can go." : "That is as close as you can get."));
+    return renderTools();
+  }
   if (b.dataset.zoom) {
     document.querySelectorAll("#elev figure[data-key] svg").forEach((svg) => {
       if (b.dataset.zoom === "fit") return resetZoom(svg);
@@ -1933,13 +1946,16 @@ $("#ivApply").addEventListener("click", () => {
 
 // ---- right-click menu ----------------------------------------------------------------------
 let menuAt = null;
+let menuNote = ""; // why the last change asked for in the menu was refused
 function closeMenu() {
+  menuNote = "";
   const el = $("#ctx");
   const had = !el.hidden && el.contains(document.activeElement);
   el.hidden = true; menuAt = null;
   if (had) ($("#panel .mods li.sel [data-act=more]") || $("#addBtn"))?.focus({ preventScroll: true }); // back to where the keyboard was
 }
 function openMenu(at, x, y) {
+  menuNote = "";
   menuAt = at;
   if (!at.corner) { ui.selected = { wall: at.wall, index: at.index }; ui.wall = at.wall; render(); }
   renderMenu();
@@ -1954,6 +1970,7 @@ function renderMenu() {
   keepFocus(drawMenu);
   if (!menuAt) return;
   const el = $("#ctx");
+  if (menuNote) el.querySelector(".ctx-head")?.insertAdjacentHTML("afterend", `<p class="warn ctx-note" role="alert">${esc(menuNote)}</p>`);
   el.setAttribute("aria-label", `Options for ${el.querySelector(".ctx-head b")?.textContent || "this cabinet"}`);
   polish(el);
 }
@@ -2039,7 +2056,14 @@ function menuAct(act, v) {
   if (act === "interior") return openInterior({ ...menuAt });
   if (act === "style" && !v) return;
   const to = modAction(menuAt, act, v);
-  if (!commit()) return renderMenu();
+  if (!commit()) {
+    // say why right here: the message at the bottom of the screen is easy to miss behind the menu
+    const what = act === "depth" ? `It can’t be ${DEPTHS[v].label} here` : act === "width" ? `It can’t be ${v}" wide here` : "That change doesn’t fit";
+    const other = act === "depth" && / wall would be over by /.test(ui.refused || "") && !(ui.refused || "").toLowerCase().includes(WALL_NAMES[menuAt.wall].toLowerCase());
+    menuNote = `${what}: ${ui.refused || "it would overlap something."}${other ? " A deeper cabinet here reaches further along that wall, so make room there first." : ""}`;
+    return renderMenu();
+  }
+  menuNote = "";
   if (!to) return closeMenu();
   menuAt = to;
   renderMenu();
@@ -2181,7 +2205,7 @@ $("#lookBtn").addEventListener("click", () => {
   if (ui.look && ui.measure) { ui.measure = false; scene.setMeasuring(false); }
   scene.setLook(ui.look);
   render();
-  if (ui.look) toast(TOUCH ? "Drag to look around, or tap “Use phone motion”." : "Drag to look around the closet.");
+  if (ui.look) toast(TOUCH ? "Drag to look around, or tap “Use phone motion”. Step back to see more." : "Drag to look around the closet. Scroll to step back and see more.");
 });
 $("#motionBtn").addEventListener("click", async () => {
   const ok = await scene.setMotion(!scene.motion);

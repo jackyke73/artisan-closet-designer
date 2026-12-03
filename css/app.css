@@ -687,3 +687,6 @@ dialog.draw-dlg { width: min(1040px, calc(100vw - 32px)); max-height: calc(100dv
 .slide .fw.gap { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; font-size: 13px; }
 .slide .fw.gap .inch { flex: none; }
 .slide .fw.gap input { width: 76px; }
+
+/* the right-click menu says why a change was refused */
+.ctx-note { margin: 0 0 10px; }

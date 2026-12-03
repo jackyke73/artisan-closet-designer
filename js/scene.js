@@ -114,7 +114,8 @@ function mulberry(seed) {
 }
 
 export class ClosetScene {
-  constructor(container, { onPick, onMenu, onDrag, onDragEnd, onMeasure } = {}) {
+  constructor(container, { onPick, onMenu, onDrag, onDragEnd, onMeasure, onStep } = {}) {
+    this.onStep = onStep;
     this.container = container;
     this.onPick = onPick;
     this.onMenu = onMenu;
@@ -194,6 +195,7 @@ export class ClosetScene {
     this.flat = false;
     this.cut = true;        // hide walls between the camera and the room
     this.cutters = [];      // wall pieces that can be hidden
+    this.stepOff = new THREE.Vector3(); // look-around: how far the customer has walked from the starting spot
     this.showDims = false;
     this.measuring = false;
     this.measures = [];     // [{ a, b }] in world inches
@@ -333,6 +335,12 @@ export class ClosetScene {
       }
       if (d.button === 0) this.onPick?.(d.pick && !d.pick.corner ? d.pick : null);
     };
+    // looking around, the wheel walks in and out (the overview's zoom is off in that mode)
+    box.addEventListener("wheel", (e) => {
+      if (!this.look) return;
+      e.preventDefault();
+      if (this.step(e.deltaY < 0 ? 9 : -9)) this.onStep?.();
+    }, { passive: false });
     box.addEventListener("pointerup", up, true);
     box.addEventListener("pointercancel", () => { down = null; endDrag(); }, true);
   }
@@ -478,7 +486,35 @@ export class ClosetScene {
     return Math.min(105, Math.max(LOOK_FOV, THREE.MathUtils.radToDeg(v)));
   }
 
+  // Look around: walk `inches` the way you are facing (negative steps back), level with the
+  // floor. You can back out through a wall to take in the whole closet; that wall is then left
+  // out, as in the overview. Returns false when there is nowhere further to go.
+  step(inches) {
+    if (!this.look || !this.bounds) return false;
+    const dir = new THREE.Vector3();
+    this.camera.getWorldDirection(dir);
+    dir.y = 0;
+    if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
+    dir.normalize();
+    const b = this.bounds, from = this.camera.position;
+    const to = from.clone().addScaledVector(dir, inches);
+    const OUT = 144;                                   // how far outside the room you can stand
+    const near = b.walk ? Math.min(30, b.D / 2) : b.D + 12; // not into the cabinets on the back wall
+    to.z = Math.max(near, Math.min(b.D + OUT, to.z));
+    const side = to.z < b.D && b.walk ? Math.min(28, b.W / 2 - 2) : -OUT; // inside, keep clear of the side cabinets
+    to.x = Math.max(side, Math.min(b.W - side, to.x));
+    const d = to.sub(from);
+    if (d.lengthSq() < 0.01) return false;
+    this.stepOff.add(d);
+    this.camera.position.add(d);
+    this.controls.target.add(d);
+    this.controls.update();
+    return true;
+  }
+  get stepped() { return this.stepOff.lengthSq() > 0.01; }
+
   _placeEye() {
+    this.stepOff.set(0, 0, 0);
     this.camera.position.copy(this.eye);
     this.controls.target.copy(this.eye).add(new THREE.Vector3(0, -0.012, -0.1));
     this.camera.quaternion.identity();
@@ -515,7 +551,7 @@ export class ClosetScene {
     const q = new THREE.Quaternion().setFromEuler(euler);
     q.multiply(new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)));
     q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -screenAngle));
-    this.camera.position.copy(this.eye);
+    this.camera.position.copy(this.eye).add(this.stepOff);
     this.camera.quaternion.copy(q);
   }
 
@@ -726,11 +762,13 @@ export class ClosetScene {
       if (f) {
         // custom room: walls the camera is behind are always left out, like the front of a box room
         const behind = (p.x - f.A[0]) * f.n[0] + (p.z - f.A[1]) * f.n[1] < -1;
-        o.visible = !(!this.look && behind);
+        o.visible = !behind; // looking around from inside, no wall is behind you; step out and that one goes
         continue;
       }
       const behind = k === "back" ? p.z < -1 : k === "front" ? p.z > b.D + 1 : k === "left" ? p.x < -1 : p.x > b.W + 1;
-      o.visible = !(this.cut && !this.look && behind);
+      // looking around a walk-in: a wall you have backed out through is left out. (A reach-in's
+      // front wall stays: you are meant to be standing in the room in front of it.)
+      o.visible = !(behind && (this.look ? b.walk : this.cut));
     }
   }
 
