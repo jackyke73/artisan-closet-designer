@@ -48,10 +48,10 @@ function renderAccount(user) {
   el.hidden = !user;
   if (!user) { el.innerHTML = ""; return; }
   el.innerHTML = `<button class="acct-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Account: ${esc(user.email)}" title="${esc(user.email)}"><i>${esc(user.email[0].toUpperCase())}</i><span>${esc(user.email)}</span></button>
-    <div class="acct-menu" hidden><p>Signed in as<br><b>${esc(user.email)}</b></p><button type="button" class="btn ghost sm" data-designs>My designs</button><button type="button" class="btn ghost sm" data-signout>Sign out</button></div>`;
+    <div class="acct-menu" hidden><p>Signed in as<br><b>${esc(user.email)}</b></p>${hooks.onDesigns ? `<button type="button" class="btn ghost sm" data-designs>My designs</button>` : ""}<button type="button" class="btn ghost sm" data-signout>Sign out</button></div>`;
   const menu = $(".acct-menu", el);
   $(".acct-btn", el).onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; e.currentTarget.setAttribute("aria-expanded", !menu.hidden); };
-  $("[data-designs]", el).onclick = () => { menu.hidden = true; $(".acct-btn", el).setAttribute("aria-expanded", "false"); hooks.onDesigns?.(); };
+  if (hooks.onDesigns) $("[data-designs]", el).onclick = () => { menu.hidden = true; $(".acct-btn", el).setAttribute("aria-expanded", "false"); hooks.onDesigns?.(); };
   $("[data-signout]", el).onclick = () => {
     try { localStorage.removeItem(USER_KEY); } catch { /* ignore */ }
     sessionUser = null;
@@ -71,8 +71,8 @@ function showGate() {
   gate.innerHTML = `<div class="signin-card" role="dialog" aria-modal="true" aria-labelledby="signinTitle">
     <div class="signin-brand">artisan.<span>Closet Designer</span></div>
     <div class="signin-step" data-step="email">
-      <h2 id="signinTitle">Sign in to design your closet</h2>
-      <p>Your designs are saved to your account, so you can come back to them and send them to Artisan when you’re ready. New here? The same steps create your account.</p>
+      <h2 id="signinTitle">${esc(hooks.gate?.title || "Sign in to design your closet")}</h2>
+      <p>${esc(hooks.gate?.text || "Your designs are saved to your account, so you can come back to them and send them to Artisan when you’re ready. New here? The same steps create your account.")}</p>
       <button type="button" class="btn ghost wide-btn" data-google>Continue with Google</button>
       <div class="or"><span>or use your email</span></div>
       <form data-form="email" novalidate>

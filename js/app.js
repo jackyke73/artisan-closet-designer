@@ -7,6 +7,7 @@ import { planHtml } from "./plan.js";
 import { ClosetScene, VIEWS } from "./scene.js";
 import { fmtIn } from "./units.js";
 import { moduleSpecs, styleSummary } from "./specs.js";
+import { record, recordVisit } from "./stats.js";
 import { initAuth, signedIn } from "./auth.js";
 import { loadLibrary, storeLibrary, find, designOf, sameDesign, addDesign, updateDesign, renameDesign, copyDesign, removeDesign, cardOf, cartOf, suggestName, cleanName, MAX_DESIGNS } from "./library.js";
 
@@ -372,7 +373,10 @@ $("#nameForm").addEventListener("submit", (e) => {
     libSay(item ? `Renamed to “${item.name}”.` : "That design is no longer in your list.");
   } else {
     const item = saveLib((l) => { const it = addDesign(l, D(), name); if (it) ui.docId = it.id; return it; });
-    if (item) { viaLink = false; baseline = encode(D()); }
+    if (item) {
+      viaLink = false; baseline = encode(D());
+      record("save", { layout: layoutName(D()), total: totalPrice(D()), modules: lineItems(D()).filter((it) => !it.crown).length });
+    }
     libSay(item ? `Saved as “${item.name}”. Your changes now save by themselves.` : `My designs is full (${MAX_DESIGNS}). Delete one to make room first.`);
   }
   naming = null;
@@ -655,6 +659,7 @@ $("#drawDlg").addEventListener("click", (e) => {
     ui.wall = walls()[0];
     ui.m2 = {}; ui.m2pend = null; ui.vb = {};
     commit({ room: true });
+    record("draw", { walls: draw.closed.length });
     return toast(`Your room is drawn: ${draw.closed.length} walls.${hadCabinets ? " Undo brings back the old room and its cabinets." : " Tick the walls that get cabinets, and move the door if it’s in the wrong place."}`);
   } else return;
   keepFocusIn("#drawDlg", renderDraw);
@@ -1506,7 +1511,8 @@ function panelClick(e) {
     d.corners[side] = { code, interior };
     ui.selected = null;
     ui.say = `${cornerInfo(d.corners[side]).code} added to the ${side === "left" ? "back-left" : "back-right"} corner.`;
-    return added();
+    if (added()) record("add", { style: "corner", w: cornerByCode[code].size, depth: cornerByCode[code].depth });
+    return;
   }
   if (b.dataset.fside) { ui.fillerSide = b.dataset.fside; return render(); }
   if (isAdd && ui.style === "filler") {
@@ -1515,7 +1521,8 @@ function panelClick(e) {
     if (ui.fillerSide === "L") mods.unshift(m); else mods.push(m);
     ui.selected = { wall: ui.wall, index: ui.fillerSide === "L" ? 0 : mods.length - 1 };
     ui.say = `${moduleInfo(m).code} added at the ${ui.fillerSide === "L" ? "left" : "right"} end of ${wallRef(ui.wall)}.`;
-    return added();
+    if (added()) record("add", { style: "filler", w: m.w, depth: m.depth });
+    return;
   }
   if (isAdd) {
     d.walls[ui.wall].depth = ui.depth;
@@ -1527,14 +1534,18 @@ function panelClick(e) {
     const at = { wall: ui.wall, index: d.walls[ui.wall].modules.length - 1 };
     ui.selected = at;
     ui.say = `${moduleInfo(m).code} added to ${wallRef(ui.wall)}.`;
-    if (added() && edit) openInterior(at);
+    if (!added()) return;
+    record("add", { style: custom ? "custom" : m.style, w: m.w, depth: m.depth });
+    if (edit) openInterior(at);
     return;
   }
   if (b.id === "fillBtn") {
     const g = wallGeometry(d)[ui.wall];
-    for (const w of fillWidths(g.free, allowedWidths(ui.style, ui.depth))) d.walls[ui.wall].modules.push({ style: ui.style, w, depth: ui.depth, hinge: "L" });
+    const fill = fillWidths(g.free, allowedWidths(ui.style, ui.depth));
+    for (const w of fill) d.walls[ui.wall].modules.push({ style: ui.style, w, depth: ui.depth, hinge: "L" });
     addFillers(d, ui.wall);
-    return commit();
+    if (commit()) for (const w of fill) record("add", { style: ui.style, w, depth: ui.depth });
+    return;
   }
   if (b.dataset.mirror) {
     const had = d.walls[mirrorTarget(d, b.dataset.mirror)]?.modules.length;
@@ -2253,6 +2264,7 @@ $("#summary").addEventListener("click", (e) => {
   if (b.id === "sendBtn2") openSend();
   if (b.id === "shareBtn") {
     const url = `${location.origin}${location.pathname}#${encode(D())}`;
+    record("share");
     navigator.clipboard?.writeText(url).then(() => toast("Link copied"), () => prompt("Copy this link", url));
   }
   if (b.id === "ownBtn") {
@@ -2364,12 +2376,15 @@ $("#sendForm").addEventListener("submit", (e) => {
   const wantsInstall = (form.install || "").startsWith("Yes");
   const n = sending?.cards.length;
   const subject = `${n > 1 ? `${n} closet designs` : "Closet design"}: ${form.name} · ${money(sending ? sending.total : totalPrice(D()))}${wantsInstall ? " · installation requested" : ""}`;
+  // counted without the name, email, phone, ZIP or notes: only how big the request is
+  record("send", { closets: n || 1, total: sending ? sending.total : totalPrice(D()), modules: sending ? sending.modules : lineItems(D()).filter((it) => !it.crown).length,
+    install: wantsInstall ? "yes" : (form.install || "").startsWith("No") ? "no" : "unsure" });
   location.href = `mailto:${SALES_EMAIL}?cc=${encodeURIComponent(form.email)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(summaryText(form))}`;
   $("#sendDlg").close();
   if ($("#libDlg").open) $("#libDlg").close();
   toast(`Your email app opened with ${n > 1 ? `all ${n} designs` : "the design"}. Press send to deliver it to Artisan.`);
 });
-$("#printBtn").addEventListener("click", () => printSummary(Object.fromEntries(new FormData($("#sendForm")))));
+$("#printBtn").addEventListener("click", () => { record("pdf", { closets: sending?.cards.length || 1 }); printSummary(Object.fromEntries(new FormData($("#sendForm")))); });
 document.querySelectorAll("dialog [data-close]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
 
 // Pictures of the closet from several angles, for the PDF.
@@ -2462,5 +2477,6 @@ render();
 if (openedLink) toast("This is a shared design. Your own is kept: “Back to my own design” is under the price.");
 
 if (openedLink && viaLink && lib.current) saveLib((l) => { l.aside = l.current; }); // the saved design that was open stays in the list
+recordVisit(); // statistics: one visit per browser session, nothing about who
 // Sign-in screen (demo), on top of the designer.
 initAuth({ onUser: switchOwner, onDesigns: openLib });

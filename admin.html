@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Statistics · Closet Designer · Artisan Cabinets</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23141414'/><circle cx='22' cy='21' r='3.2' fill='%23e5322d'/><path d='M8 21V11h6v10' fill='none' stroke='%23fff' stroke-width='2.4'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/admin.css">
+</head>
+<body class="adm-body">
+<a class="skip" href="#adm">Skip to the statistics</a>
+<header class="top">
+  <a class="brand" href="https://artisancabinets.co">artisan.</a>
+  <a class="product" href="designer.html" title="Open the closet designer">Closet Designer</a>
+  <div class="account adm-account" id="account" hidden></div>
+</header>
+
+<main class="adm" id="adm" tabindex="-1">
+  <div class="adm-head">
+    <h1>Statistics</h1>
+    <p id="admSub">What people do in the closet designer.</p>
+  </div>
+  <p class="adm-note" id="admNote"></p>
+
+  <div class="adm-filters">
+    <div class="adm-filter" role="group" aria-label="Period"><span>Period</span><div class="segs" id="rangeSeg"></div></div>
+    <div class="adm-filter" role="group" aria-label="Where the numbers come from"><span>Numbers from</span><div class="segs" id="sourceSeg"></div></div>
+    <button type="button" class="btn ghost sm" id="clearBtn" title="Forget everything this browser has recorded">Clear this browser’s numbers</button>
+  </div>
+
+  <section class="kpis" id="kpis" aria-label="Totals for the period"></section>
+
+  <div class="adm-grid">
+    <section class="acard wide" aria-labelledby="trendTitle">
+      <div class="acard-head">
+        <div><h2 id="trendTitle">Day by day</h2><p id="trendSub"></p></div>
+        <div class="segs" id="measureSeg" role="group" aria-label="What to plot"></div>
+      </div>
+      <div class="chart" id="trend"></div>
+      <details class="table-view"><summary>Show as a table</summary><div id="trendTable"></div></details>
+    </section>
+
+    <section class="acard" aria-labelledby="funnelTitle">
+      <div class="acard-head"><div><h2 id="funnelTitle">From visit to request</h2><p>How many visitors got as far as each step.</p></div></div>
+      <div id="funnel"></div>
+    </section>
+
+    <section class="acard" aria-labelledby="installTitle">
+      <div class="acard-head"><div><h2 id="installTitle">Installation asked for</h2><p>What people chose when they sent a request.</p></div></div>
+      <div id="install"></div>
+    </section>
+
+    <section class="acard" aria-labelledby="stylesTitle">
+      <div class="acard-head"><div><h2 id="stylesTitle">Most added cabinets</h2><p>Each time a cabinet is added to a wall.</p></div></div>
+      <div id="styles"></div>
+    </section>
+
+    <section class="acard" aria-labelledby="layoutsTitle">
+      <div class="acard-head"><div><h2 id="layoutsTitle">Layouts of saved designs</h2><p>The room shape of each design saved.</p></div></div>
+      <div id="layouts"></div>
+    </section>
+
+    <section class="acard wide" aria-labelledby="reqTitle">
+      <div class="acard-head"><div><h2 id="reqTitle">Latest requests</h2><p>The newest requests sent to Artisan. Names and contact details are in the email each request sends, not here.</p></div></div>
+      <div id="requests"></div>
+    </section>
+  </div>
+</main>
+
+<div id="chartTip" class="chart-tip" hidden></div>
+<div id="live" class="sr-only" role="status" aria-live="polite"></div>
+<script type="module" src="js/admin.js"></script>
+</body>
+</html>
