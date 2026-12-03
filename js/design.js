@@ -598,6 +598,14 @@ function dropIndex(design, k, from, t) {
   });
   return index;
 }
+// A back corner can hold a corner unit when the back wall and that side wall both have cabinets.
+export const cornerFree = (design, side) => isWalk(design) && !!design.cab.back && !!design.cab[side];
+// Move the corner unit from one back corner to the other (two units swap). False if it can't go there.
+export function moveCorner(design, from, to) {
+  if (from === to || !design.corners[from] || !cornerFree(design, to)) return false;
+  [design.corners[from], design.corners[to]] = [design.corners[to] || null, design.corners[from]];
+  return true;
+}
 // The square where the back wall meets a side wall: the corner unit's size, or else the deeper
 // of the two runs that meet there.
 function cornerSquare(design, side) {

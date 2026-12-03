@@ -269,7 +269,7 @@ export class ClosetScene {
     let drag = null;      // the module being dragged: { wall, index }
     let armed = false;    // touch: held long enough
     let holdTimer = null;
-    const canDrag = (p) => p && !p.corner && !this.look && !this.measuring;
+    const canDrag = (p) => p && !this.look && !this.measuring; // corner units drag to the other back corner
     const endDrag = (e) => {
       clearTimeout(holdTimer);
       const wasDrag = drag;

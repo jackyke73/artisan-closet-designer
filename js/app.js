@@ -1,5 +1,5 @@
 import { CROWNS, STYLES, GROUPS, DEPTHS, WIDTHS, CORNERS, CORNER_INTERIORS, cornerByCode, styleById, allowedWidths, fillWidths, HEIGHT, FILLER_MIN, FILLER_MAX, clampFiller, customFromLook, normalizeCustom, customProblems, customLook, customParts, customCode, customName, SNAP, DRAWER_TOP, SHOE_TOP, TOE, T, CUSTOM_SHOE_WIDTHS, ROD_DROP, MIN_GAP, INSIDE_FLOOR, INSIDE_H } from "./catalog.js";
-import { clashSet, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, tidyOpening, tidyObstacle, newProblems, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall, setRunLead, slideLead, gapFillers } from "./design.js";
+import { clashSet, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, tidyOpening, tidyObstacle, newProblems, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall, setRunLead, slideLead, gapFillers, cornerFree, moveCorner } from "./design.js";
 import { priceOf } from "./pricing.js";
 import { money, PRICES_ARE_SAMPLE } from "./pricing.js";
 import { elevationsHtml, drawModule, wallSvg } from "./elevation.js";
@@ -71,7 +71,7 @@ const scene = new ClosetScene($("#view3d"), {
     render();
   },
   onMenu: (p, x, y) => (p ? openMenu(p, x, y) : closeMenu()),
-  onDrag: (from, x, z) => dragModule(from, x, z),
+  onDrag: (from, x, z) => (from.corner ? { wall: dragCorner(from.wall, x), corner: true } : dragModule(from, x, z)),
   onDragEnd: () => { dragWarned = false; dragGrab = null; commit(); },
   onMeasure: () => renderTools(),
   onStep: () => renderTools(),
@@ -80,6 +80,30 @@ const scene = new ClosetScene($("#view3d"), {
 // Live reorder while dragging a module (3D view or floor plan), from a point on the floor
 // (x across, z out from the back wall). Returns where the module is now.
 let dragGrab = null; // how far from the cabinet's middle it was picked up
+// A corner unit only goes in a back corner, so dragging it moves it to whichever back corner the
+// pointer is nearer: across the middle of the back wall it jumps to the other one (two swap).
+function dragCorner(side, x) {
+  const d = D();
+  const other = side === "left" ? "right" : "left";
+  const say = (text) => { if (!dragWarned) { dragWarned = true; toast(text); } };
+  if (!cornerFree(d, other)) {
+    say(`This corner unit can only go in the back-${side} corner. To use the back-${other} corner, turn on cabinets on the ${other} wall.`);
+    return side;
+  }
+  const to = x < d.walls.back.width / 2 ? "left" : "right";
+  if (to === side) return side;
+  const trial = JSON.parse(JSON.stringify(d));
+  moveCorner(trial, side, to);
+  const fresh = newProblems(collisions(d), collisions(trial)); // the same test commit() makes
+  if (fresh.length) { say(`No room for it in the back-${to} corner: ${fresh[0]}`); return side; }
+  moveCorner(d, side, to);
+  ui.corner.side = to;
+  const c = d.corners[to];
+  ui.say = `${cornerInfo(c).code} moved to the back-${to} corner.`;
+  render();
+  return to;
+}
+
 function dragModule(from, x, z) {
   // The run slides along its wall with the cabinet, as far as the wall has room. Past that,
   // carrying on changes the order (below).
@@ -1354,9 +1378,10 @@ addEventListener("pointercancel", endWallDrag);
 // every move, so the pointer is tracked on the window and the svg looked up each time.
 let pdrag = null;
 $("#elev").addEventListener("pointerdown", (e) => {
-  const g = e.target.closest('figure[data-key="plan"] .mod');
+  const g = e.target.closest('figure[data-key="plan"] .mod, figure[data-key="plan"] .cnr');
   if (!g || e.button !== 0 || ui.measure) return;
-  pdrag = { from: { wall: g.dataset.wall, index: +g.dataset.index }, x: e.clientX, y: e.clientY, id: e.pointerId, on: false };
+  const from = g.dataset.corner ? { wall: g.dataset.corner, corner: true } : { wall: g.dataset.wall, index: +g.dataset.index };
+  pdrag = { from, x: e.clientX, y: e.clientY, id: e.pointerId, on: false };
 });
 addEventListener("pointermove", (e) => {
   if (!pdrag || e.pointerId !== pdrag.id) return;
@@ -1364,13 +1389,13 @@ addEventListener("pointermove", (e) => {
     if (Math.hypot(e.clientX - pdrag.x, e.clientY - pdrag.y) < 5) return;
     pdrag.on = true;
     $("#elev").classList.add("dragging");
-    ui.selected = pdrag.from; ui.wall = pdrag.from.wall;
+    if (!pdrag.from.corner) { ui.selected = pdrag.from; ui.wall = pdrag.from.wall; }
     render();
   }
   const svg = $('#elev figure[data-key="plan"] svg');
   if (!svg) return;
   const p = svgPoint(svg, e.clientX, e.clientY);
-  pdrag.from = dragModule(pdrag.from, p.x, p.y);
+  pdrag.from = pdrag.from.corner ? { wall: dragCorner(pdrag.from.wall, p.x), corner: true } : dragModule(pdrag.from, p.x, p.y);
 });
 function endPlanDrag(e) {
   if (!pdrag || e.pointerId !== pdrag.id) return;
@@ -2000,12 +2025,14 @@ function drawMenu() {
     const c = d.corners[at.wall];
     if (!c) return closeMenu();
     const info = cornerInfo(c);
+    const other = at.wall === "left" ? "right" : "left";
     const opts = CORNERS.flatMap((cc) => CORNER_INTERIORS.filter((i) => !i.only || i.only === cc.code).map((i) =>
       `<option value="${cc.code}|${i.id}" ${c.code === cc.code && c.interior === i.id ? "selected" : ""}>${cc.code} · ${cc.size}" · ${i.name}</option>`)).join("");
     $("#ctx").innerHTML = `
       <div class="ctx-head"><b>${info.code}</b><span>${esc(info.name)} · ${money(info.price)}</span></div>
       <label class="ctx-row"><span>Corner</span><select data-cact="corner">${opts}</select></label>
-      <div class="ctx-acts"><button data-cact="remove" class="danger">Remove corner</button></div>`;
+      <div class="ctx-acts">${cornerFree(d, other) ? `<button data-cact="cmove">Move to the back-${other} corner</button>` : ""}<button data-cact="remove" class="danger">Remove corner</button></div>
+      ${cornerFree(d, other) ? "" : `<p class="ctx-note">To move it to the back-${other} corner, turn on cabinets on the ${other} wall first.</p>`}`;
     return;
   }
   const m = d.walls[at.wall].modules[at.index];
@@ -2067,6 +2094,16 @@ function menuAct(act, v) {
   if (act === "towall" && !walls().includes(v)) return closeMenu();
   if (menuAt.corner) {
     if (act === "remove") { d.corners[menuAt.wall] = null; closeMenu(); return commit(); }
+    if (act === "cmove") {
+      const to = menuAt.wall === "left" ? "right" : "left";
+      const from = menuAt.wall;
+      if (!moveCorner(d, from, to)) return;
+      ui.say = `${cornerInfo(d.corners[to]).code} moved to the back-${to} corner.`;
+      menuAt = { wall: to, corner: true }; // before the redraw, which closes a menu whose unit is gone
+      if (!commit()) { menuAt = { wall: from, corner: true }; menuNote = `It can’t go in the back-${to} corner: ${ui.refused || "it would overlap the cabinets there."}`; return renderMenu(); }
+      menuNote = ""; ui.corner.side = to;
+      return renderMenu();
+    }
     if (act === "corner") { const [code, interior] = v.split("|"); d.corners[menuAt.wall] = { code, interior }; }
     commit(); return renderMenu();
   }
@@ -2203,6 +2240,8 @@ document.querySelector(".stage-tabs").addEventListener("click", (e) => {
 });
 $("#elev").addEventListener("contextmenu", (e) => {
   if (ui.measure) { e.preventDefault(); ui.m2pend = null; return render(); }
+  const c = e.target.closest(".cnr");
+  if (c) { e.preventDefault(); return openMenu({ wall: c.dataset.corner, corner: true }, e.clientX, e.clientY); }
   const g = e.target.closest(".mod");
   if (!g) return;
   e.preventDefault();

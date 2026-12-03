@@ -276,8 +276,8 @@ export function planHtml(design, selected, { grid = false, clear = true } = {}) 
     const mx = (x) => (side === "right" ? W - x : x);
     const pts = [[0, 0], [S, 0], [S, d], [d, d], [d, S], [0, S]].map(([x, y]) => `${mx(x)},${y}`).join(" ");
     const info = cornerInfo(c);
-    out.push(`<polygon points="${pts}" class="box corner${clash.has(`corner:${side}`) ? " clash" : ""}"/>`);
-    out.push(`<text x="${mx(S / 2)}" y="${d / 2 + 1}" class="code">${info.code}</text>`);
+    out.push(`<g class="cnr" data-corner="${side}"><polygon points="${pts}" class="box corner${clash.has(`corner:${side}`) ? " clash" : ""}"/>`);
+    out.push(`<text x="${mx(S / 2)}" y="${d / 2 + 1}" class="code">${info.code}</text></g>`);
   }
 
   // modules on each wall, placed with the same transforms as the 3D view
