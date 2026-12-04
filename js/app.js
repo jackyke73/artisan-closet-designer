@@ -9,7 +9,7 @@ import { fmtIn } from "./units.js";
 import { moduleSpecs, styleSummary } from "./specs.js";
 import { record, recordVisit } from "./stats.js";
 import { initAuth, signedIn } from "./auth.js";
-import { loadLibrary, storeLibrary, find, designOf, sameDesign, addDesign, updateDesign, renameDesign, copyDesign, removeDesign, cardOf, cartOf, suggestName, cleanName, MAX_DESIGNS } from "./library.js";
+import { loadLibrary, storeLibrary, find, designOf, sameDesign, addDesign, updateDesign, renameDesign, copyDesign, forkDesign, removeDesign, cardOf, cartOf, suggestName, cleanName, MAX_DESIGNS } from "./library.js";
 
 const SALES_EMAIL = "sales@artisancabinets.co";
 const STORE_KEY = "artisan-closet-design-v1";
@@ -228,6 +228,7 @@ function commit({ room = false } = {}) {
   render();
   if (ui.say) announce(ui.say);
   ui.say = null;
+  offerOriginal();
   return true;
 }
 
@@ -366,6 +367,11 @@ $("#redoBtn").addEventListener("click", () => travel(1));
 const docItem = () => find(lib, ui.docId);
 const blankDesign = () => { const d = defaultDesign(); d.walls.back.modules = []; return d; };
 let baseline = encode(ui.design); // the design as it was opened, to tell whether it has been worked on
+// A saved design saves every change by itself. So that changing it can't quietly replace what
+// was saved (making "version B" out of A, say), the first change offers to keep it as it was
+// opened and carry on in a copy. `kept` is the entry as opened ({ hash, updated }) until then.
+const openedAs = (id) => { const it = find(lib, id); return it ? { hash: it.hash, updated: it.updated } : null; };
+let kept = ui.docId ? openedAs(ui.docId) : null;
 let memLib = null;                // the list, when the browser refuses to keep it (private window, storage full)
 let libWarned = false;
 const freshLib = () => (memLib ? JSON.parse(JSON.stringify(memLib)) : loadLibrary(owner));
@@ -403,6 +409,7 @@ function leaveDesign() {
 const keptNote = () => (keptName ? ` The closet you were working on is in My designs as “${keptName}”.` : "");
 
 function loadDesign(design, id) {
+  const was = openedAs(id);
   ui.design = design;
   ui.docId = id;
   ui.selected = null;
@@ -412,8 +419,40 @@ function loadDesign(design, id) {
   lastGood = null;              // take it as it was saved
   viaLink = false;
   closeMenu();
+  kept = null;
   commit();
   baseline = encode(D());
+  kept = was;
+}
+function offerOriginal() {
+  const item = docItem();
+  if (!kept || !item || encode(D()) === baseline) return;
+  const was = kept;
+  kept = null;
+  toast(`Your changes are saving to “${item.name}”.`, { label: "Keep the original", run: () => keepOriginal(was) });
+}
+// Put the saved design back as it was opened, and carry on with the changes in a copy.
+function keepOriginal(was) {
+  const from = docItem();
+  if (!from) return toast("That design is no longer in your list.");
+  const copy = saveLib((l) => { const c = forkDesign(l, ui.docId, D(), was); if (c) ui.docId = c.id; return c; });
+  if (!copy) return toast(`My designs is full (${MAX_DESIGNS}). Delete one to make room first.`);
+  baseline = encode(D());
+  render();
+  if (libOpen()) renderLib();
+  toast(`“${from.name}” is back as it was. Your changes are in “${copy.name}”.`);
+}
+// Save a copy of the open design and carry on in the copy; the one it came from stays as it is.
+function saveCopy() {
+  syncDoc();
+  const from = docItem();
+  if (!from) return;
+  const copy = saveLib((l) => { const c = copyDesign(l, ui.docId); if (c) ui.docId = c.id; return c; });
+  if (!copy) return toast(`My designs is full (${MAX_DESIGNS}). Delete one to make room first.`);
+  kept = null;
+  baseline = encode(D());
+  render();
+  toast(`Now working on “${copy.name}”. “${from.name}” stays as it is.`);
 }
 function openDesign(id) {
   if (id === ui.docId) return true;
@@ -458,7 +497,7 @@ $("#nameForm").addEventListener("submit", (e) => {
   } else {
     const item = saveLib((l) => { const it = addDesign(l, D(), name); if (it) ui.docId = it.id; return it; });
     if (item) {
-      viaLink = false; baseline = encode(D());
+      viaLink = false; baseline = encode(D()); kept = null;
       record("save", { layout: layoutName(D()), total: totalPrice(D()), modules: lineItems(D()).filter((it) => !it.crown).length });
     }
     libSay(item ? `Saved as “${item.name}”. Your changes now save by themselves.` : `My designs is full (${MAX_DESIGNS}). Delete one to make room first.`);
@@ -1111,7 +1150,8 @@ function renderSummary() {
   const doc = docItem();
   $("#summary").innerHTML = `
     <div class="doc">${doc
-      ? `<span><small>Saved in My designs</small><b>${esc(doc.name)}</b></span><button class="btn ghost sm" id="renameBtn" aria-label="Rename this design">Rename</button>`
+      ? `<span><small>Saved in My designs</small><b>${esc(doc.name)}</b></span><button class="btn ghost sm" id="renameBtn" aria-label="Rename this design">Rename</button>
+        <p class="doc-note">Changes save as you go. <button type="button" class="link" id="copyBtn">Save a copy</button> to keep this one as it is.</p>`
       : `<span><small>${viaLink ? "A shared design" : "Not saved yet"}</small><b>${items.length ? "Unsaved closet" : "New closet"}</b></span><button class="btn dark sm" id="saveBtn" ${items.length ? "" : "disabled"} title="Keep this closet in My designs">Save</button>`}</div>
     <div class="total-card"><span>Estimated MSRP</span><b>${money(total)}</b>
       ${PRICES_ARE_SAMPLE ? `<small class="sample">Sample prices for the demo. Final pricing confirmed by Artisan.</small>` : ""}</div>
@@ -2426,6 +2466,7 @@ $("#summary").addEventListener("click", (e) => {
   }
   if (b.id === "saveBtn") askName({});
   if (b.id === "renameBtn") askName({ id: ui.docId });
+  if (b.id === "copyBtn") saveCopy();
   if (b.id === "libBtn2") openLib();
   if (b.id === "resetBtn") newDesign();
 });
@@ -2602,13 +2643,31 @@ function download(url, name) {
   a.href = url; a.download = name; a.click();
 }
 let toastTimer;
-function toast(msg) {
+// A short message at the bottom. With `action` ({ label, run }) it carries a button and stays longer.
+function toast(msg, action) {
   const t = $("#toast");
-  announce(msg);
-  t.textContent = msg;
+  announce(action ? `${msg} ${action.label}: the button is at the bottom of the screen.` : msg);
+  t.replaceChildren(msg);
+  if (action) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "toast-act";
+    b.textContent = action.label;
+    b.addEventListener("click", () => { t.hidden = true; action.run(); });
+    t.append(" ", b);
+  }
+  t.toggleAttribute("aria-hidden", !action); // its words are read out by announce(); a button must be reachable
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), 3800);
+  toastTimer = setTimeout(() => (t.hidden = true), action ? 10000 : 3800);
+}
+// A message with a button stays while the pointer or the keyboard is on it.
+{
+  const t = $("#toast");
+  const hold = () => { if (t.querySelector(".toast-act")) clearTimeout(toastTimer); };
+  const later = () => { if (!t.hidden && t.querySelector(".toast-act")) { clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 4000); } };
+  t.addEventListener("pointerenter", hold); t.addEventListener("focusin", hold);
+  t.addEventListener("pointerleave", later); t.addEventListener("focusout", later);
 }
 
 lastGood = snap();

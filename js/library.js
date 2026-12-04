@@ -94,12 +94,31 @@ export function renameDesign(lib, id, name) {
   return item;
 }
 
+// "Master" -> "Master copy"; a copy of a copy is "Master copy 2", not "Master copy copy".
+function copyName(lib, name) {
+  const tail = " copy";
+  const base = name.replace(/ copy(?: \d+)?$/, "");
+  return freeName(lib, [...base].slice(0, MAX_NAME - tail.length).join("").trim() + tail);
+}
+
 export function copyDesign(lib, id, now = new Date()) {
   const item = find(lib, id);
   const design = designOf(item);
   if (!design || lib.items.length >= MAX_DESIGNS) return null;
-  const tail = " copy";
-  const copy = { id: newId(lib), name: freeName(lib, [...item.name].slice(0, MAX_NAME - tail.length).join("").trim() + tail), hash: pack(design), updated: now.toISOString() };
+  const copy = { id: newId(lib), name: copyName(lib, item.name), hash: pack(design), updated: now.toISOString() };
+  lib.items.splice(lib.items.indexOf(item) + 1, 0, copy);
+  return copy;
+}
+
+// Changes went into a saved design that should have stayed as it was: put the entry back the
+// way it was opened (`was`: its hash and date then) and keep `design`, the changed closet, as a
+// copy right after it. Returns the copy, or null when the entry is gone or the list is full.
+export function forkDesign(lib, id, design, was, now = new Date()) {
+  const item = find(lib, id);
+  if (!item || !was?.hash || lib.items.length >= MAX_DESIGNS) return null;
+  const copy = { id: newId(lib), name: copyName(lib, item.name), hash: pack(design), updated: now.toISOString() };
+  item.hash = was.hash;
+  item.updated = was.updated;
   lib.items.splice(lib.items.indexOf(item) + 1, 0, copy);
   return copy;
 }
