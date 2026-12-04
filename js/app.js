@@ -1165,7 +1165,7 @@ function render() {
   $("#motionBtn").textContent = scene.motion ? "Stop phone motion" : "Use phone motion";
   $("#shotBtn").textContent = ui.shots.length ? `Add view to PDF (${ui.shots.length})` : "Add view to PDF";
   $("#hint").textContent = ui.measure ? (TOUCH ? "Tap two points to measure" : "Click two points to measure · hold Shift for a straight line · Esc to stop")
-    : ui.view === "plan" ? (TOUCH ? "Drag a module to move it · tap it to select it · use + and − to zoom" : "Drag a module to move it · right-click it to change it · scroll to zoom")
+    : ui.view === "plan" ? (TOUCH ? "Drag a module to move it · tap it to select it" :"Drag a module to move it · right-click it to change it · scroll to zoom")
     : ui.view !== "3d" ? (TOUCH ? "Tap a module to select it · use + and − to zoom" : "Click a module to select it · right-click to change it · pinch or Ctrl+scroll to zoom")
     : ui.look ? (scene.motion ? "Move your phone to look around · use the buttons to step back" : TOUCH ? "Drag to look around · use the buttons to step back or in" : "Drag to look around · scroll or use the buttons to step back or in")
     : TOUCH ? "Drag to turn · hold a module to move it or change it"
@@ -2221,6 +2221,19 @@ $("#ctx").addEventListener("keydown", (e) => {
 });
 addEventListener("resize", closeMenu);
 
+// A typed size kept within lo..hi. `say()` explains it when the number had to be changed, so a
+// typo such as 4072 doesn't quietly become 400.
+function bounded(input, lo, hi, def, what) {
+  const raw = +input.value;
+  const v = Math.max(lo, Math.min(hi, raw || def));
+  const off = input.value.trim() !== "" && raw !== v;
+  return { v, say: () => off && toast(`${what} can be ${lo}" to ${hi}", so it is set to ${v}".`) };
+}
+// Tapping a number field picks its whole value, so typing replaces it instead of adding to it.
+function pickNumber(e) {
+  const t = e.target;
+  if (t.matches?.('input[type="number"]')) setTimeout(() => { if (document.activeElement === t) t.select(); }, 0);
+}
 function panelChange(e) {
   const t = e.target;
   const d = D();
@@ -2241,13 +2254,13 @@ function panelChange(e) {
   }
   if (t.dataset.wlen !== undefined) {
     const i = +t.dataset.wlen;
-    const want = Math.max(6, Math.min(600, +t.value || 0));
-    if (!setShapeWallLength(d, i, want)) { toast("That length doesn’t fit with the other walls. Change the wall after it first."); return render(); }
-    return commit({ room: true });
+    const want = bounded(t, 6, 600, 0, "A wall");
+    if (!setShapeWallLength(d, i, want.v)) { toast("That length doesn’t fit with the other walls. Change the wall after it first."); return render(); }
+    return commit({ room: true }), want.say();
   }
-  if (t.dataset.roomw !== undefined) { d.walls.back.width = Math.max(24, Math.min(400, +t.value || 96)); return commit({ room: true }); }
-  if (t.dataset.roomd !== undefined) { d.walls.left.width = d.walls.right.width = Math.max(36, Math.min(400, +t.value || 72)); return commit({ room: true }); }
-  if (t.dataset.ceiling !== undefined) { d.ceiling = Math.max(CEILING.min, Math.min(CEILING.max, +t.value || CEILING.def)); return commit({ room: true }); }
+  if (t.dataset.roomw !== undefined) { const b = bounded(t, 24, 400, 96, isWalk(d) ? "The room width" : "The closet width"); d.walls.back.width = b.v; return commit({ room: true }), b.say(); }
+  if (t.dataset.roomd !== undefined) { const b = bounded(t, 36, 400, 72, "The room depth"); d.walls.left.width = d.walls.right.width = b.v; return commit({ room: true }), b.say(); }
+  if (t.dataset.ceiling !== undefined) { const b = bounded(t, CEILING.min, CEILING.max, CEILING.def, "The ceiling height"); d.ceiling = b.v; return commit({ room: true }), b.say(); }
   if (t.dataset.slope) {
     const k = t.dataset.slope;
     if (k === "wall") d.slope = t.value ? { wall: t.value, knee: d.slope?.knee ?? 48, run: d.slope?.run ?? 36 } : null;
@@ -2305,6 +2318,8 @@ function panelChange(e) {
 }
 $("#panel").addEventListener("change", panelChange);
 $("#fly").addEventListener("change", panelChange);
+$("#panel").addEventListener("focusin", pickNumber);
+$("#fly").addEventListener("focusin", pickNumber);
 
 document.querySelector(".stage-tabs").addEventListener("click", (e) => {
   const b = e.target.closest("[data-view]");
@@ -2377,7 +2392,7 @@ function renderShots() {
 }
 $("#snapBtn").addEventListener("click", () => download(snapshot(), "artisan-closet.png"));
 $("#photoBtn").addEventListener("click", () => {
-  $("#photoImg").src = snapshot();
+  $("#photoImg").src = snapshot({ sketch: false }); // the full-colour picture, even from the line drawing
   $("#photoDlg").showModal();
 });
 $("#photoDownload").addEventListener("click", () => download($("#photoImg").src, "artisan-closet.png"));
@@ -2417,8 +2432,8 @@ $("#summary").addEventListener("click", (e) => {
 $("#sendBtn").addEventListener("click", openSend);
 
 // ---- send to Artisan ---------------------------------------------------------------------
-function snapshot() {
-  scene.update(D(), { doorsOpen: ui.doorsOpen, selected: null, sketch: ui.sketch });
+function snapshot({ sketch = ui.sketch } = {}) {
+  scene.update(D(), { doorsOpen: ui.doorsOpen, selected: null, sketch });
   const url = scene.snapshot();
   scene.update(D(), { doorsOpen: ui.doorsOpen, selected: shownSel(), sketch: ui.sketch });
   return url;
