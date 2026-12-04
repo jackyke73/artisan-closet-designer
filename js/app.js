@@ -211,7 +211,7 @@ function commit({ room = false } = {}) {
   const before = lastGood ? collisions(JSON.parse(lastGood).design) : [];
   const fresh = newProblems(before, collisions(D()));
   if (room && fresh.length) toast(`Heads up: ${problemText(fresh[0])}`);
-  else if (moved.length) toast(`${moved[0][0].toUpperCase()}${moved[0].slice(1)} was moved${moved.length > 1 ? `, with ${moved.length - 1} more,` : ""} to stay on its wall.`);
+  else if (moved.length) toast(`${moved[0][0].toUpperCase()}${moved[0].slice(1)} was moved or narrowed${moved.length > 1 ? `, with ${moved.length - 1} more,` : ""} to stay on its wall.`);
   else if (lastGood && fresh.length) {
     const s = JSON.parse(lastGood);
     ui.design = s.design; // keep the wall tab the customer is on
@@ -1968,7 +1968,7 @@ function openInterior(at) {
   const m = D().walls[at.wall]?.modules[at.index];
   if (!m || styleById[m.style].filler) return;
   closeMenu();
-  iv = { at, w: m.w, depth: m.depth, c: normalizeCustom(m.custom || customFromLook(moduleInfo(m).look)) };
+  iv = { at, style: m.style, w: m.w, depth: m.depth, c: normalizeCustom(m.custom || customFromLook(moduleInfo(m).look)) };
   renderInterior();
   $("#interiorDlg").showModal();
 }
@@ -1991,7 +1991,7 @@ function ivGraphic() {
 function renderInterior() {
   const { w, depth, c } = iv;
   const probs = customProblems(w, depth, c);
-  const info = moduleInfo({ style: "5s", w, depth, custom: c });
+  const info = moduleInfo({ style: iv.style || "5s", w, depth, custom: c }); // priced as it will be ordered
   const parts = info.parts;
   const price = info.price;
   const bottom = c.drawers ? "drawers" : c.shoe ? "shoe" : "none";
@@ -2521,7 +2521,8 @@ $("#sendWhat").addEventListener("click", (e) => {
 });
 
 // The lines that describe one closet in the email.
-function designLines(d, { parts = true } = {}) {
+// (The link to open the design goes at the top of the email, where a cut can't reach it.)
+function designLines(d, { parts = true, modules = true } = {}) {
   const geo = wallGeometry(d);
   return [
     `Layout: ${layoutName(d)}`,
@@ -2531,14 +2532,10 @@ function designLines(d, { parts = true } = {}) {
     ...d.obstacles.map((b) => `${b.kind === "column" ? "Column" : `Soffit (bottom ${b.bottom}")`}: ${b.w}" x ${b.d}" at ${b.x}" from the left, ${b.z}" from the back`),
     ...activeWalls(d).map((k) => `${WALL_NAMES[k]} cabinets: ${geo[k].space}" of wall (${geo[k].free}" left open)`),
     ...(problems(d).length ? [``, `PROBLEMS TO SORT OUT`, ...problems(d).map((p) => `- ${p}`)] : []),
-    ``,
-    `MODULES`,
-    ...lineItems(d).map((it) => `- ${it.code}  (${it.wall}, ${it.name})  ${money(it.price)}`),
+    ...(modules ? [``, `MODULES`, ...lineItems(d).map((it) => `- ${it.code}  (${it.wall}, ${it.name})  ${money(it.price)}`)] : []),
     ...(parts ? [``, `PARTS`, ...partsList(d).map((p) => `- ${p.part} x${p.qty}`)] : []),
     ``,
     `Estimated MSRP: ${money(totalPrice(d))}${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}`,
-    ``,
-    `Open this design: ${location.origin}${location.pathname}#${encode(d)}`,
   ];
 }
 
@@ -2546,27 +2543,34 @@ const MAILTO_MAX = 1900; // about the longest email link Outlook and Windows pas
 // A line of the order that is a cabinet (not the crown, not a filler strip).
 function isModuleLine(it) { return !it.crown && it.module?.style !== "filler"; }
 
-// `parts: false` leaves the parts lists out, for a request too long for an email link.
-function summaryText(form, { parts = true } = {}) {
+// The email. The contact details, the link to each design and the total come first, so an
+// email app that cuts a long link short only loses detail the links already carry.
+// `parts: false` / `modules: false` leave those lists out, for a request too long for an email link.
+function summaryText(form, { parts = true, modules = true } = {}) {
   const n = sending?.cards.length;
+  const link = (d) => `${location.origin}${location.pathname}#${encode(d)}`;
+  const sample = PRICES_ARE_SAMPLE ? " (sample prices)" : "";
   const lines = [
     n > 1 ? `${n} closet designs from the website` : `New closet design from the website`,
     ``,
     `Name: ${form.name}`, `Email: ${form.email}`, `Phone: ${form.phone || "-"}`, `ZIP: ${form.zip || "-"}`,
     `Installation: ${form.install || "Not sure yet"}`,
+    ``,
+    ...(n > 1
+      ? [`OPEN THE DESIGNS`, ...sending.cards.map((c, i) => `${i + 1}. ${c.name}: ${link(c.design)}`), `TOTAL FOR ALL ${n} CLOSETS: ${money(sending.total)}${sample}`]
+      : [`Open the design: ${link(sending ? sending.cards[0].design : D())}`, `Estimated MSRP: ${money(sending ? sending.total : totalPrice(D()))}${sample}`]),
     !sending && ui.shots.length ? `Views saved for the PDF: ${ui.shots.length}` : "",
     form.notes ? `Notes: ${form.notes}` : "",
+    ...(parts && modules ? [] : [``, `(The ${modules ? "parts lists are" : "module and parts lists are"} left out to keep this email short. The design links above have everything.)`]),
     ``,
     ...(sending
       ? [
-          ...sending.cards.flatMap((c, i) => [``, n > 1 ? `CLOSET ${i + 1} OF ${n}: ${c.name}` : `Design: ${c.name}`, ...designLines(c.design, { parts: parts && n === 1 })]),
-          ...(n > 1 ? [``, ...(parts ? [`PARTS FOR ALL ${n} CLOSETS`, ...sending.parts.map((p) => `- ${p.part} x${p.qty}`)] : []),
-            ``, `TOTAL FOR ALL ${n} CLOSETS: ${money(sending.total)}${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}`] : []),
+          ...sending.cards.flatMap((c, i) => [``, n > 1 ? `CLOSET ${i + 1} OF ${n}: ${c.name}` : `Design: ${c.name}`, ...designLines(c.design, { parts: parts && n === 1, modules })]),
+          ...(n > 1 && parts ? [``, `PARTS FOR ALL ${n} CLOSETS`, ...sending.parts.map((p) => `- ${p.part} x${p.qty}`)] : []),
         ]
-      : [docItem() ? `Design: ${docItem().name}` : "", ...designLines(D(), { parts })]),
-    ...(parts ? [] : [``, `(The parts lists are left out to keep this email short. The design links above have everything.)`]),
+      : [docItem() ? `Design: ${docItem().name}` : "", ...designLines(D(), { parts, modules })]),
   ];
-  return lines.filter((l) => l !== "").join("\n").replace(/\n(PROBLEMS|MODULES|PARTS|Layout|Estimated|CLOSET \d|TOTAL FOR)/g, "\n\n$1");
+  return lines.filter((l) => l !== "").join("\n").replace(/\n(OPEN THE|Open the design|PROBLEMS|MODULES|PARTS|Layout|Estimated|CLOSET \d|\(The )/g, "\n\n$1");
 }
 
 $("#sendForm").addEventListener("submit", (e) => {
@@ -2578,18 +2582,20 @@ $("#sendForm").addEventListener("submit", (e) => {
   // counted without the name, email, phone, ZIP or notes: only how big the request is
   record("send", { closets: n || 1, total: sending ? sending.total : totalPrice(D()), modules: sending ? sending.modules : lineItems(D()).filter(isModuleLine).length,
     install: wantsInstall ? "yes" : (form.install || "").startsWith("No") ? "no" : "unsure" });
-  // Some email apps cut a long link short, and the design links at the end would be lost:
-  // a long request goes without its parts lists (Artisan rebuilds them from the links).
+  // Some email apps cut a long link short. A long request goes without its parts lists, then
+  // without its module lists (Artisan rebuilds both from the links, which come first anyway).
   const mailto = (body) => `mailto:${SALES_EMAIL}?cc=${encodeURIComponent(form.email)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  let body = summaryText(form);
+  const full = summaryText(form);
+  let body = full;
   if (mailto(body).length > MAILTO_MAX) body = summaryText(form, { parts: false });
+  if (mailto(body).length > MAILTO_MAX) body = summaryText(form, { parts: false, modules: false });
   location.href = mailto(body);
   $("#sendDlg").close();
   if ($("#libDlg").open) $("#libDlg").close();
   // with no email app set up nothing opens, so the text can also be copied and sent by hand
   toast(`Your email app should open with ${n > 1 ? `all ${n} designs` : "the design"}: press send there. Nothing opened? Copy the text and email it to ${SALES_EMAIL}.`, {
     label: "Copy the text",
-    run: () => navigator.clipboard?.writeText(`To: ${SALES_EMAIL}\nSubject: ${subject}\n\n${body}`).then(() => toast("Copied. Paste it into an email to Artisan."), () => toast(`Couldn’t copy here. Use Download PDF and email it to ${SALES_EMAIL}.`)),
+    run: () => navigator.clipboard?.writeText(`To: ${SALES_EMAIL}\nSubject: ${subject}\n\n${full}`).then(() => toast("Copied. Paste it into an email to Artisan."), () => toast(`Couldn’t copy here. Use Download PDF and email it to ${SALES_EMAIL}.`)),
   });
 });
 $("#printBtn").addEventListener("click", () => { record("pdf", { closets: sending?.cards.length || 1 }); printSummary(Object.fromEntries(new FormData($("#sendForm")))); });

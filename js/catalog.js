@@ -268,35 +268,19 @@ export function customParts(w, d, c) {
 }
 
 // What a custom interior is ordered as. Shelves and rods in the catalog modules are adjustable,
-// so a catalog module with its shelves or rods moved is still that module: start from the
-// catalog module with the same doors, drawers and shoe rack and the closest counts, then add
-// or take away the shelves and rods that differ. Moving a shelf never changes the price, and
-// adding one adds exactly one shelf. Only an interior no catalog module is close to is counted
-// part by part. On a tie the module it was made from (`from`, a style id) wins, so taking two
-// shelves out of a 5-shelf module takes off two shelves.
+// so a catalog module with its shelves or rods moved is still that module: an interior with the
+// same doors, drawers, shoe rack and the same number of shelves and rods as a catalog module is
+// ordered as that module, and moving a shelf never changes the price. Any other interior is
+// ordered part by part, one shelf board per shelf and one rod per rod drawn, so every shelf and
+// rod the customer sees is ordered and adding one always adds its part.
+// (The catalog's own modules list fewer shelf boards and rods than they show, e.g. a double
+// hanging module lists one rod; that is for Artisan to confirm, see the README.)
 export function customOrder(w, d, c, from = null) {
-  const count = (x) => [x.shelves.length, x.rods.length];
-  const [ns, nr] = count(c);
-  let best = null;
-  for (const s of STYLES) {
-    if (!s.depths.includes(d) || !s.widths.includes(w)) continue;
-    const look = customFromLook(s.look());
-    if ((look.doors || null) !== (c.doors || null) || look.drawers !== c.drawers || look.shoe !== c.shoe) continue;
-    const [bs, br] = count(look);
-    const off = Math.abs(ns - bs) + Math.abs(nr - br);
-    if (!best || off < best.off || (off === best.off && s.id === from)) best = { s, ds: ns - bs, dr: nr - br, off };
-  }
-  if (!best) return customParts(w, d, c);
-  const parts = best.s.parts(w, d).map(([p, q]) => [p, q]);
-  const adjust = (part, by) => {
-    if (!by) return;
-    const row = parts.find(([p]) => p === part);
-    if (row) row[1] += by;
-    else if (by > 0) parts.splice(parts.length - 1, 0, [part, by]); // before the kit
-  };
-  adjust(shelf(w, d), best.ds);
-  adjust(rod(w), best.dr);
-  return parts.filter(([, q]) => q > 0);
+  const same = (look) => (look.doors || null) === (c.doors || null) && look.drawers === c.drawers && look.shoe === c.shoe
+    && look.shelves.length === c.shelves.length && look.rods.length === c.rods.length;
+  const fits = STYLES.filter((s) => s.depths.includes(d) && s.widths.includes(w) && same(customFromLook(s.look())));
+  const base = fits.find((s) => s.id === from) || fits[0];
+  return base ? base.parts(w, d) : customParts(w, d, c);
 }
 
 export const customCode = (w, d) => `${moduleCode(w, d)}-CUSTOM`;
