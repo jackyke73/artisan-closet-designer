@@ -238,10 +238,12 @@ export function splitShapeWall(design, i, step = 12) {
   sh.ids.splice(i + 1, 0, a, b);
   // modules past the middle move to the second half
   const mods = trial.walls[w.k].modules;
-  const geoStart = wallGeometry(trial)[w.k]?.start || 0;
-  let s = geoStart, cut = mods.length;
-  for (let j = 0; j < mods.length; j++) { if (s + mods[j].w > mid + 0.01) { cut = j; break; } s += mods[j].w; }
-  trial.walls[b] = { width: w.len - mid, modules: mods.splice(cut) };
+  const xs = wallGeometry(design)[w.k]?.xs || [];
+  let cut = mods.length;
+  for (let j = 0; j < mods.length; j++) if (xs[j] + mods[j].w > mid + 0.01) { cut = j; break; }
+  const moved = mods.splice(cut);
+  for (const m of moved) delete m.pos; // they start the second half's run
+  trial.walls[b] = { width: w.len - mid, modules: moved };
   trial.walls[a] = { width: 0, modules: [] };
   trial.cab[b] = !!trial.cab[w.k]; trial.cab[a] = false;
   for (const o of trial.openings) if (o.wall === w.k && o.at >= mid) { o.wall = b; o.at = +(o.at - mid).toFixed(2); }
@@ -488,13 +490,51 @@ export function activeWalls(design) {
 // Where each wall's run starts and how much room it has.
 // Corners take their size from both walls they touch. Without a corner,
 // the back wall runs into the corner and the side run starts in front of it.
-// A wall's cabinets stand in one run. The run can be slid along the wall: `offset` inches
-// from where it would start, or `align: "end"` to keep it hard against the far end. `lead`
-// is how far it is slid right now, never more than the room the wall has to spare.
+// Each cabinet remembers its own spot: `pos`, inches from the start of its wall's run. Nothing
+// moves a cabinet but the customer, so taking one out leaves a gap and the others stay put.
+// Where two would overlap (a cabinet grew, or one was put in between), the later one is pushed
+// along just far enough, and if that runs past the end of the wall the ones before it are pulled
+// back into any gaps. A cabinet without a `pos` (new, or from an older saved design) goes right
+// after the one before it. Older designs slid the whole run with `offset` or `align: "end"`;
+// those still place a run whose first cabinet has no `pos`.
+const q4 = (v) => Math.round(v * 4) / 4;
 const leadOf = (wall, free) => (free <= 0 ? 0 : wall.align === "end" ? free : Math.min(Math.max(0, +wall.offset || 0), free));
-// The open stretches of a run, as [from, length]: before the cabinets and after them.
-const opensOf = (runStart, lead, used, free) => [[runStart, lead], [runStart + lead + used, free - lead]]
-  .filter(([, len]) => len > 0.01).map(([a, len]) => [+a.toFixed(2), +len.toFixed(2)]);
+// Lay out one wall's run: fills in g.xs (where each cabinet starts) and the numbers below.
+//  used: inches of cabinet; free: inches of the run with no cabinet (gaps included);
+//  start: where the first cabinet starts; lead: the gap before it; room: how far the whole
+//  group could slide (the gaps at the two ends); opens: every open stretch as [from, length].
+function layRun(g, wall) {
+  const mods = wall.modules;
+  g.space = g.end - g.runStart;
+  g.used = mods.reduce((a, m) => a + m.w, 0);
+  g.free = +(g.space - g.used).toFixed(2);
+  const legacy = leadOf(wall, g.free);
+  const forward = [];
+  mods.forEach((m, i) => {
+    const prevEnd = i ? forward[i - 1] + mods[i - 1].w : g.runStart;
+    const want = typeof m.pos === "number" ? g.runStart + m.pos : i ? prevEnd : g.runStart + legacy;
+    forward.push(Math.max(want, prevEnd));
+  });
+  // past the far end: pull back into the gaps, as far as the start of the run
+  let xs = forward.slice(), lim = g.end;
+  for (let i = mods.length - 1; i >= 0; i--) { xs[i] = Math.min(xs[i], lim - mods[i].w); lim = xs[i]; }
+  if (mods.length && xs[0] < g.runStart - 0.001) { // too long for the wall: packed from the start, running over the end
+    let at = g.runStart;
+    xs = mods.map((m) => { const x = at; at += m.w; return x; });
+  }
+  g.xs = xs.map((x) => +x.toFixed(2));
+  const ends = mods.map((m, i) => g.xs[i] + m.w);
+  g.start = mods.length ? g.xs[0] : g.runStart;
+  g.lead = +(g.start - g.runStart).toFixed(2);
+  const last = mods.length ? ends[ends.length - 1] : g.runStart;
+  g.tail = +(g.end - last).toFixed(2);
+  g.room = +(g.lead + Math.max(0, g.tail)).toFixed(2);
+  const opens = [[g.runStart, g.start - g.runStart]];
+  for (let i = 1; i < mods.length; i++) opens.push([ends[i - 1], g.xs[i] - ends[i - 1]]);
+  opens.push([last, g.end - last]);
+  g.opens = opens.filter(([, len]) => len > 0.01).map(([a, len]) => [+a.toFixed(2), +len.toFixed(2)]);
+  return g;
+}
 
 export function wallGeometry(design) {
   if (isCustom(design)) return customGeometry(design);
@@ -511,14 +551,8 @@ export function wallGeometry(design) {
     geo[side] = { start, end: design.walls[side].width };
   }
   for (const k of Object.keys(geo)) {
-    const g = geo[k];
-    g.space = g.end - g.start;
-    g.used = design.walls[k].modules.reduce((a, m) => a + m.w, 0);
-    g.free = +(g.space - g.used).toFixed(2);
-    g.runStart = g.start;
-    g.lead = leadOf(design.walls[k], g.free);
-    g.start = g.runStart + g.lead;
-    g.opens = opensOf(g.runStart, g.lead, g.used, g.free);
+    geo[k].runStart = geo[k].start;
+    layRun(geo[k], design.walls[k]);
   }
   return geo;
 }
@@ -537,11 +571,7 @@ function customGeometry(design) {
     const prev = ws[(i - 1 + ws.length) % ws.length], next = ws[(i + 1) % ws.length];
     const runStart = insideCornerAt(ws, i) && design.cab[prev.k] && !lead.includes(w.k) ? maxDepth(design.walls[prev.k].modules) : 0;
     const end = w.len - (insideCornerAt(ws, next.i) && design.cab[next.k] && lead.includes(next.k) ? maxDepth(design.walls[next.k].modules) : 0);
-    const used = design.walls[w.k].modules.reduce((a, m) => a + m.w, 0);
-    const space = end - runStart;
-    const free = +(space - used).toFixed(2);
-    const slid = leadOf(design.walls[w.k], free);
-    geo[w.k] = { start: runStart + slid, runStart, lead: slid, opens: opensOf(runStart, slid, used, free), end, space, used, free };
+    geo[w.k] = layRun({ runStart, end }, design.walls[w.k]);
   });
   return geo;
 }
@@ -585,18 +615,46 @@ export function setWallDepth(design, k, depth) {
   return wall.modules.map((m) => setModuleDepth(m, depth)).filter(Boolean);
 }
 
-// Where a dragged module would land, from a point on the floor plan (x across, z out from the back wall).
-// Where along wall k a cabinet dropped at `t` goes: after every other cabinet whose middle
-// is before `t`. On its own wall the others are measured where they stand now, so a cabinet
-// only changes places once it has been carried past its neighbour's middle.
-function dropIndex(design, k, from, t) {
-  let s = wallGeometry(design)[k].start, index = 0;
-  design.walls[k].modules.forEach((m, i) => {
-    const own = k === from.wall && i === from.index;
-    if (!own && t > s + m.w / 2) index++;
-    s += m.w;
-  });
-  return index;
+// ---- where cabinets stand -------------------------------------------------------------------
+// Put wall k's cabinets at the starts `xs` (one per cabinet, in their order along the wall).
+// Is cabinet i on wall k picked? `sel` is { wall, index } or, for a group, also `indices`.
+export const picked = (sel, k, i) => !!sel && !sel.corner && sel.wall === k && (sel.indices?.length ? sel.indices.includes(i) : sel.index === i);
+export function setPlaces(design, k, xs) {
+  const wall = design.walls[k], g = wallGeometry(design)[k];
+  if (!wall || !g) return;
+  delete wall.offset; delete wall.align;
+  wall.modules.forEach((m, i) => { m.pos = Math.max(0, q4(xs[i] - g.runStart)); });
+}
+// Write down where every cabinet stands now, so later changes (taking one out, a narrower
+// one, undo) never move the others. Done after every accepted change.
+export function fixPlaces(design) {
+  const geo = wallGeometry(design);
+  for (const [k, g] of Object.entries(geo)) {
+    const wall = design.walls[k];
+    if (!wall.modules.length) { delete wall.offset; delete wall.align; continue; }
+    setPlaces(design, k, g.xs);
+  }
+  return design;
+}
+// Swap cabinets i and i + 1: the pair keeps the stretch of wall it had and the gap between them.
+export function swapPlaces(design, k, i) {
+  const mods = design.walls[k]?.modules, g = wallGeometry(design)[k];
+  if (!mods || !g || i < 0 || i + 1 >= mods.length) return false;
+  const a = g.xs[i], gap = g.xs[i + 1] - (a + mods[i].w);
+  const xs = g.xs.slice();
+  [mods[i], mods[i + 1]] = [mods[i + 1], mods[i]];
+  xs[i] = a; xs[i + 1] = a + mods[i].w + gap;
+  setPlaces(design, k, xs);
+  return true;
+}
+// Slide every cabinet on wall k together so the first starts `lead` inches along the run
+// (within the room at the two ends). Returns where it ended up.
+export function setRunLead(design, k, lead) {
+  const g = wallGeometry(design)[k];
+  if (!g || !design.walls[k].modules.length) return 0;
+  const v = Math.max(0, Math.min(q4(+lead || 0), g.room));
+  setPlaces(design, k, g.xs.map((x) => x + (v - g.lead)));
+  return wallGeometry(design)[k].lead;
 }
 // A back corner can hold a corner unit when the back wall and that side wall both have cabinets.
 export const cornerFree = (design, side) => isWalk(design) && !!design.cab.back && !!design.cab[side];
@@ -612,7 +670,18 @@ function cornerSquare(design, side) {
   if (cornerOn(design, side)) return cornerByCode[design.corners[side].code].size;
   return Math.max(maxDepth(design.walls.back.modules), maxDepth(design.walls[side].modules));
 }
-export function dropTarget(design, from, x, z) {
+// How far along wall k the floor point (x, z) is.
+export function alongWall(design, k, x, z) {
+  if (isCustom(design)) {
+    const w = shapeWalls(design).find((v) => v.k === k);
+    return w ? (x - w.A[0]) * w.u[0] + (z - w.A[1]) * w.u[1] : 0;
+  }
+  return k === "back" ? x : z;
+}
+// The wall a cabinet from wall `from` dragged to floor point (x, z) goes on: the nearest one.
+// In a back corner both walls are close, so the nearer one flips with every small move: a
+// cabinet dragged into the corner square stays on its own wall until it is past the corner.
+export function dropWall(design, from, x, z) {
   if (isCustom(design)) {
     const ws = shapeWalls(design).filter((w) => design.cab[w.k]);
     if (!ws.length) return from;
@@ -620,29 +689,83 @@ export function dropTarget(design, from, x, z) {
       const t = Math.max(0, Math.min(w.len, (x - w.A[0]) * w.u[0] + (z - w.A[1]) * w.u[1]));
       return Math.hypot(x - (w.A[0] + w.u[0] * t), z - (w.A[1] + w.u[1] * t));
     };
-    const w = ws.reduce((a, b) => (dist(b) < dist(a) ? b : a));
-    const t = (x - w.A[0]) * w.u[0] + (z - w.A[1]) * w.u[1];
-    return { wall: w.k, index: dropIndex(design, w.k, from, t) };
+    return ws.reduce((a, b) => (dist(b) < dist(a) ? b : a)).k;
   }
   const walls = activeWalls(design);
   const W = design.walls.back.width;
   const dist = { back: z, left: x, right: W - x };
   if (!walls.length) return from;
   let wall = walls.reduce((a, k) => (dist[k] < dist[a] ? k : a), walls[0]);
-  // In a back corner both walls are close, so the nearer one flips with every small move.
-  // A cabinet dragged into the corner square stays on its own wall and goes to that wall's
-  // corner end; it only changes walls once the pointer is past the corner.
-  const side = wall === "back" ? from.wall : wall;
-  if (wall !== from.wall && from.wall !== undefined && (side === "left" || side === "right") && walls.includes("back") && walls.includes(side)) {
+  const side = wall === "back" ? from : wall;
+  if (wall !== from && from !== undefined && (side === "left" || side === "right") && walls.includes("back") && walls.includes(side)) {
     const S = cornerSquare(design, side);
     const across = side === "left" ? x : W - x;
-    if (across < S && z < S) wall = from.wall;
+    if (across < S && z < S) wall = from;
   }
-  return { wall, index: dropIndex(design, wall, from, wall === "back" ? x : z) };
+  return wall;
+}
+// Where a cabinet dropped at floor point (x, z) would go in the order: { wall, index }.
+export function dropTarget(design, from, x, z) {
+  const wall = dropWall(design, from.wall, x, z);
+  const g = wallGeometry(design)[wall], t = alongWall(design, wall, x, z);
+  let index = 0;
+  design.walls[wall].modules.forEach((m, i) => { if (!(wall === from.wall && i === from.index) && t > g.xs[i] + m.w / 2) index++; });
+  return { wall, index };
 }
 
-// Fillers that close the gap left on a wall: one at the end, or one at each end if the gap is over 6".
-// Returns the fillers' widths, or null if the gap is too big for fillers.
+// ---- dragging -----------------------------------------------------------------------------------
+export const DRAG_SNAP = 1.5; // a dragged cabinet clicks against a neighbour or a wall end this close
+// Dragging cabinets the way icons move on a phone's home screen. `sel` = { wall, indices }: the
+// cabinets being carried (one, or a group picked with ⌘/Shift, moved as a block that keeps its
+// own spacing). `grab` is how far along the block it was picked up, `x`, `z` the pointer on the
+// floor. Every call starts again from `base`, the design as it was when the drag began, so
+// cabinets pushed aside go back to their places once the block moves on.
+// Returns the design as it would be if dropped now: the block where it would land, the cabinets
+// it lands among moved aside just enough to make room, everything else untouched. `landing` is
+// where the block lands ({ wall, indices } in that design), `ghost` where it is drawn under the
+// pointer ({ wall, at, xs }), `ok` whether it can be dropped there, and `why` if not.
+export function dragPreview(base, sel, x, z, grab = 0) {
+  const from = sel.wall, idx = [...new Set(sel.indices)].sort((a, b) => a - b);
+  const g0 = wallGeometry(base)[from], src = base.walls[from]?.modules;
+  if (!g0 || !src || !idx.length || idx.some((i) => !src[i])) return null;
+  const block = idx.map((i) => ({ m: JSON.parse(JSON.stringify(src[i])), off: g0.xs[i] - g0.xs[idx[0]] }));
+  const B = block[block.length - 1].off + block[block.length - 1].m.w;
+  // take the block out; the cabinets left behind keep their places
+  const d = JSON.parse(JSON.stringify(base));
+  setPlaces(d, from, g0.xs);
+  d.walls[from].modules = d.walls[from].modules.filter((_, i) => !idx.includes(i));
+  const wall = dropWall(d, from, x, z);
+  const g = wallGeometry(d)[wall];
+  const mods = d.walls[wall].modules, xs = g.xs.slice();
+  const want = alongWall(d, wall, x, z) - grab;
+  const ghost = { wall, at: +want.toFixed(2), xs: block.map((b) => +(want + b.off).toFixed(2)) };
+  let bx = Math.max(g.runStart, Math.min(want, g.end - B));
+  // where it goes in the order: after every cabinet whose middle is before the block's middle
+  const n = mods.filter((m, i) => xs[i] + m.w / 2 < bx + B / 2).length;
+  const leftW = mods.slice(0, n).reduce((a, m) => a + m.w, 0), rightW = mods.slice(n).reduce((a, m) => a + m.w, 0);
+  const lo = g.runStart + leftW, hi = g.end - B - rightW;
+  const fail = (why) => ({ design: base, ok: false, why, landing: { wall: from, indices: idx }, ghost }); // let go, it goes back
+  if (lo > hi + 0.001) return fail(`There isn’t room for ${block.length > 1 ? "these cabinets" : "it"} on ${wallRef(wall)}.`);
+  // click against a neighbour or the end of the run when close, else whole inches
+  const stops = [g.runStart, g.end - B];
+  if (n > 0) stops.push(xs[n - 1] + mods[n - 1].w);
+  if (n < mods.length) stops.push(xs[n] - B);
+  const near = stops.filter((s) => Math.abs(s - bx) <= DRAG_SNAP).sort((a, b) => Math.abs(a - bx) - Math.abs(b - bx))[0];
+  bx = Math.max(lo, Math.min(hi, near ?? Math.round(bx)));
+  // make room: the ones before it are pushed back, the ones after it on, only as far as needed
+  let lim = bx;
+  for (let i = n - 1; i >= 0; i--) { xs[i] = Math.min(xs[i], lim - mods[i].w); lim = xs[i]; }
+  lim = bx + B;
+  for (let i = n; i < mods.length; i++) { xs[i] = Math.max(xs[i], lim); lim = xs[i] + mods[i].w; }
+  d.walls[wall].modules = [...mods.slice(0, n), ...block.map((b) => b.m), ...mods.slice(n)];
+  setPlaces(d, wall, [...xs.slice(0, n), ...block.map((b) => bx + b.off), ...xs.slice(n)]);
+  const landing = { wall, indices: block.map((_, j) => n + j) };
+  const fresh = newProblems(collisions(base), collisions(d));
+  return { design: d, ok: !fresh.length, why: fresh[0] || "", landing, ghost };
+}
+
+// Fillers that close an open stretch: one, or two side by side if it is over 6". [] when it is
+// too small for a filler, null when it is too wide.
 export function fillerPlan(free) {
   const f = Math.floor(free * 4) / 4;
   if (f < FILLER_MIN) return [];
@@ -650,68 +773,40 @@ export function fillerPlan(free) {
   if (f <= 2 * FILLER_MAX) { const a = Math.floor((f / 2) * 4) / 4; return [a, +(f - a).toFixed(2)]; }
   return null;
 }
-// Slide a wall's run so it starts `lead` inches along (quarter inches, within the room there
-// is). At the far end it stays put there as cabinets change. Returns where it ended up.
-export function setRunLead(design, k, lead) {
-  const wall = design.walls[k], g = wallGeometry(design)[k];
-  if (!wall || !g) return 0;
-  const room = Math.max(0, g.free);
-  const v = Math.max(0, Math.min(Math.round((+lead || 0) * 4) / 4, room));
-  delete wall.align; delete wall.offset;
-  if (room > 0 && v >= room - 0.001) wall.align = "end";
-  else if (v > 0) wall.offset = v;
-  return wallGeometry(design)[k].lead;
-}
-// Where a drag at floor point (x, z) wants the run, so cabinet `at` sits under the pointer.
-export function slideLead(design, at, x, z) {
-  const g = wallGeometry(design)[at.wall], mods = design.walls[at.wall]?.modules;
-  if (!g || !mods?.[at.index]) return 0;
-  let t = at.wall === "back" ? x : z;
-  if (isCustom(design)) {
-    const w = shapeWalls(design).find((v) => v.k === at.wall);
-    if (!w) return g.lead;
-    t = (x - w.A[0]) * w.u[0] + (z - w.A[1]) * w.u[1];
-  }
-  const before = mods.slice(0, at.index).reduce((a, m) => a + m.w, 0);
-  return t - mods[at.index].w / 2 - before - g.runStart;
-}
-// The fillers that would close a wall's gaps: one list for the start of the run and one for
-// its end. null when a gap is too wide for fillers.
+// The fillers that would close the open stretches on wall k: [{ at, w }], each `at` inches along
+// the wall. Stretches too wide for fillers are left out. Fillers sit against the cabinets (the
+// stretch before the first cabinet fills from its far side).
 export function gapFillers(design, k) {
   const g = wallGeometry(design)[k];
-  if (!g) return null;
-  if (g.lead < 0.01) {
-    const plan = fillerPlan(g.free);
-    return plan && { lo: plan.length === 2 ? [plan[1]] : [], hi: plan.length ? [plan[0]] : [] };
+  if (!g || !design.walls[k].modules.length) return [];
+  const out = [];
+  for (const [a, len] of g.opens) {
+    const plan = fillerPlan(len);
+    if (!plan) continue;
+    const total = plan.reduce((s, w) => s + w, 0);
+    let at = a < g.start - 0.01 ? a + len - total : a; // before the first cabinet: up against it
+    for (const w of plan) { out.push({ at: +at.toFixed(2), w }); at += w; }
   }
-  const lo = fillerPlan(g.lead), hi = fillerPlan(+(g.free - g.lead).toFixed(2));
-  if (!lo || !hi || lo.length > 1 || hi.length > 1) return null;
-  return { lo, hi };
+  return out;
 }
 export function addFillers(design, k) {
-  const wall = design.walls[k];
-  const g = wallGeometry(design)[k];
-  if (g.lead >= 0.01) { // the run was slid along: a filler for the gap on each side of it
-    const gaps = gapFillers(design, k);
-    if (!gaps) return null;
-    const dp = wallDepth(design, k) === "D" ? "D" : "S";
-    const piece = (w) => ({ style: "filler", w: clampFiller(w), depth: dp, hinge: "L" });
-    if (gaps.lo.length) { wall.modules.unshift(piece(gaps.lo[0])); delete wall.offset; if (!gaps.hi.length && g.free - g.lead < 0.01) delete wall.align; }
-    if (gaps.hi.length) wall.modules.push(piece(gaps.hi[0]));
-    if (gaps.lo.length && gaps.hi.length) delete wall.align;
-    return [...gaps.hi, ...gaps.lo];
-  }
-  const plan = fillerPlan(g.free);
-  if (!plan || !plan.length) return plan;
+  const list = gapFillers(design, k);
+  if (!list.length) return list;
+  const wall = design.walls[k], g = wallGeometry(design)[k];
   const depth = wallDepth(design, k) === "D" ? "D" : "S";
-  const make = (w) => ({ style: "filler", w: clampFiller(w), depth, hinge: "L" });
-  if (plan.length === 2) wall.modules.unshift(make(plan[1]));
-  wall.modules.push(make(plan[0]));
-  return plan;
+  const items = [...wall.modules.map((m, i) => ({ m, x: g.xs[i] })), ...list.map((f) => ({ m: { style: "filler", w: clampFiller(f.w), depth, hinge: "L" }, x: f.at }))]
+    .sort((a, b) => a.x - b.x);
+  wall.modules = items.map((it) => it.m);
+  setPlaces(design, k, items.map((it) => it.x));
+  return list.map((f) => f.w);
 }
 
+// Move a cabinet to another spot in the order (another wall too). It goes in right after the
+// cabinet before it; everything else stays where it stands.
 export function moveModule(design, from, to) {
+  fixPlaces(design);
   const [m] = design.walls[from.wall].modules.splice(from.index, 1);
+  delete m.pos;
   design.walls[to.wall].modules.splice(to.index, 0, m);
 }
 
@@ -790,9 +885,9 @@ export function footprints(design) {
     boxes.push({ label, wall: `c${side}`, cab: true, x: side === "left" ? [0, dd] : [W - dd, W], z: [0, s] });
   }
   for (const k of walls) {
-    let s = geo[k].start;
     const f = isCustom(design) ? wallFrame(design, k) : null;
     design.walls[k].modules.forEach((m, i) => {
+      const s = geo[k].xs[i];
       const d = DEPTHS[m.depth].inches;
       const label = `${moduleInfo(m).code} on ${wallRef(k)}`;
       const b = { label, wall: k, cab: true, index: i };
@@ -801,7 +896,6 @@ export function footprints(design) {
       if (k === "left") Object.assign(b, { x: [0, d], z: [s, s + m.w] });
       if (k === "right") Object.assign(b, { x: [W - d, W], z: [s, s + m.w] });
       boxes.push(b);
-      s += m.w;
     });
   }
   return boxes;
@@ -825,8 +919,8 @@ export function crownPlan(design) {
   const plan = {};
   for (const k of activeWalls(design)) {
     const f = wallFrame(design, k);
-    let s = geo[k].start;
     plan[k] = design.walls[k].modules.map((m, i) => {
+      const s = geo[k].xs[i];
       const d = depthOf(m);
       const open = (along) => {
         // sizes are in quarter inches, so sample in the middle of each quarter
@@ -848,9 +942,7 @@ export function crownPlan(design) {
       };
       const cutLo = trim(0, 1), cutHi = trim(m.w, -1);
       // an end tucked behind the next wall's cabinets can't be seen, so it gets no return
-      const r = { d, w: m.w, lo: cutLo ? 0 : open(-0.5), hi: cutHi ? 0 : open(m.w + 0.5), cutLo, cutHi };
-      s += m.w;
-      return r;
+      return { d, w: m.w, lo: cutLo ? 0 : open(-0.5), hi: cutHi ? 0 : open(m.w + 0.5), cutLo, cutHi };
     });
   }
   // corner units: the two ends of the L are open unless a cabinet stands beside them
@@ -964,8 +1056,7 @@ export function clashSet(design) {
   const geo = wallGeometry(design);
   for (const [k, g] of Object.entries(geo)) {
     if (g.free >= -0.001) continue;
-    let s = g.start;
-    design.walls[k].modules.forEach((m, i) => { s += m.w; if (s > g.end + 0.001) out.add(`${k}:${i}`); });
+    design.walls[k].modules.forEach((m, i) => { if (g.xs[i] + m.w > g.end + 0.001) out.add(`${k}:${i}`); });
   }
   const boxes = footprints(design);
   const top = cabinetTop(design);
@@ -1010,6 +1101,7 @@ function cleanModule(m) {
   const style = own(styleById, m.style) ? m.style : "5s";
   const s = styleById[style];
   const out = { style, w: 0, depth: own(DEPTHS, m.depth) ? m.depth : "S", hinge: m.hinge === "R" ? "R" : "L" };
+  if (typeof m.pos === "number" && Number.isFinite(m.pos)) out.pos = Math.round(num(m.pos, 0, LIMITS.wall[1], 0) * 4) / 4; // where it stands on its wall
   if (s.filler) { out.w = clampFiller(num(m.w, 0, 1000, FILLER_MIN)); return out; }
   if (custom) out.custom = custom;
   else if (!s.depths.includes(out.depth)) out.depth = s.depths[0];
@@ -1141,10 +1233,15 @@ export function describeDesign(design) {
   for (const k of walls) {
     const mods = d.walls[k].modules;
     const order = custom ? "in order along the wall" : k === "back" ? "from left to right" : "from the back of the room toward the front";
-    const free = +geo[k].free.toFixed(2);
-    const lead = geo[k].lead, after = +(free - lead).toFixed(2);
+    const g = geo[k], free = +g.free.toFixed(2);
+    const inner = g.opens.filter(([a]) => a > g.start + 0.01 && a < g.end - g.tail - 0.01); // gaps between cabinets
+    const parts = [];
+    if (g.lead > 0.01) parts.push(`${inches(g.lead)} before the cabinets`);
+    if (inner.length) parts.push(inner.length === 1 ? `a ${inches(inner[0][1])} gap between two of them` : `${inner.length} gaps between them (${inner.map(([, l]) => inches(l)).join(", ")})`);
+    if (g.tail > 0.01) parts.push(`${inches(g.tail)} after them`);
     const room = free > 0
-      ? (lead > 0.01 ? ` ${inches(lead)} is left open before the cabinets${after > 0.01 ? ` and ${inches(after)} after them` : ", which stand against the far end"}.` : ` ${inches(free)} of the wall is left open.`)
+      ? (g.lead > 0.01 && g.tail <= 0.01 && !inner.length ? ` ${inches(g.lead)} is left open before the cabinets, which stand against the far end.`
+        : ` Left open: ${parts.join(", ").replace(/, ([^,]*)$/, " and $1")}.`)
       : free < 0 ? ` The cabinets are ${inches(-free)} too wide for the wall.` : " The wall is full.";
     if (!mods.length) { lines.push(`${WALL_NAMES[k]}: no cabinets yet.`); continue; }
     count += mods.filter((m) => !styleById[m.style].filler).length;
@@ -1233,7 +1330,7 @@ export function mirrorWall(design, from) {
   if (!to) return null;
   design.walls[to].modules = design.walls[from].modules.map(flipped);
   design.walls[to].depth = design.walls[from].depth;
-  // side walls are both measured from the back, so the mirror image sits the same distance along
+  // side walls are both measured from the back, so each cabinet sits the same distance along
   delete design.walls[to].offset; delete design.walls[to].align;
   if (design.walls[from].offset) design.walls[to].offset = design.walls[from].offset;
   if (design.walls[from].align) design.walls[to].align = design.walls[from].align;
@@ -1244,7 +1341,10 @@ export function flipWall(design, k) {
   const wall = design.walls[k];
   if (!wall) return false;
   const g = wallGeometry(design)[k];
-  wall.modules = wall.modules.map(flipped).reverse();
-  if (g && g.lead > 0) setRunLead(design, k, g.free - g.lead); // the gaps at the two ends swap as well
+  const mods = wall.modules;
+  // each cabinet goes to the mirror-image spot, so the gaps come out reversed too
+  const xs = g ? mods.map((m, i) => g.runStart + g.end - (g.xs[i] + m.w)).reverse() : null;
+  wall.modules = mods.map(flipped).reverse();
+  if (xs) setPlaces(design, k, xs);
   return true;
 }

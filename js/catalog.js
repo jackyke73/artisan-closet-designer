@@ -151,9 +151,9 @@ export const clampFiller = (w) => Math.min(FILLER_MAX, Math.max(FILLER_MIN, Math
 export const CROWN_STICK = 96;
 export const CROWNS = {
   flat: {
-    name: "Flat", note: "a clean, modern step", h: 3, proj: 1,
+    name: "Flat", note: "a plain flat board", h: 3, proj: 1,
     part: "Crown moulding, flat 8' (cut to fit)",
-    pts: [[-1.5, 0], [0.25, 0], [0.25, 2.25], [1, 2.25], [1, 3], [-1.5, 3]],
+    pts: [[-1.5, 0], [1, 0], [1, 3], [-1.5, 3]], // a plain board: square front, no step
   },
 };
 

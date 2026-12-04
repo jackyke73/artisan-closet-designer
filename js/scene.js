@@ -7,7 +7,16 @@ import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer
 import { fmtIn } from "./units.js";
 import { hangClothes, shelfItems, shoePair, rug as decorRug, ottoman as decorOttoman } from "./decor.js";
 import { HEIGHT as H, TOE, T, DRAWER_ZONE, DEPTHS, cornerByCode, CROWNS } from "./catalog.js";
-import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, roomDepth, isWalk, ceilingAt, wallLength, ROOM_WALLS, ROOM_FLOORS, clashSet, crownPlan, isCustom, shapeWalls, shapeBox, insideCornerAt, insideShape, boxInShape, wallFrame, WALL_NAMES } from "./design.js";
+import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, roomDepth, isWalk, ceilingAt, wallLength, ROOM_WALLS, ROOM_FLOORS, clashSet, crownPlan, isCustom, shapeWalls, shapeBox, insideCornerAt, insideShape, boxInShape, wallFrame, WALL_NAMES, picked } from "./design.js";
+
+// Dimension marks for one wall's run: every cabinet's two ends (gaps between them show as unlabelled
+// stretches), a width label over each cabinet, and the deepest cabinet.
+function runMarks(mods, xs) {
+  const marks = [...new Set(mods.flatMap((m, i) => [+xs[i].toFixed(2), +(xs[i] + m.w).toFixed(2)]))].sort((a, b) => a - b);
+  const labels = mods.map((m, i) => [xs[i] + m.w / 2, fmtIn(m.w, { feet: false })]);
+  const deep = Math.max(0, ...mods.map((m) => DEPTHS[m.depth].inches));
+  return { marks, labels, deep };
+}
 
 // A length of crown moulding: runs along +x from 0 to L, its profile stepping out along +z
 // and up along +y. mA / mB cut the ends at 45°: 1 for an outside corner, 0 for a square end.
@@ -218,6 +227,7 @@ export class ClosetScene {
         if (this.tween) this._stepTween();
         this.controls.update();
       }
+      if (this._moving?.size) this._stepSlides();
       this._cutaway();
       r.render(this.scene, this.camera);
       this.labels.render(this.scene, this.camera);
@@ -335,7 +345,7 @@ export class ClosetScene {
         return;
       }
       if (d.button === 0) {
-        this.onPick?.(d.pick || null);
+        this.onPick?.(d.pick || null, { add: e.metaKey || e.ctrlKey || e.shiftKey }); // ⌘, Ctrl or Shift: add to a group
         if (d.pick?.corner) this.onMenu?.(d.pick, e.clientX, e.clientY); // a corner unit's options open on a click
       }
     };
@@ -396,7 +406,92 @@ export class ClosetScene {
   }
 
   // --- build ------------------------------------------------------------------
-  update(design, { doorsOpen = false, selected = null, sketch = false } = {}) {
+  // Put a group built along +x onto wall k of `design`, starting `s` inches along it.
+  _onWall(g, design, k, w, s) {
+    if (isCustom(design)) return onFrame(g, wallFrame(design, k), s);
+    g.rotation.set(0, k === "left" ? Math.PI / 2 : k === "right" ? -Math.PI / 2 : 0, 0);
+    if (k === "back") g.position.set(s, 0, 0);
+    if (k === "left") g.position.set(0, 0, s + w);
+    if (k === "right") g.position.set(design.walls.back.width, 0, s);
+  }
+
+  // ---- dragging ------------------------------------------------------------------------------
+  // The cabinets being dragged float under the pointer, see-through, and a pad on the floor shows
+  // where they would land (red where they can't). Cabinets pushed aside slide to their new places.
+  // `drag` = { landing: { wall, indices }, ghost: { wall, xs }, ok, mods } (see dragPreview).
+  setGhost(design, drag) {
+    if (!drag?.ghost || !drag.mods?.length) {
+      if (this.ghost) { this.scene.remove(this.ghost.group); this.ghost = null; }
+      return;
+    }
+    const key = drag.mods.map((m) => JSON.stringify({ ...m, pos: 0 })).join("|");
+    if (!this.ghost || this.ghost.key !== key) {
+      if (this.ghost) this.scene.remove(this.ghost.group);
+      const group = new THREE.Group();
+      const seeThrough = new Map();
+      drag.mods.forEach((m, j) => {
+        const g = this._module(moduleInfo(m).look, m.w, DEPTHS[m.depth].inches, { hinge: m.hinge, seed: j * 31 });
+        g.traverse((o) => {
+          if (!o.material || Array.isArray(o.material)) return;
+          if (!seeThrough.has(o.material)) {
+            const c = o.material.clone();
+            c.transparent = true; c.opacity = Math.min(c.opacity ?? 1, 0.3); c.depthWrite = false;
+            seeThrough.set(o.material, c);
+          }
+          o.material = seeThrough.get(o.material);
+          o.castShadow = false;
+          o.raycast = () => {};
+        });
+        group.add(g);
+      });
+      group.renderOrder = 5;
+      this.scene.add(group);
+      this.ghost = { key, group };
+    }
+    drag.mods.forEach((m, j) => {
+      const g = this.ghost.group.children[j];
+      this._onWall(g, design, drag.ghost.wall, m.w, drag.ghost.xs[j]);
+      g.position.y = 1.5; // just off the floor: picked up
+    });
+  }
+  // The pad on the floor where dragged cabinets would land.
+  _spot(m, ok) {
+    const d = DEPTHS[m.depth].inches;
+    const g = new THREE.Group();
+    const color = ok ? "#2f9e5b" : "#e5322d";
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(m.w - 0.5, 0.5, d - 0.5),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.28, depthWrite: false, toneMapped: false }));
+    pad.position.set(m.w / 2, 0.3, d / 2);
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(m.w - 0.5, 84, d - 0.5)),
+      new THREE.LineDashedMaterial({ color, dashSize: 2, gapSize: 1.5, transparent: true, opacity: 0.7, toneMapped: false }));
+    edges.computeLineDistances();
+    edges.position.set(m.w / 2, 42, d / 2);
+    edges.raycast = () => {};
+    pad.raycast = () => {};
+    g.add(pad, edges);
+    return g;
+  }
+  // Slide cabinets that moved since the last build (during a drag) from where they were.
+  _slide(g, id) {
+    const to = { p: g.position.clone(), r: g.rotation.y };
+    const was = this._was?.get(id);
+    this._now.set(id, to);
+    if (!was || Math.abs(was.r - to.r) > 0.01 || was.p.distanceTo(to.p) < 0.05 || CALM.matches) return;
+    const at = this._moving.get(id); // still sliding: carry on from where it is on screen
+    g.position.copy(at ? at.g.position : was.p);
+    this._moving.set(id, { g, from: g.position.clone(), to: to.p, t0: performance.now() });
+  }
+  _stepSlides() {
+    const now = performance.now();
+    for (const [id, s] of this._moving) {
+      const t = Math.min(1, (now - s.t0) / 160);
+      const e = 1 - (1 - t) ** 3;
+      s.g.position.lerpVectors(s.from, s.to, e);
+      if (t >= 1) this._moving.delete(id);
+    }
+  }
+
+  update(design, { doorsOpen = false, selected = null, sketch = false, drag = null } = {}) {
     this._clear();
     this.sketch = sketch;
     this.decor = design.room?.decor !== false;
@@ -411,23 +506,30 @@ export class ClosetScene {
     const clash = clashSet(design);
     const crowns = crownPlan(design);
 
+    this._was = drag ? this._now : null;
+    this._now = new Map();
+    this._moving = this._moving || new Map();
+    if (!drag) this._moving.clear();
     const place = (k, m, i, s) => {
+      if (drag?.landing?.wall === k && drag.landing.indices.includes(i)) {
+        const spot = this._spot(m, drag.ok);
+        this._onWall(spot, design, k, m.w, s);
+        this.root.add(spot);
+        return;
+      }
       const info = moduleInfo(m);
       const d = DEPTHS[m.depth].inches;
       const g = this._module(info.look, m.w, d, { hinge: m.hinge, doorsOpen, seed: i * 31 + k.length });
       if (crowns) this._crown(g, design.crown, crowns[k][i]);
       g.userData.pick = { wall: k, index: i };
-      if (custom) onFrame(g, wallFrame(design, k), s);
-      else if (k === "back") g.position.set(s, 0, 0);
-      if (k === "left") { g.rotation.y = Math.PI / 2; g.position.set(0, 0, s + m.w); }
-      if (k === "right") { g.rotation.y = -Math.PI / 2; g.position.set(W, 0, s); }
+      this._onWall(g, design, k, m.w, s);
       this.root.add(g);
-      if (selected && selected.wall === k && selected.index === i) this._outline(g);
+      if (picked(selected, k, i)) this._outline(g);
       if (clash.has(`${k}:${i}`)) this._clashMark(g);
+      if (m._id) this._slide(g, m._id); // after the marks, which are drawn where it ends up
     };
     for (const k of walls) {
-      let s = geo[k].start;
-      design.walls[k].modules.forEach((m, i) => { place(k, m, i, s); s += m.w; });
+      design.walls[k].modules.forEach((m, i) => place(k, m, i, geo[k].xs[i]));
     }
     for (const side of ["left", "right"]) {
       const c = cornerOn(design, side);
@@ -811,15 +913,7 @@ export class ClosetScene {
     for (const k of walls) {
       const mods = design.walls[k].modules;
       if (!mods.length) continue;
-      let s = geo[k].start;
-      const marks = [s], labels = [];
-      let deep = 0;
-      for (const m of mods) {
-        labels.push([s + m.w / 2, fmtIn(m.w, { feet: false })]);
-        s += m.w;
-        marks.push(s);
-        deep = Math.max(deep, DEPTHS[m.depth].inches);
-      }
+      const { marks, labels, deep } = runMarks(mods, geo[k].xs);
       chain(k, marks, H + 3, deep + 1.5, labels, "");
     }
     // overall wall lengths along the top of each wall
@@ -855,14 +949,7 @@ export class ClosetScene {
     for (const f of shapeWalls(design)) {
       const mods = design.walls[f.k].modules;
       if (walls.includes(f.k) && mods.length) {
-        let s = geo[f.k].start;
-        const marks = [s], labels = [];
-        let deep = 0;
-        for (const m of mods) {
-          labels.push([s + m.w / 2, fmtIn(m.w, { feet: false })]);
-          s += m.w; marks.push(s);
-          deep = Math.max(deep, DEPTHS[m.depth].inches);
-        }
+        const { marks, labels, deep } = runMarks(mods, geo[f.k].xs);
         chain(f, marks, H + 3, deep + 1.5, labels, "");
       }
       chain(f, [0, f.len], H + 11, 1.5, [[f.len / 2, `${WALL_NAMES[f.k]} ${fmtIn(f.len)}`]], "strong");

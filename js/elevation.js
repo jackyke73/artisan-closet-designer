@@ -1,6 +1,6 @@
 // Front elevation of each wall as SVG, with closet codes and dimensions.
 import { HEIGHT as H, TOE, DRAWER_ZONE, cornerByCode, CROWNS } from "./catalog.js";
-import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, ceilingAt, roomDepth, isWalk, WALL_NAMES, clashSet, isCustom, wallFrame, wallLength, crownPlan } from "./design.js";
+import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, ceilingAt, roomDepth, isWalk, WALL_NAMES, clashSet, isCustom, wallFrame, wallLength, crownPlan, picked } from "./design.js";
 
 const PAD = { l: 34, r: 14, t: 34, b: 52 };
 
@@ -86,7 +86,6 @@ export function wallSvg(design, k, selected) {
   const cr = CROWNS[design.crown] || null;
   const lift = cr ? cr.h : 0;
   const plan = cr ? crownPlan(design)?.[k] : null;
-  let x = geo.start;
   // corner pieces seen from the front
   const corner = (side) => cornerOn(design, side);
   const ownCorner = k === "back" ? [["left", 0], ["right", W - (corner("right") ? cornerByCode[corner("right").code].size : 0)]] : [[k, 0]];
@@ -114,7 +113,8 @@ export function wallSvg(design, k, selected) {
   }
   wall.modules.forEach((m, i) => {
     const info = moduleInfo(m);
-    const sel = selected && selected.wall === k && selected.index === i;
+    const sel = picked(selected, k, i);
+    const x = geo.xs[i];
     parts.push(`<g data-wall="${k}" data-index="${i}" class="mod${clash.has(`${k}:${i}`) ? " clash" : ""}">${drawModule(x, m.w, { ...info.look, hinge: m.hinge }, info.code, sel, lift)}</g>`);
     if (plan) {
       // lo is the end at the start of the wall's frame, which is the far end of a reversed run
@@ -122,16 +122,12 @@ export function wallSvg(design, k, selected) {
       parts.push(crownSvg(cr, x, x + m.w, l > 0, r > 0));
     }
     parts.push(dim(x, x + m.w, H + 10, `${m.w}"`));
-    x += m.w;
   });
-  if (geo.free > 0.01) {
-    for (const [ox, len] of geo.opens) {
-      parts.push(`<rect x="${ox}" y="0" width="${len}" height="${H}" class="free"/>`);
-      parts.push(dim(ox, ox + len, H + 10, `${len}" open`, "muted"));
-    }
-  } else if (geo.free < -0.01) {
-    parts.push(`<rect x="${geo.end ?? W}" y="0" width="${-geo.free}" height="${H}" class="over"/>`);
+  for (const [ox, len] of geo.opens) {
+    parts.push(`<rect x="${ox}" y="0" width="${len}" height="${H}" class="free"/>`);
+    parts.push(dim(ox, ox + len, H + 10, `${len}" open`, "muted"));
   }
+  if (geo.tail < -0.01) parts.push(`<rect x="${geo.end ?? W}" y="0" width="${-geo.tail}" height="${H}" class="over"/>`);
   parts.push(dim(0, W, H + 24, `Wall ${fmt(W)}`, "strong"));
   // the room around the cabinets: ceiling line (with any slope), windows, doors, columns and soffits
   const RD = roomDepth(design), BW = design.walls.back.width;
@@ -175,7 +171,8 @@ export function wallSvg(design, k, selected) {
     `<text x="-14" y="${H / 2}" transform="rotate(-90 -14 ${H / 2})">90"</text></g>`);
   if (cr && wall.modules.length) parts.push(`<g class="dim"><line x1="-12" x2="-12" y1="${-cr.h}" y2="0"/><line x1="-14.5" x2="-9.5" y1="${-cr.h}" y2="${-cr.h}"/>` +
     `<text x="-15" y="${-cr.h / 2 + 1}" text-anchor="end">crown ${H + cr.h}"</text></g>`);
-  const vbW = Math.max(W, x) + PAD.l + PAD.r;
+  const runEnd = Math.max(0, ...wall.modules.map((m, i) => geo.xs[i] + m.w));
+  const vbW = Math.max(W, runEnd) + PAD.l + PAD.r;
   const extra = Math.max(0, C - H);
   return `<figure class="elev" data-key="elev-${k}"><figcaption>${WALL_NAMES[k]}</figcaption>
   <svg viewBox="${-PAD.l} ${-PAD.t - extra} ${vbW} ${H + PAD.t + PAD.b + extra + 14}" preserveAspectRatio="xMidYMid meet">

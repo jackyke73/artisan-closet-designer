@@ -2,7 +2,7 @@
 // Plan coordinates match the 3D view: x runs along the back wall, y (the 3D z)
 // comes out from the back wall into the room.
 import { DEPTHS, HEIGHT, cornerByCode } from "./catalog.js";
-import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, roomDepth, isWalk, wallLength, WALL_NAMES, clashSet, isCustom, shapeWalls, shapeBox, insideCornerAt , cabinetTop, cornerFree } from "./design.js";
+import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, roomDepth, isWalk, wallLength, WALL_NAMES, clashSet, isCustom, shapeWalls, shapeBox, insideCornerAt, cabinetTop, cornerFree, picked } from "./design.js";
 
 let WALL = 4.5;     // drawn wall thickness, set from the design
 const REACH_DEPTH = 30; // drawn depth of a reach-in closet
@@ -45,6 +45,22 @@ function moduleShape(m, info, selected, upright = "") {
   s.push(`<g${upright}><text x="${w / 2}" y="${d / 2 - 0.6}" class="code">${info.code}</text>`);
   s.push(`<text x="${w / 2}" y="${d / 2 + 3.6}" class="size">${w}" × ${d}"</text></g>`);
   return s.join("");
+}
+
+// One cabinet on the plan, drawn with transform t. While cabinets are dragged (`drag`), the spot
+// they would land on shows as an outline (red when they can't go there) and the cabinets
+// themselves float under the pointer (ghosts, drawn last). `_id` marks a cabinet during a drag so
+// the app can slide it smoothly from where it was drawn before.
+function cabinet(m, k, i, t, { selected, clash, drag, flip = "" }) {
+  const spot = drag?.landing?.wall === k && drag.landing.indices.includes(i);
+  const inner = spot
+    ? `<g class="spot${drag.ok ? "" : " bad"}" transform="${t}"><rect x="0" y="0" width="${m.w}" height="${DEPTHS[m.depth].inches}"/></g>`
+    : `<g class="mod${clash.has(`${k}:${i}`) ? " clash" : ""}${picked(selected, k, i) && selected.indices?.length > 1 ? " grp" : ""}" data-wall="${k}" data-index="${i}" transform="${t}">${moduleShape(m, moduleInfo(m), picked(selected, k, i), flip)}</g>`;
+  return m._id ? `<g class="mv" data-id="${m._id}">${inner}</g>` : inner;
+}
+function ghosts(drag, tf) {
+  if (!drag?.ghost || !drag.mods?.length) return "";
+  return `<g class="ghost${drag.ok ? "" : " bad"}">${drag.mods.map((m, j) => `<g transform="${tf(drag.ghost.wall, drag.ghost.xs[j], m)}">${moduleShape(m, moduleInfo(m), true)}</g>`).join("")}</g>`;
 }
 
 // A wall drawn as solid pieces with gaps for its windows and doors.
@@ -134,9 +150,10 @@ function dimAt(a, b, label, cls = "") {
 
 // Floor plan of a custom room: the outline's walls (which can be dragged to resize the room),
 // windows and doors, cabinets on any wall, and every wall's length.
-function customPlan(design, selected, { grid = false } = {}) {
+function customPlan(design, selected, { grid = false, drag = null } = {}) {
   WALL = design.wallT || 4.5;
   const ws = shapeWalls(design);
+  const tf = (k, s) => { const f = ws.find((w) => w.k === k); return `matrix(${f.u[0]} ${f.u[1]} ${f.n[0]} ${f.n[1]} ${n(f.A[0] + f.u[0] * s)} ${n(f.A[1] + f.u[1] * s)})`; };
   const geo = wallGeometry(design);
   const box = shapeBox(design);
   const clash = clashSet(design);
@@ -173,24 +190,18 @@ function customPlan(design, selected, { grid = false } = {}) {
       over.push(`<text x="${n(tx)}" y="${n(ty)}" class="note" transform="rotate(${n(ang)} ${n(tx)} ${n(ty)})">${o.kind === "window" ? "Window" : "Door"} ${o.w}"</text>`);
     }
     // cabinets
-    let s = geo[f.k]?.start || 0;
+    const xs = geo[f.k]?.xs || [];
     const upright = f.u[0] < -0.5 || f.u[1] > 0.5;
     const cabs = design.cab[f.k] ? design.walls[f.k].modules : [];
-    const marks = [s];
     cabs.forEach((m, j) => {
-      const info = moduleInfo(m);
-      const sel = selected && selected.wall === f.k && selected.index === j;
-      const t = `matrix(${f.u[0]} ${f.u[1]} ${f.n[0]} ${f.n[1]} ${n(f.A[0] + f.u[0] * s)} ${n(f.A[1] + f.u[1] * s)})`;
       const d = DEPTHS[m.depth].inches;
       const flip = upright ? ` transform="rotate(180 ${m.w / 2} ${d / 2 + 1.5})"` : "";
-      out.push(`<g class="mod${clash.has(`${f.k}:${j}`) ? " clash" : ""}" data-wall="${f.k}" data-index="${j}" transform="${t}">${moduleShape(m, info, sel, flip)}</g>`);
-      s += m.w;
-      marks.push(s);
+      out.push(cabinet(m, f.k, j, tf(f.k, xs[j]), { selected, clash, drag, flip }));
     });
     // dimensions outside the wall: module widths, then the wall's length
     let off = WALL + 7;
     if (cabs.length) {
-      for (let j = 0; j < cabs.length; j++) dims.push(dimAt(P(f, marks[j], off), P(f, marks[j + 1], off), `${cabs[j].w}"`));
+      for (let j = 0; j < cabs.length; j++) dims.push(dimAt(P(f, xs[j], off), P(f, xs[j] + cabs[j].w, off), `${cabs[j].w}"`));
       const g = geo[f.k];
       for (const [a, len] of g.opens) dims.push(dimAt(P(f, a, off), P(f, a + len, off), `${len}" open`, "muted"));
       off += 9;
@@ -222,11 +233,12 @@ function customPlan(design, selected, { grid = false } = {}) {
     ${out.join("")}
     ${over.join("")}
     ${dims.join("")}
+    ${ghosts(drag, tf)}
   </svg></figure>`;
 }
 
-export function planHtml(design, selected, { grid = false, clear = true } = {}) {
-  if (isCustom(design)) return customPlan(design, selected, { grid });
+export function planHtml(design, selected, { grid = false, clear = true, drag = null } = {}) {
+  if (isCustom(design)) return customPlan(design, selected, { grid, drag });
   WALL = design.wallT || 4.5;
   const walls = activeWalls(design);
   const geo = wallGeometry(design);
@@ -283,22 +295,17 @@ export function planHtml(design, selected, { grid = false, clear = true } = {}) 
   }
 
   // modules on each wall, placed with the same transforms as the 3D view
+  const tf = (k, s, m) => (k === "back" ? `translate(${n(s)} 0)` : k === "left" ? `matrix(0 -1 1 0 0 ${n(s + m.w)})` : `matrix(0 1 -1 0 ${W} ${n(s)})`);
   for (const k of walls) {
-    let s = geo[k].start;
+    const g = geo[k];
     design.walls[k].modules.forEach((m, i) => {
-      const info = moduleInfo(m);
-      const sel = selected && selected.wall === k && selected.index === i;
-      const t = k === "back" ? `translate(${s} 0)`
-        : k === "left" ? `matrix(0 -1 1 0 0 ${s + m.w})`
-        : `matrix(0 1 -1 0 ${W} ${s})`;
-      out.push(`<g class="mod${clash.has(`${k}:${i}`) ? " clash" : ""}" data-wall="${k}" data-index="${i}" transform="${t}">${moduleShape(m, info, sel)}</g>`);
+      const s = g.xs[i];
+      out.push(cabinet(m, k, i, tf(k, s, m), { selected, clash, drag }));
       if (k === "back") out.push(dimH(s, s + m.w, -WALL - 8, `${m.w}"`));
       if (k === "left") out.push(dimV(s, s + m.w, -WALL - 8, `${m.w}"`));
       if (k === "right") out.push(dimV(s, s + m.w, W + WALL + 12, `${m.w}"`));
-      s += m.w;
     });
-    const g = geo[k];
-    for (const [a, len] of g.free > 0.01 ? g.opens : []) {
+    for (const [a, len] of g.opens) {
       if (k === "back") out.push(dimH(a, a + len, -WALL - 8, `${len}" open`, "muted"));
       if (k === "left") out.push(dimV(a, a + len, -WALL - 8, `${len}" open`, "muted"));
       if (k === "right") out.push(dimV(a, a + len, W + WALL + 12, `${len}" open`, "muted"));
@@ -327,5 +334,6 @@ export function planHtml(design, selected, { grid = false, clear = true } = {}) 
     <rect x="${-WALL}" y="0" width="${W + 2 * WALL}" height="${RD}" class="floorarea"/>
     ${gridLines}
     ${out.join("")}
+    ${ghosts(drag, tf)}
   </svg></figure>`;
 }

@@ -1,5 +1,5 @@
 import { CROWNS, STYLES, GROUPS, DEPTHS, WIDTHS, CORNERS, CORNER_INTERIORS, cornerByCode, styleById, allowedWidths, fillWidths, HEIGHT, FILLER_MIN, FILLER_MAX, clampFiller, customFromLook, normalizeCustom, customProblems, customLook, customParts, customCode, customName, SNAP, DRAWER_TOP, SHOE_TOP, TOE, T, CUSTOM_SHOE_WIDTHS, ROD_DROP, MIN_GAP, INSIDE_FLOOR, INSIDE_H } from "./catalog.js";
-import { clashSet, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, tidyOpening, tidyObstacle, newProblems, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall, setRunLead, slideLead, gapFillers, cornerFree, moveCorner, cornerOn } from "./design.js";
+import { clashSet, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, tidyOpening, tidyObstacle, newProblems, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall, setRunLead, gapFillers, dragPreview, alongWall, fixPlaces, swapPlaces, picked, cornerFree, moveCorner, cornerOn } from "./design.js";
 import { priceOf } from "./pricing.js";
 import { money, PRICES_ARE_SAMPLE } from "./pricing.js";
 import { elevationsHtml, drawModule, wallSvg } from "./elevation.js";
@@ -65,23 +65,19 @@ function ownDesign() { try { return decode(localStorage.getItem(OWN_KEY) || "");
 
 let dragWarned = false;
 const scene = new ClosetScene($("#view3d"), {
-  onPick: (p) => {
-    ui.selCorner = p?.corner ? p.wall : null;
-    if (p && !p.corner) { ui.selected = p; ui.wall = p.wall; }
-    else ui.selected = null;
+  onPick: (p, { add = false } = {}) => {
+    if (p?.corner) { ui.selected = null; ui.selCorner = p.wall; }
+    else pickModule(p, add);
     render();
   },
   canDragCorner: (side) => cornerFree(D(), side === "left" ? "right" : "left"),
   onMenu: (p, x, y) => (p ? openMenu(p, x, y) : closeMenu()),
   onDrag: (from, x, z) => (from.corner ? { wall: dragCorner(from.wall, x), corner: true } : dragModule(from, x, z)),
-  onDragEnd: () => { dragWarned = false; dragGrab = null; commit(); },
+  onDragEnd: () => { dragWarned = false; if (mdrag) endModuleDrag(); else commit(); },
   onMeasure: () => renderTools(),
   onStep: () => renderTools(),
 });
 
-// Live reorder while dragging a module (3D view or floor plan), from a point on the floor
-// (x across, z out from the back wall). Returns where the module is now.
-let dragGrab = null; // how far from the cabinet's middle it was picked up
 // A corner unit only goes in a back corner, so dragging it moves it to whichever back corner the
 // pointer is nearer: across the middle of the back wall it jumps to the other one (two swap).
 function dragCorner(side, x) {
@@ -106,39 +102,85 @@ function dragCorner(side, x) {
   return to;
 }
 
+// ---- dragging cabinets (3D view and floor plan) -----------------------------------------------
+// Like moving icons on a phone's home screen: the cabinet (or a group picked with ⌘/Ctrl/Shift)
+// floats under the pointer, see-through, a pad shows where it would land, and the cabinets there
+// slide aside to make room, back again once it moves on. Letting go drops it on the pad; where it
+// can't go (red pad), it goes back where it was.
+let mdrag = null; // { base, sel, grab, p, key }: the design as it was, what is carried, the last preview
 function dragModule(from, x, z) {
-  // The run slides along its wall with the cabinet, as far as the wall has room. Past that,
-  // carrying on changes the order (below).
-  let slid = false;
-  const g = wallGeometry(D())[from.wall];
-  if (g && g.free > 0.01) {
-    const want = slideLead(D(), from, x, z);
-    if (dragGrab == null) dragGrab = want - g.lead;
-    let lead = Math.round(want - dragGrab); // whole inches while dragging; the field takes quarters
-    if (lead < 1.5) lead = 0; else if (lead > g.free - 1.5) lead = g.free; // the two ends pull it in
-    if (Math.abs(lead - g.lead) > 0.001) {
-      const trial = JSON.parse(JSON.stringify(D()));
-      const n0 = collisions(trial).length;
-      setRunLead(trial, from.wall, lead);
-      if (collisions(trial).length <= n0) { setRunLead(D(), from.wall, lead); slid = true; } // not into a door swing or a column
-    }
+  if (!mdrag) {
+    const base = JSON.parse(JSON.stringify(D()));
+    for (const [k, w] of Object.entries(base.walls)) w.modules.forEach((m, i) => { m._id = `${k}.${i}`; }); // so the views can slide each one
+    const cur = ui.selected;
+    const group = cur?.indices?.length > 1 && cur.wall === from.wall && cur.indices.includes(from.index);
+    const sel = { wall: from.wall, indices: group ? cur.indices.slice() : [from.index] };
+    const g = wallGeometry(base)[from.wall];
+    if (!g) return from;
+    mdrag = { base, sel, grab: alongWall(base, from.wall, x, z) - g.xs[Math.min(...sel.indices)], p: null, key: "" };
+    closeMenu();
   }
-  const to = dropTarget(D(), from, x, z);
-  if (to.wall === from.wall && to.index === from.index) { if (slid) render(); return from; }
-  if (to.wall !== from.wall) dragGrab = null;
-  if (to.wall !== from.wall) {
-    const trial = JSON.parse(JSON.stringify(D()));
-    const n0 = collisions(trial).length;
-    moveModule(trial, from, to);
-    if (collisions(trial).length > n0) {
-      if (!dragWarned) { dragWarned = true; toast(`No room on the ${WALL_NAMES[to.wall].toLowerCase()} for that module.`); }
-      return from;
-    }
+  const p = dragPreview(mdrag.base, mdrag.sel, x, z, mdrag.grab);
+  if (!p) return from;
+  mdrag.p = p;
+  const shown = p.design;
+  ui.design = shown;
+  ui.dragShow = { landing: p.landing, ghost: p.ghost, ok: p.ok, mods: p.landing.indices.map((i) => shown.walls[p.landing.wall].modules[i]) };
+  const key = JSON.stringify([p.ok, p.landing, Object.values(shown.walls).map((w) => w.modules.map((m) => [m._id, m.pos]))]);
+  if (key !== mdrag.key) {
+    mdrag.key = key;
+    const ix = p.landing.indices;
+    ui.selected = { wall: p.landing.wall, index: ix[0], ...(ix.length > 1 ? { indices: ix } : {}) };
+    ui.wall = p.landing.wall;
+    render();
+  } else drawDrag();
+  return from;
+}
+// Between changes of where it lands, only the floating cabinet moves.
+function drawDrag() {
+  if (ui.view === "3d") scene.setGhost(D(), ui.dragShow);
+  else if (ui.view === "plan") drawDrawings();
+}
+function endModuleDrag() {
+  const { base, p, sel } = mdrag;
+  mdrag = null;
+  ui.dragShow = null;
+  scene.setGhost(null);
+  const strip = (d) => { for (const w of Object.values(d.walls)) for (const m of w.modules) delete m._id; return d; };
+  const n = sel.indices.length;
+  const what = n > 1 ? `${n} cabinets` : moduleInfo(base.walls[sel.wall].modules[sel.indices[0]]).code;
+  if (p?.ok) {
+    ui.design = strip(p.design);
+    const ix = p.landing.indices;
+    ui.selected = { wall: p.landing.wall, index: ix[0], ...(ix.length > 1 ? { indices: ix } : {}) };
+    ui.wall = p.landing.wall;
+    ui.say = `${what} moved${p.landing.wall !== sel.wall ? ` to ${wallRef(p.landing.wall)}` : ""}.`;
+  } else {
+    ui.design = strip(base);
+    ui.selected = { wall: sel.wall, index: sel.indices[0], ...(n > 1 ? { indices: sel.indices } : {}) };
+    ui.wall = sel.wall;
+    if (p) toast(`Not moved: ${p.why || "it can’t go there."}`);
   }
-  moveModule(D(), from, to);
-  ui.selected = to; ui.wall = to.wall;
-  render();
-  return to;
+  commit();
+}
+// Pick a cabinet. With ⌘, Ctrl or Shift held, it joins the picked group on its wall (or leaves it);
+// a group drags as one.
+function pickModule(p, add = false) {
+  ui.selCorner = null;
+  if (!p) { ui.selected = null; return; }
+  const cur = ui.selected;
+  if (add && cur && !cur.corner && cur.wall === p.wall) {
+    const set = new Set(cur.indices?.length ? cur.indices : [cur.index]);
+    if (set.has(p.index)) set.delete(p.index); else set.add(p.index);
+    const ix = [...set].sort((a, b) => a - b);
+    if (!ix.length) { ui.selected = null; return; }
+    ui.selected = { wall: p.wall, index: set.has(p.index) ? p.index : ix[0], ...(ix.length > 1 ? { indices: ix } : {}) };
+    if (ix.length > 1) announce(`${ix.length} cabinets picked. Drag one to move them together.`);
+  } else {
+    if (add && cur && cur.wall !== p.wall) toast("A group is picked on one wall. This starts a new one.");
+    ui.selected = { wall: p.wall, index: p.index };
+  }
+  ui.wall = p.wall;
 }
 
 // ---- helpers ------------------------------------------------------------------
@@ -164,6 +206,7 @@ const snap = () => JSON.stringify({ design: D(), selected: ui.selected, wall: ui
 let lastGood = null;
 // Room changes (walls, ceiling, windows…) are kept with a warning; cabinet changes that clash are undone.
 function commit({ room = false } = {}) {
+  fixPlaces(D()); // every cabinet keeps its place from now on, whatever happens to the others
   const before = lastGood ? collisions(JSON.parse(lastGood).design) : [];
   const fresh = newProblems(before, collisions(D()));
   if (room && fresh.length) toast(`Heads up: ${fresh[0].replace(" would be ", " is ").replace(" would hit ", " hits ")} ${fresh[0].includes("crown moulding") ? "Pick a shorter crown or none." : "Move or remove that module."}`);
@@ -944,12 +987,11 @@ function renderModules() {
     : `Add to ${WALL_NAMES[ui.wall].toLowerCase()}`;
   const fillLeft = +(g.free - fill.reduce((a, w) => a + w, 0)).toFixed(2);
   const fillFill = fillerPlan(fillLeft) || [];
-  const gaps = gapFillers(d, ui.wall);
-  const gapFill = gaps ? [...gaps.hi, ...gaps.lo] : [];
+  const gapFill = gapFillers(d, ui.wall);
   const fillerBtn = gapFill.length
-    ? `<button class="btn ghost full filler-btn" id="fillerBtn">${g.lead >= 0.01
-        ? (gapFill.length === 2 ? `Close both gaps with fillers: ${gaps.lo[0]}" before the cabinets and ${gaps.hi[0]}" after` : `Close the ${gapFill[0]}" gap with a filler`)
-        : `Close the ${g.free}" gap with ${gapFill.length === 2 ? `two fillers, ${gapFill[1]}" and ${gapFill[0]}" at each end` : `a ${gapFill[0]}" filler`}`}</button>`
+    ? `<button class="btn ghost full filler-btn" id="fillerBtn">${gapFill.length === 1
+        ? `Close the ${gapFill[0].w}" gap with a filler`
+        : `Close the gaps with ${gapFill.length} fillers: ${gapFill.map((f) => `${f.w}"`).join(", ")}`}</button>`
     : "";
   const clash = clashSet(d);
   // The same options as the right-click menu, for the keyboard and for touch.
@@ -958,7 +1000,7 @@ function renderModules() {
     const info = moduleInfo(m);
     const bad = clash.has(`${ui.wall}:${i}`) ? " clash" : "";
     const st = styleById[m.style];
-    const sel = ui.selected && ui.selected.wall === ui.wall && ui.selected.index === i;
+    const sel = picked(ui.selected, ui.wall, i);
     if (st.filler) {
       return `<li class="${sel ? "sel" : ""} filler-row${bad}" data-index="${i}">
       ${icon(info.look, Math.max(m.w, 3))}
@@ -1001,12 +1043,12 @@ function renderModules() {
     </div>` : "";
   // slide the run along the wall: to either end, the middle, or an exact gap
   const [loName, hiName] = isCustom(d) ? ["Start of wall", "End of wall"] : ui.wall === "back" ? ["Left end", "Right end"] : ["Back corner", "Front wall"];
-  const atLo = g.lead < 0.01, atHi = g.free - g.lead < 0.01, atMid = !atLo && !atHi && Math.abs(g.lead - Math.round(g.free * 2) / 4) < 0.26;
-  const slideHtml = n && g.free > 0.01 ? `<div class="slide">
-      <h3>Position on the wall <small>${g.free}" to spare</small></h3>
+  const atLo = g.lead < 0.01, atHi = g.room - g.lead < 0.01, atMid = !atLo && !atHi && Math.abs(g.lead - Math.round(g.room * 2) / 4) < 0.26;
+  const slideHtml = n && g.room > 0.01 ? `<div class="slide">
+      <h3>Position on the wall <small>${g.room}" to spare at the ends</small></h3>
       <div class="segs" aria-label="Where the cabinets stand on this wall"><button class="seg ${atLo ? "on" : ""}" data-slide="lo">${loName}</button><button class="seg ${atMid ? "on" : ""}" data-slide="mid">Centre</button><button class="seg ${atHi ? "on" : ""}" data-slide="hi">${hiName}</button></div>
-      <label class="fw gap">Gap before the first cabinet ${num(`min="0" max="${g.free}" step="0.25" data-lead aria-label="Gap before the first cabinet, inches"`, g.lead)}</label>
-      <p class="tiny">Or drag a cabinet along the wall in the 3D view or on the floor plan.</p>
+      <label class="fw gap">Gap before the first cabinet ${num(`min="0" max="${g.room}" step="0.25" data-lead aria-label="Gap before the first cabinet, inches"`, g.lead)}</label>
+      <p class="tiny">The cabinets move together and keep the gaps between them. To move one, drag it in the 3D view or on the floor plan; ⌘ or Shift-click to pick several.</p>
     </div>` : "";
   return `
     <section class="step"><h2><b>2</b>Add modules</h2>
@@ -1096,6 +1138,7 @@ function renderSummary() {
 function render() {
   if (menuAt && !menuOk()) closeMenu();
   if (ui.selected && !(walls().includes(ui.selected.wall) && D().walls[ui.selected.wall].modules[ui.selected.index])) ui.selected = null;
+  if (ui.selected?.indices && !ui.selected.indices.every((i) => D().walls[ui.selected.wall].modules[i])) delete ui.selected.indices;
   if (ui.selected || (ui.selCorner && !cornerOn(D(), ui.selCorner))) ui.selCorner = null;
   keepFocus(() => {
     $("#panel").innerHTML = renderSpace() + renderModules();
@@ -1103,7 +1146,7 @@ function render() {
     drawFly();
   });
   polish($("#panel"));
-  if (ui.view === "3d") scene.update(D(), { doorsOpen: ui.doorsOpen, selected: shownSel(), sketch: ui.sketch });
+  if (ui.view === "3d") { scene.update(D(), { doorsOpen: ui.doorsOpen, selected: shownSel(), sketch: ui.sketch, drag: ui.dragShow }); scene.setGhost(D(), ui.dragShow); }
   else drawDrawings();
   renderTools();
   $("#libBtn").innerHTML = `My designs${lib.items.length ? ` <b>${lib.items.length}</b>` : ""}`;
@@ -1222,12 +1265,15 @@ const withMeasures = (html, key) =>
   html.replace("</svg></figure>", `<g class="m2">${(ui.m2[key] || []).map((m) => dim2(m.a, m.b, "measure")).join("")}</g><g class="m2live"></g></svg></figure>`);
 
 function drawingHtml(d, selected) {
-  if (ui.view === "plan") return withMeasures(planHtml(d, selected, { grid: ui.grid, clear: ui.clear }), "plan");
+  if (ui.view === "plan") return withMeasures(planHtml(d, selected, { grid: ui.grid, clear: ui.clear, drag: ui.dragShow }), "plan");
   return walls().map((k) => withMeasures(wallSvg(d, k, selected), `elev-${k}`)).join("");
 }
 
+const CALM = matchMedia("(prefers-reduced-motion: reduce)");
 function drawDrawings() {
   const el = $("#elev");
+  // while dragging, cabinets that move slide there from where they were drawn (FLIP)
+  const was = ui.dragShow && !CALM.matches ? new Map([...el.querySelectorAll("[data-id]")].map((g) => [g.dataset.id, g.getBoundingClientRect()])) : null;
   el.innerHTML = drawingHtml(D(), shownSel());
   el.classList.toggle("measuring", ui.measure);
   el.querySelectorAll("figure[data-key] svg").forEach((svg) => {
@@ -1237,6 +1283,18 @@ function drawDrawings() {
     svg.setAttribute("role", "img");
     svg.setAttribute("aria-label", `Drawing: ${svg.closest("figure").querySelector("figcaption")?.textContent.trim() || "closet"}. The same information is under “Read this design as text”.`);
   });
+  if (was?.size) slideFrom(el, was);
+}
+function slideFrom(el, was) {
+  for (const g of el.querySelectorAll("[data-id]")) {
+    const a = was.get(g.dataset.id);
+    if (!a) continue;
+    const b = g.getBoundingClientRect();
+    const dx = a.left - b.left, dy = a.top - b.top;
+    if (Math.abs(dx) + Math.abs(dy) < 0.5 || Math.abs(a.width - b.width) > 1) continue; // turned onto another wall: no slide
+    const k = g.ownerSVGElement?.getScreenCTM()?.a || 1; // screen pixels per drawing inch
+    g.animate([{ transform: `translate(${dx / k}px, ${dy / k}px)` }, { transform: "none" }], { duration: 160, easing: "cubic-bezier(.2,.7,.3,1)" });
+  }
 }
 
 const svgPoint = (svg, cx, cy) => new DOMPoint(cx, cy).matrixTransform(svg.getScreenCTM().inverse());
@@ -1392,6 +1450,7 @@ $("#elev").addEventListener("pointerdown", (e) => {
   const g = e.target.closest('figure[data-key="plan"] .mod, figure[data-key="plan"] .cnr');
   if (!g || e.button !== 0 || ui.measure) return;
   if (g.dataset.corner && !cornerFree(D(), g.dataset.corner === "left" ? "right" : "left")) return; // nowhere to drag it: a click picks it
+  if (!g.dataset.corner && (e.metaKey || e.ctrlKey || e.shiftKey)) return; // adding to a group: a click
   const from = g.dataset.corner ? { wall: g.dataset.corner, corner: true } : { wall: g.dataset.wall, index: +g.dataset.index };
   pdrag = { from, x: e.clientX, y: e.clientY, id: e.pointerId, on: false };
 });
@@ -1401,7 +1460,7 @@ addEventListener("pointermove", (e) => {
     if (Math.hypot(e.clientX - pdrag.x, e.clientY - pdrag.y) < 5) return;
     pdrag.on = true;
     $("#elev").classList.add("dragging");
-    if (!pdrag.from.corner) { ui.selected = pdrag.from; ui.wall = pdrag.from.wall; }
+    if (!pdrag.from.corner && !picked(ui.selected, pdrag.from.wall, pdrag.from.index)) { ui.selected = pdrag.from; ui.wall = pdrag.from.wall; }
     render();
   }
   const svg = $('#elev figure[data-key="plan"] svg');
@@ -1411,14 +1470,13 @@ addEventListener("pointermove", (e) => {
 });
 function endPlanDrag(e) {
   if (!pdrag || e.pointerId !== pdrag.id) return;
-  dragGrab = null;
   const moved = pdrag.on;
   pdrag = null;
   $("#elev").classList.remove("dragging");
   if (!moved) return;
   noClickUntil = performance.now() + 350;
   dragWarned = false;
-  commit();
+  if (mdrag) endModuleDrag(); else commit();
 }
 addEventListener("pointerup", endPlanDrag);
 addEventListener("pointercancel", endPlanDrag);
@@ -1562,6 +1620,8 @@ function panelClick(e) {
   if (isAdd && ui.style === "filler") {
     const mods = d.walls[ui.wall].modules;
     const m = { style: "filler", w: clampFiller(ui.fillerW), depth: ui.depth, hinge: "L" };
+    const g = wallGeometry(d)[ui.wall];
+    if (ui.fillerSide === "L" && mods.length && g.lead >= m.w) m.pos = g.lead - m.w; // up against the first cabinet
     if (ui.fillerSide === "L") mods.unshift(m); else mods.push(m);
     ui.selected = { wall: ui.wall, index: ui.fillerSide === "L" ? 0 : mods.length - 1 };
     ui.say = `${moduleInfo(m).code} added at the ${ui.fillerSide === "L" ? ends(ui.wall).lo : ends(ui.wall).hi} end of ${wallRef(ui.wall)}.`;
@@ -1602,7 +1662,7 @@ function panelClick(e) {
   }
   if (b.dataset.slide) {
     const g = wallGeometry(d)[ui.wall];
-    const lead = setRunLead(d, ui.wall, b.dataset.slide === "lo" ? 0 : b.dataset.slide === "hi" ? g.free : Math.round(g.free * 2) / 4);
+    const lead = setRunLead(d, ui.wall, b.dataset.slide === "lo" ? 0 : b.dataset.slide === "hi" ? g.room : Math.round(g.room * 2) / 4);
     ui.say = `The cabinets on ${wallRef(ui.wall)} now start ${lead}" along.`;
     return commit();
   }
@@ -1814,20 +1874,25 @@ function modAction(at, act, value) {
   let to = { ...at };
   const code = moduleInfo(m).code, wallName = wallRef(at.wall);
   if (act === "remove") { mods.splice(i, 1); ui.selected = null; ui.say = `${code} removed from ${wallName}.`; return null; }
-  if (act === "left" && i > 0) { [mods[i - 1], mods[i]] = [mods[i], mods[i - 1]]; to.index = i - 1; }
-  if (act === "right" && i < mods.length - 1) { [mods[i + 1], mods[i]] = [mods[i], mods[i + 1]]; to.index = i + 1; }
+  if (act === "left" && i > 0) { swapPlaces(d, at.wall, i - 1); to.index = i - 1; }
+  if (act === "right" && i < mods.length - 1) { swapPlaces(d, at.wall, i); to.index = i + 1; }
   if (act === "hinge") m.hinge = m.hinge === "R" ? "L" : "R";
-  if (act === "dup") { mods.splice(i + 1, 0, JSON.parse(JSON.stringify(m))); to.index = i + 1; }
+  if (act === "dup") { const c = JSON.parse(JSON.stringify(m)); delete c.pos; mods.splice(i + 1, 0, c); to.index = i + 1; } // right after it
   if (act === "fwidth") m.w = clampFiller(value);
   if (act === "addfiller") {
-    const free = wallGeometry(d)[at.wall].free;
+    const g = wallGeometry(d)[at.wall], free = g.free;
     const w = clampFiller(free >= FILLER_MIN ? Math.min(free, 3) : 3);
     const k = value === "L" ? i : i + 1;
-    mods.splice(k, 0, { style: "filler", w, depth: m.depth, hinge: "L" });
+    const f = { style: "filler", w, depth: m.depth, hinge: "L" };
+    if (value === "L") { // just before it, in the gap if there is one, else it moves along to make room
+      const prevEnd = i ? g.xs[i - 1] + mods[i - 1].w : g.runStart;
+      f.pos = Math.max(0, Math.max(prevEnd, g.xs[i] - w) - g.runStart);
+    }
+    mods.splice(k, 0, f);
     to.index = k;
     if (free < w) toast(`The wall has only ${Math.max(0, free)}" free. Narrow the filler or a module.`);
   }
-  if (act === "towall") { mods.splice(i, 1); d.walls[value].modules.push(m); to = { wall: value, index: d.walls[value].modules.length - 1 }; }
+  if (act === "towall") { mods.splice(i, 1); delete m.pos; d.walls[value].modules.push(m); to = { wall: value, index: d.walls[value].modules.length - 1 }; }
   if (act === "style") {
     delete m.custom;
     m.style = value;
@@ -2267,8 +2332,7 @@ $("#elev").addEventListener("click", (e) => {
   if (c) return pickCorner(c.dataset.corner, e.clientX, e.clientY);
   const g = e.target.closest(".mod");
   if (!g) return;
-  ui.selected = { wall: g.dataset.wall, index: +g.dataset.index };
-  ui.wall = g.dataset.wall;
+  pickModule({ wall: g.dataset.wall, index: +g.dataset.index }, e.metaKey || e.ctrlKey || e.shiftKey);
   render();
 });
 $("#doorsBtn").addEventListener("click", () => { ui.doorsOpen = !ui.doorsOpen; render(); });
