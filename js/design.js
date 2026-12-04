@@ -1,5 +1,5 @@
 // The design: room, walls, modules, corners. Pure data and math, no DOM.
-import { T, DEPTHS, HEIGHT, styleById, cornerByCode, cornerParts, cornerCode, CORNER_INTERIORS, FILLER_MAX, FILLER_MIN, clampFiller, customLook, customParts, customCode, customName, normalizeCustom, customFromLook, STYLES, CROWNS, CROWN_STICK, WIDTHS } from "./catalog.js";
+import { T, DEPTHS, HEIGHT, styleById, cornerByCode, cornerParts, cornerCode, CORNER_INTERIORS, FILLER_MAX, FILLER_MIN, clampFiller, customLook, customOrder, customCode, customName, normalizeCustom, customFromLook, customProblems, STYLES, CROWNS, CROWN_STICK, WIDTHS } from "./catalog.js";
 import { priceOf } from "./pricing.js";
 import { fmtIn } from "./units.js";
 
@@ -388,6 +388,8 @@ export function toCustom(design) {
   const walk = isWalk(design);
   const W = design.walls.back.width, RD = walk ? roomDepth(design) : 96; // a reach-in becomes a small room
   const old = JSON.parse(JSON.stringify(design));
+  fixPlaces(old);
+  const oldGeo = wallGeometry(old); // where every cabinet stands now, to keep it there
   const keys = ["back", "right", "front", "left"];
   const ids = ["w1", "w2", "w3", "w4"];
   for (const k of Object.keys(design.walls)) if (isShapeWall(k)) delete design.walls[k];
@@ -405,6 +407,19 @@ export function toCustom(design) {
     if (k === "left") design.walls[id].align = "end";
     if (old.walls[k]?.depth) design.walls[id].depth = old.walls[k].depth;
     design.cab[id] = was.includes(k);
+  });
+  // Each cabinet keeps its spot in the room. The left wall now runs from the front to the back,
+  // so its cabinets are measured from the other end.
+  keys.forEach((k, i) => {
+    const mods = design.walls[ids[i]].modules;
+    if (!mods.length || !oldGeo[k]) return;
+    mods.forEach((m) => delete m.pos);
+    const g = wallGeometry(design)[ids[i]];
+    const n = mods.length, xs = oldGeo[k].xs;
+    mods.forEach((m, j) => {
+      const along = k === "left" ? RD - (xs[n - 1 - j] + m.w) : xs[j];
+      m.pos = Math.max(0, +(along - g.runStart).toFixed(2));
+    });
   });
   const L = { back: W, front: W, left: RD, right: RD };
   design.openings = (walk ? old.openings : old.openings.filter((o) => o.wall === "back")).map((o) => {
@@ -822,7 +837,7 @@ export function moduleInfo(m) {
     const same = matchStyle(m.w, m.depth, m.custom);
     if (same) return moduleInfo({ ...m, custom: undefined, style: same.id });
     const c = m.custom;
-    const parts = customParts(m.w, m.depth, c);
+    const parts = customOrder(m.w, m.depth, c, m.style);
     return { code: customCode(m.w, m.depth), name: customName(c), parts, look: customLook(c), price: sumParts(parts), custom: true };
   }
   const s = styleById[m.style];
@@ -984,14 +999,28 @@ export function crownItem(design) {
   };
 }
 
+// A window or door on a wall this room has (a reach-in shows only its back wall's).
+const openingShown = (design, o) => (isCustom(design) ? !!design.walls[o.wall] : o.wall === "back" || isWalk(design));
+
+// After the room changes size, keep every window and door on its wall (as a reload would).
+// Returns what had to move, as "the window on the back wall".
+export function fitOpenings(design) {
+  const moved = [];
+  for (const o of design.openings) {
+    if (!openingShown(design, o)) continue;
+    const was = JSON.stringify(o);
+    tidyOpening(design, o);
+    if (JSON.stringify(o) !== was) moved.push(openingLabel(o));
+  }
+  return moved;
+}
+
 // Fixed things in the room that cabinets can't go over.
 function roomBlocks(design) {
   const out = [];
-  const front = isWalk(design);
-  const custom = isCustom(design);
   const top = cabinetTop(design);
   design.openings.forEach((o, i) => {
-    if (custom ? !design.walls[o.wall] : o.wall === "front" ? !front : o.wall !== "back" && !front) return;
+    if (!openingShown(design, o)) return;
     if (o.kind === "window" && o.sill >= top) return;
     out.push({ label: openingLabel(o) + (o.kind === "door" && o.swing !== "out" ? " (and its swing)" : ""), wall: `o${i}`, ...openingBox(design, o) });
   });
@@ -1033,6 +1062,18 @@ export function collisions(design) {
       if (low < top - 0.01) out.push(`${b.label[0].toUpperCase()}${b.label.slice(1)} would be under the sloped ceiling (${low}" high there).`);
     }
   }
+  for (const o of design.openings) {
+    const head = +(o.sill + o.h).toFixed(2);
+    if (openingShown(design, o) && head > design.ceiling + 0.01) out.push(`${cap(openingLabel(o))} would be above the ${design.ceiling}" ceiling (its top is at ${head}").`);
+  }
+  // an interior that can't be built (from an old link, or a width or depth change since)
+  for (const k of activeWalls(design)) {
+    design.walls[k].modules.forEach((m) => {
+      if (!m.custom || !moduleInfo(m).custom) return;
+      const bad = customProblems(m.w, m.depth, m.custom);
+      if (bad.length) out.push(`The custom interior of ${moduleInfo(m).code} on ${wallRef(k)} can’t be built: ${bad[0]}`);
+    });
+  }
   return [...new Set(out)];
 }
 
@@ -1042,7 +1083,11 @@ export function collisions(design) {
 export function newProblems(before, now) {
   const over = (m) => { const x = /^(.*) would be over by ([\d.]+)"\.$/.exec(m); return x ? [x[1], +x[2]] : null; };
   const was = new Map(before.map(over).filter(Boolean));
+  // a ceiling already too low stays one problem as the height changes (taking the crown off
+  // still leaves it too low for the cabinets, and must go through)
+  const low = (m) => /^The [\d.]+" ceiling is lower than the /.test(m);
   return now.filter((m) => {
+    if (low(m)) return !before.some(low);
     const o = over(m);
     if (o) return !was.has(o[0]) || o[1] > was.get(o[0]) + 0.001;
     return !before.includes(m);
@@ -1072,12 +1117,23 @@ export function clashSet(design) {
   }
   if (isCustom(design)) for (const b of boxes) if (!boxInShape(design.shape.pts, b)) out.add(key(b));
   if (design.slope && design.ceiling >= top) for (const b of boxes) if (lowestCeiling(design, b) < top - 0.01) out.add(key(b));
+  for (const k of activeWalls(design)) {
+    design.walls[k].modules.forEach((m, i) => { if (m.custom && moduleInfo(m).custom && customProblems(m.w, m.depth, m.custom).length) out.add(`${k}:${i}`); });
+  }
   return out;
 }
 
-export function problems(design) {
-  return collisions(design).map((m) => m.replace(" would be ", " is ").replace(" would hit ", " hits ") + " Move, narrow or remove that module, or change the room.");
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+
+// A problem as the customer reads it, with what to do about it.
+export function problemText(m) {
+  const said = m.replace(" would be ", " is ").replace(" would hit ", " hits ");
+  if (/^The (window|door) .* ceiling \(/.test(m)) return `${said} Lower it or raise the ceiling.`;
+  if (m.startsWith("The custom interior")) return `${said} Change it in the interior editor.`;
+  if (m.includes("crown moulding")) return `${said} Pick no crown or raise the ceiling.`;
+  return `${said} Move, narrow or remove that module, or change the room.`;
 }
+export const problems = (design) => collisions(design).map(problemText);
 
 // --- share links ---------------------------------------------------------------
 export function encode(design) {
@@ -1101,7 +1157,7 @@ function cleanModule(m) {
   const style = own(styleById, m.style) ? m.style : "5s";
   const s = styleById[style];
   const out = { style, w: 0, depth: own(DEPTHS, m.depth) ? m.depth : "S", hinge: m.hinge === "R" ? "R" : "L" };
-  if (typeof m.pos === "number" && Number.isFinite(m.pos)) out.pos = Math.round(num(m.pos, 0, LIMITS.wall[1], 0) * 4) / 4; // where it stands on its wall
+  if (typeof m.pos === "number" && Number.isFinite(m.pos)) out.pos = Math.round(num(m.pos, 0, LIMITS.coord, 0) * 4) / 4; // where it stands on its wall
   if (s.filler) { out.w = clampFiller(num(m.w, 0, 1000, FILLER_MIN)); return out; }
   if (custom) out.custom = custom;
   else if (!s.depths.includes(out.depth)) out.depth = s.depths[0];
@@ -1117,7 +1173,7 @@ function cleanWall(w, defWidth) {
   };
   if (own(DEPTHS, o.depth)) out.depth = o.depth;
   if (o.align === "end") out.align = "end";
-  else if (typeof o.offset === "number" && o.offset > 0) out.offset = Math.round(num(o.offset, 0, LIMITS.wall[1], 0) * 4) / 4;
+  else if (typeof o.offset === "number" && o.offset > 0) out.offset = Math.round(num(o.offset, 0, LIMITS.coord, 0) * 4) / 4;
   return out;
 }
 function cleanShape(sh) {

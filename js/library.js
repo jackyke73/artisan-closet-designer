@@ -144,7 +144,7 @@ export function cardOf(item) {
     updated: item.updated,
     design,
     layout: layoutName(design),
-    modules: items.filter((it) => !it.crown).length,
+    modules: items.filter((it) => !it.crown && it.module?.style !== "filler").length, // cabinets: not the crown, not filler strips
     total: totalPrice(design),
   };
 }

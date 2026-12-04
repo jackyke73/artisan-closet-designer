@@ -1,5 +1,5 @@
 import { CROWNS, STYLES, GROUPS, DEPTHS, WIDTHS, CORNERS, CORNER_INTERIORS, cornerByCode, styleById, allowedWidths, fillWidths, HEIGHT, FILLER_MIN, FILLER_MAX, clampFiller, customFromLook, normalizeCustom, customProblems, customLook, customParts, customCode, customName, SNAP, DRAWER_TOP, SHOE_TOP, TOE, T, CUSTOM_SHOE_WIDTHS, ROD_DROP, MIN_GAP, INSIDE_FLOOR, INSIDE_H } from "./catalog.js";
-import { clashSet, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, tidyOpening, tidyObstacle, newProblems, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall, setRunLead, gapFillers, dragPreview, alongWall, fixPlaces, swapPlaces, picked, cornerFree, moveCorner, cornerOn } from "./design.js";
+import { clashSet, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, tidyOpening, tidyObstacle, fitOpenings, problemText, newProblems, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall, setRunLead, gapFillers, dragPreview, alongWall, fixPlaces, swapPlaces, picked, cornerFree, moveCorner, cornerOn } from "./design.js";
 import { priceOf } from "./pricing.js";
 import { money, PRICES_ARE_SAMPLE } from "./pricing.js";
 import { elevationsHtml, drawModule, wallSvg } from "./elevation.js";
@@ -207,9 +207,11 @@ let lastGood = null;
 // Room changes (walls, ceiling, windows…) are kept with a warning; cabinet changes that clash are undone.
 function commit({ room = false } = {}) {
   fixPlaces(D()); // every cabinet keeps its place from now on, whatever happens to the others
+  const moved = room ? fitOpenings(D()) : []; // a shorter wall keeps its windows and doors on it
   const before = lastGood ? collisions(JSON.parse(lastGood).design) : [];
   const fresh = newProblems(before, collisions(D()));
-  if (room && fresh.length) toast(`Heads up: ${fresh[0].replace(" would be ", " is ").replace(" would hit ", " hits ")} ${fresh[0].includes("crown moulding") ? "Pick a shorter crown or none." : "Move or remove that module."}`);
+  if (room && fresh.length) toast(`Heads up: ${problemText(fresh[0])}`);
+  else if (moved.length) toast(`${moved[0][0].toUpperCase()}${moved[0].slice(1)} was moved${moved.length > 1 ? `, with ${moved.length - 1} more,` : ""} to stay on its wall.`);
   else if (lastGood && fresh.length) {
     const s = JSON.parse(lastGood);
     ui.design = s.design; // keep the wall tab the customer is on
@@ -498,7 +500,7 @@ $("#nameForm").addEventListener("submit", (e) => {
     const item = saveLib((l) => { const it = addDesign(l, D(), name); if (it) ui.docId = it.id; return it; });
     if (item) {
       viaLink = false; baseline = encode(D()); kept = null;
-      record("save", { layout: layoutName(D()), total: totalPrice(D()), modules: lineItems(D()).filter((it) => !it.crown).length });
+      record("save", { layout: layoutName(D()), total: totalPrice(D()), modules: lineItems(D()).filter(isModuleLine).length });
     }
     libSay(item ? `Saved as “${item.name}”. Your changes now save by themselves.` : `My designs is full (${MAX_DESIGNS}). Delete one to make room first.`);
   }
@@ -947,7 +949,7 @@ function renderSpace() {
       ${custom ? customRoomHtml(d) : ""}
       <div class="fields">${sizeInputs}${depthInputs}${cornerInputs}</div>
       <details class="roomx" ${ui.roomOpen ? "open" : ""}><summary>Windows, doors, columns${custom ? "" : " and slopes"}${nRoom ? ` <em>${nRoom}</em>` : ""}</summary>
-        <p class="tiny">Cabinets can’t go over a window (unless its sill is above ${HEIGHT}"), a door or its swing, a column, a low soffit, or a sloped ceiling under ${HEIGHT}".</p>
+        <p class="tiny">Cabinets can’t go over a window (unless its sill is above ${cabinetTop(d)}"${d.crown ? ", the cabinets with crown" : ""}), a door or its swing, a column, a low soffit, or a sloped ceiling under ${cabinetTop(d)}".</p>
         ${openRows}${obRows}${slopeRow}
         <div class="add-room">
           <button class="btn ghost sm" data-addopen="window">+ Window</button>
@@ -1157,7 +1159,7 @@ function renderSummary() {
       ${PRICES_ARE_SAMPLE ? `<small class="sample">Sample prices for the demo. Final pricing confirmed by Artisan.</small>` : ""}</div>
     ${warn.length ? `<div class="warn-box"><b>⚠ ${warn.length === 1 ? "1 problem" : `${warn.length} problems`} to fix before ordering</b>${warn.map((w) => `<p class="warn">${esc(w)}</p>`).join("")}<small>Cabinets in red overlap something. Undo, move or remove them.</small></div>` : ""}
     <button class="btn primary full" id="sendBtn2" ${items.length ? "" : "disabled"}>Send design to Artisan</button>
-    <h3>Your closet <small>${items.filter((it) => !it.crown).length} module${items.filter((it) => !it.crown).length === 1 ? "" : "s"}</small></h3>
+    <h3>Your closet <small>${items.filter(isModuleLine).length} module${items.filter(isModuleLine).length === 1 ? "" : "s"}</small></h3>
     <ul class="lines">${items.map((it) => `<li><span><b>${it.code}</b><i>${esc(it.wall)} · ${esc(it.name)}</i></span><em>${money(it.price)}</em></li>`).join("") || `<li class="empty">Nothing added yet.</li>`}</ul>
     ${holds.length ? `<h3>Storage</h3><dl class="storage">${holds.map(([k, v, note]) => `<div><dt>${k}</dt><dd>${v}${note ? ` <small>${note}</small>` : ""}</dd></div>`).join("")}</dl>` : ""}
     <details data-keep="parts" ${ui.open.parts ? "open" : ""}><summary>Parts list (${parts.reduce((a, p) => a + p.qty, 0)} parts)</summary>
@@ -2016,7 +2018,7 @@ function drawInterior(list, { w, depth, c, probs, info, parts, price, bottom }) 
         ${list("shelves", "Shelf") || `<p class="tiny">No shelves.</p>`}</div>
       <div class="iv-list"><div class="iv-lh"><b>Hanging rods</b><button class="btn ghost sm" data-iv="add" data-k="rods">+ Rod</button></div>
         ${list("rods", "Rod") || `<p class="tiny">No rods.</p>`}</div>
-      <div role="status">${probs.length ? probs.map((p) => `<p class="warn">${esc(p)}</p>`).join("")
+      <div role="status">${iv.note ? `<p class="warn">${esc(iv.note)}</p>` : ""}${probs.length ? probs.map((p) => `<p class="warn">${esc(p)}</p>`).join("")
         : `<p class="ok">Made from ${parts.reduce((a, [, q]) => a + q, 0)} Artisan catalog parts.</p>`}</div>
     </div>`;
 }
@@ -2046,6 +2048,7 @@ $("#ivBody").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-iv]");
   if (!b) return;
   const c = iv.c, k = b.dataset.iv;
+  iv.note = null;
   if (k === "doors") c.doors = b.dataset.v || null;
   if (k === "bottom") {
     if (c.drawers && b.dataset.v !== "drawers") c.shelves = c.shelves.filter((y) => y !== DRAWER_TOP); // the fixed shelf goes with the drawers
@@ -2055,7 +2058,10 @@ $("#ivBody").addEventListener("click", (e) => {
     if (c.drawers) { c.shelves = c.shelves.filter((y) => y > DRAWER_TOP + 1); c.rods = c.rods.filter((y) => y > DRAWER_TOP + 24); }
   }
   if (k === "add") {
-    if (!ivAdd(b.dataset.k)) toast(b.dataset.k === "rods" ? `No room for another rod: each one needs ${ROD_DROP}" of hanging space below it.` : "No room for another shelf. Move or remove something first.");
+    // said inside the editor: a toast would be hidden behind it
+    if (!ivAdd(b.dataset.k)) iv.note = b.dataset.k !== "rods" ? "No room for another shelf. Move or remove something first."
+      : c.doors && iv.depth !== "D" ? `Doors over hanging clothes need the 23.75" depth. Take the doors off (Doors: None) or make the cabinet 23.75" deep to add a rod.`
+      : `No room for another rod: each one needs ${ROD_DROP}" of hanging space below it.`;
     return renderInterior();
   }
   if (k === "del") c[b.dataset.k].splice(+b.dataset.i, 1);
@@ -2064,6 +2070,7 @@ $("#ivBody").addEventListener("click", (e) => {
 });
 $("#ivBody").addEventListener("change", (e) => {
   const t = e.target;
+  iv.note = null;
   if (t.dataset.iv === "from" && t.value) iv.c = customFromLook(styleById[t.value].look());
   else if (t.dataset.iv === "shelves" || t.dataset.iv === "rods") iv.c[t.dataset.iv][+t.dataset.i] = Math.round(((+t.value || 0) + INSIDE_FLOOR) / SNAP) * SNAP;
   else return;
@@ -2493,11 +2500,15 @@ function openSend(ids) {
   if (!sending && !lineItems(D()).length) return;
   const n = sending?.cards.length;
   const others = lib.items.length - (ui.docId ? 1 : 0);
+  const issues = sending ? sending.cards.flatMap((c) => problems(c.design).map((p) => (n > 1 ? `${c.name}: ${p}` : p))) : problems(D());
+  const warn = issues.length ? `<div class="warn-box" role="alert"><b>${issues.length === 1 ? "There is a problem to fix" : `There are ${issues.length} problems to fix`}</b>
+      ${issues.slice(0, 3).map((p) => `<p class="warn">${esc(p)}</p>`).join("")}${issues.length > 3 ? `<p class="tiny">…and ${issues.length - 3} more.</p>` : ""}
+      <p class="tiny">You can still send it. Artisan will see ${issues.length === 1 ? "this problem" : "these problems"} in the email and help you sort ${issues.length === 1 ? "it" : "them"} out, and the price may change. Or go back and fix ${issues.length === 1 ? "it" : "them"} first.</p></div>` : "";
   $("#sendTitle").textContent = sending ? (n === 1 ? "Send this closet to Artisan" : `Send ${n} closets to Artisan`) : "Send your design to Artisan";
-  $("#sendWhat").innerHTML = sending
+  $("#sendWhat").innerHTML = warn + (sending
     ? `<ul class="lines">${sending.cards.map((c) => `<li><span><b>${esc(c.name)}</b><i>${esc(c.layout)} · ${c.modules} module${c.modules === 1 ? "" : "s"}</i></span><em>${money(c.total)}</em></li>`).join("")}</ul>
        ${n > 1 ? `<p class="send-total"><span>Together${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}</span><b>${money(sending.total)}</b></p>` : ""}`
-    : others > 0 && !$("#libDlg").open ? `<p class="tiny">Sending more than one closet? <button type="button" class="link" id="sendMore">Choose them in My designs</button></p>` : "";
+    : others > 0 && !$("#libDlg").open ? `<p class="tiny">Sending more than one closet? <button type="button" class="link" id="sendMore">Choose them in My designs</button></p>` : "");
   $("#shotsField").hidden = !!sending;
   if (!sending) renderShots();
   $("#sendDlg").showModal();
@@ -2519,6 +2530,7 @@ function designLines(d, { parts = true } = {}) {
     ...d.openings.filter((o) => isWalk(d) || isCustom(d) || o.wall === "back").map((o) => `${o.kind === "window" ? "Window" : "Door"} on ${wallRef(o.wall)}: ${o.w}" x ${o.h}", ${o.at}" from ${isCustom(d) ? "its start" : `the ${o.wall === "left" || o.wall === "right" ? "back" : "left"}`}${o.kind === "window" ? `, sill ${o.sill}"` : ""}`),
     ...d.obstacles.map((b) => `${b.kind === "column" ? "Column" : `Soffit (bottom ${b.bottom}")`}: ${b.w}" x ${b.d}" at ${b.x}" from the left, ${b.z}" from the back`),
     ...activeWalls(d).map((k) => `${WALL_NAMES[k]} cabinets: ${geo[k].space}" of wall (${geo[k].free}" left open)`),
+    ...(problems(d).length ? [``, `PROBLEMS TO SORT OUT`, ...problems(d).map((p) => `- ${p}`)] : []),
     ``,
     `MODULES`,
     ...lineItems(d).map((it) => `- ${it.code}  (${it.wall}, ${it.name})  ${money(it.price)}`),
@@ -2530,7 +2542,12 @@ function designLines(d, { parts = true } = {}) {
   ];
 }
 
-function summaryText(form) {
+const MAILTO_MAX = 1900; // about the longest email link Outlook and Windows pass on whole
+// A line of the order that is a cabinet (not the crown, not a filler strip).
+function isModuleLine(it) { return !it.crown && it.module?.style !== "filler"; }
+
+// `parts: false` leaves the parts lists out, for a request too long for an email link.
+function summaryText(form, { parts = true } = {}) {
   const n = sending?.cards.length;
   const lines = [
     n > 1 ? `${n} closet designs from the website` : `New closet design from the website`,
@@ -2542,13 +2559,14 @@ function summaryText(form) {
     ``,
     ...(sending
       ? [
-          ...sending.cards.flatMap((c, i) => [``, n > 1 ? `CLOSET ${i + 1} OF ${n}: ${c.name}` : `Design: ${c.name}`, ...designLines(c.design, { parts: n === 1 })]),
-          ...(n > 1 ? [``, `PARTS FOR ALL ${n} CLOSETS`, ...sending.parts.map((p) => `- ${p.part} x${p.qty}`),
+          ...sending.cards.flatMap((c, i) => [``, n > 1 ? `CLOSET ${i + 1} OF ${n}: ${c.name}` : `Design: ${c.name}`, ...designLines(c.design, { parts: parts && n === 1 })]),
+          ...(n > 1 ? [``, ...(parts ? [`PARTS FOR ALL ${n} CLOSETS`, ...sending.parts.map((p) => `- ${p.part} x${p.qty}`)] : []),
             ``, `TOTAL FOR ALL ${n} CLOSETS: ${money(sending.total)}${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}`] : []),
         ]
-      : [docItem() ? `Design: ${docItem().name}` : "", ...designLines(D())]),
+      : [docItem() ? `Design: ${docItem().name}` : "", ...designLines(D(), { parts })]),
+    ...(parts ? [] : [``, `(The parts lists are left out to keep this email short. The design links above have everything.)`]),
   ];
-  return lines.filter((l) => l !== "").join("\n").replace(/\n(MODULES|PARTS|Layout|Estimated|CLOSET \d|TOTAL FOR)/g, "\n\n$1");
+  return lines.filter((l) => l !== "").join("\n").replace(/\n(PROBLEMS|MODULES|PARTS|Layout|Estimated|CLOSET \d|TOTAL FOR)/g, "\n\n$1");
 }
 
 $("#sendForm").addEventListener("submit", (e) => {
@@ -2558,12 +2576,21 @@ $("#sendForm").addEventListener("submit", (e) => {
   const n = sending?.cards.length;
   const subject = `${n > 1 ? `${n} closet designs` : "Closet design"}: ${form.name} · ${money(sending ? sending.total : totalPrice(D()))}${wantsInstall ? " · installation requested" : ""}`;
   // counted without the name, email, phone, ZIP or notes: only how big the request is
-  record("send", { closets: n || 1, total: sending ? sending.total : totalPrice(D()), modules: sending ? sending.modules : lineItems(D()).filter((it) => !it.crown).length,
+  record("send", { closets: n || 1, total: sending ? sending.total : totalPrice(D()), modules: sending ? sending.modules : lineItems(D()).filter(isModuleLine).length,
     install: wantsInstall ? "yes" : (form.install || "").startsWith("No") ? "no" : "unsure" });
-  location.href = `mailto:${SALES_EMAIL}?cc=${encodeURIComponent(form.email)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(summaryText(form))}`;
+  // Some email apps cut a long link short, and the design links at the end would be lost:
+  // a long request goes without its parts lists (Artisan rebuilds them from the links).
+  const mailto = (body) => `mailto:${SALES_EMAIL}?cc=${encodeURIComponent(form.email)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  let body = summaryText(form);
+  if (mailto(body).length > MAILTO_MAX) body = summaryText(form, { parts: false });
+  location.href = mailto(body);
   $("#sendDlg").close();
   if ($("#libDlg").open) $("#libDlg").close();
-  toast(`Your email app opened with ${n > 1 ? `all ${n} designs` : "the design"}. Press send to deliver it to Artisan.`);
+  // with no email app set up nothing opens, so the text can also be copied and sent by hand
+  toast(`Your email app should open with ${n > 1 ? `all ${n} designs` : "the design"}: press send there. Nothing opened? Copy the text and email it to ${SALES_EMAIL}.`, {
+    label: "Copy the text",
+    run: () => navigator.clipboard?.writeText(`To: ${SALES_EMAIL}\nSubject: ${subject}\n\n${body}`).then(() => toast("Copied. Paste it into an email to Artisan."), () => toast(`Couldn’t copy here. Use Download PDF and email it to ${SALES_EMAIL}.`)),
+  });
 });
 $("#printBtn").addEventListener("click", () => { record("pdf", { closets: sending?.cards.length || 1 }); printSummary(Object.fromEntries(new FormData($("#sendForm")))); });
 document.querySelectorAll("dialog [data-close]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));

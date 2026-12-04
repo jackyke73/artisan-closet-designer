@@ -55,6 +55,7 @@ function renderAccount(user) {
   $("[data-signout]", el).onclick = () => {
     try { localStorage.removeItem(USER_KEY); } catch { /* ignore */ }
     sessionUser = null;
+    $("#sendForm")?.reset(); // the next person on this computer must not send as this one
     hooks.onUser?.(null);
     renderAccount(null);
     if (SIGN_IN_REQUIRED) showGate();
