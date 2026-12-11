@@ -1,5 +1,6 @@
 // Artisan's closet MSRP, part number -> USD, from Artisan_Closet_Price_List_4.xlsx (Part prices
-// tab), sent by Artisan on December 10, 2026. A closet's price is the sum of its parts (see
+// tab), sent by Artisan on December 10, 2026, with the shoe racks (SO SR..) repriced by Artisan
+// afterwards. A closet's price is the sum of its parts (see
 // catalog.js), as on the list's "Closets with parts" tab.
 
 export const PRICES_ARE_SAMPLE = false;
@@ -75,14 +76,14 @@ export const PRICE_LIST = {
   "Z HR36": 44.31,
   "Z HR ER4224": 94.58,
   // Shoe racks
-  "SO SR15": 100.95,
-  "SO SR18": 147.71,
-  "SO SR21": 203.74,
-  "SO SR24": 179.48,
-  "SO SR27": 203.29,
-  "SO SR30": 227.10,
-  "SO SR33": 250.90,
-  "SO SR36": 274.70,
+  "SO SR15": 101.44,
+  "SO SR18": 123.88,
+  "SO SR21": 146.31,
+  "SO SR24": 161.31,
+  "SO SR27": 182.70,
+  "SO SR30": 204.10,
+  "SO SR33": 225.50,
+  "SO SR36": 246.89,
   // Slab Oak full doors
   "SO PC1590-FD": 275.96,
   "SO PC1890-FD": 296.35,
