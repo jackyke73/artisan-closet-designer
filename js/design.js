@@ -1,6 +1,6 @@
 // The design: room, walls, modules, corners. Pure data and math, no DOM.
 import { T, DEPTHS, HEIGHT, styleById, cornerByCode, cornerParts, cornerCode, CORNER_INTERIORS, FILLER_MAX, FILLER_MIN, clampFiller, customLook, customOrder, customCode, customName, normalizeCustom, customFromLook, customProblems, STYLES, CROWNS, CROWN_STICK, WIDTHS } from "./catalog.js";
-import { priceOf } from "./pricing.js";
+import { priceOf, sumPrices } from "./pricing.js";
 import { fmtIn } from "./units.js";
 
 // A reach-in has cabinets on its back wall only. A walk-in can have cabinets
@@ -852,7 +852,7 @@ export function cornerInfo(corner) {
 }
 
 function sumParts(parts) {
-  return parts.reduce((a, [p, q]) => a + priceOf(p) * q, 0);
+  return sumPrices(parts.map(([p, q]) => [priceOf(p), q]));
 }
 
 // Every line of the order, wall by wall.
@@ -878,11 +878,11 @@ export function partsList(design) {
     for (const [p, q] of it.parts) map.set(p, (map.get(p) || 0) + q);
   }
   return [...map.entries()]
-    .map(([part, qty]) => ({ part, qty, unit: priceOf(part), total: priceOf(part) * qty }))
+    .map(([part, qty]) => ({ part, qty, unit: priceOf(part), total: sumPrices([[priceOf(part), qty]]) }))
     .sort((a, b) => a.part.localeCompare(b.part));
 }
 
-export const totalPrice = (design) => lineItems(design).reduce((a, it) => a + it.price, 0);
+export const totalPrice = (design) => sumPrices(lineItems(design).map((it) => [it.price, 1]));
 
 // Floor footprints of everything in the closet: x across, z out from the back wall.
 export function footprints(design) {

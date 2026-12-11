@@ -1,4 +1,6 @@
-// Artisan Slab Oak closet system, from ARTISAN-Closet-Catalog (October 2026).
+// Artisan Slab Oak closet system, from ARTISAN-Closet-Catalog (October 2026). Part lists follow
+// Artisan's price list (Artisan_Closet_Price_List_4.xlsx, "Closets with parts"), which wins where
+// it and the catalog disagree.
 // Everything the designer knows about modules lives here, so the catalog can be
 // updated in one place as it is finished.
 
@@ -19,13 +21,16 @@ const ROD_WIDTHS = [24, 27, 30, 33, 36];
 const NARROW = [15, 18, 21, 24];
 const WIDE = [27, 30, 33, 36];
 
-// --- part-number helpers (catalog p.6) ---------------------------------------
+// --- part-number helpers (catalog p.6, codes as on the price list) ---------------
 const side = (d) => (d === "D" ? "SO SP2490" : "SO SP1590");
+// The top, bottom and toe kick kit includes one shelf, so a module's own shelf boards are the
+// shelves it shows minus that one.
 const topBottom = (w, d) => `SO TB${w}${d === "D" ? "24" : "15"}`;
 const back = (w) => `SO BP${w}90`;
 const shelf = (w, d) => `SO S${w}${d === "D" ? "D" : ""}`;
-const rod = (w) => (w >= 24 ? `HR${w}` : "HR24 (cut to fit)");
-const KIT = "Closet Kit";
+const rod = (w) => `Z HR${Math.max(24, w)}`; // narrower modules get the 24" rod, cut to fit
+const KIT = "Z CLOSET KIT";
+const CORNER_KIT = "Z CORNER CLOSET KIT";
 
 function fullDoor(w, glass) {
   const p = glass ? "GD" : "SO";
@@ -33,13 +38,15 @@ function fullDoor(w, glass) {
   if (w === 36) return [[`${p} PC1890-FD`, 2]];
   return [[`${p} PC${w}90-FD`, 1]];
 }
-const doorOverDrawers = (w, glass) => [[`${glass ? "GD" : "SO"} PC${w}55.5`, 1]];
+const doorOverDrawers = (w, glass) => [[glass ? `GD PC${w}55.5` : `SO PC${w}55.5${w === 24 ? "-2D" : ""}`, 1]];
+// Three drawer faces, three boxes (one short, two tall) and a pair of rails per drawer.
+// The deep closets' boxes are 21" deep (Artisan), whatever the price list's description says.
 function drawers(w, d) {
-  const boxes = d === "D" ? [`B ${w}T`, `B ${w}M/B`] : [`B ${w}N`, `B ${w}H`];
-  return [[`SO 3DB${w}`, 1], [boxes[0], 1], [boxes[1], 2]];
+  const boxes = d === "D" ? [`B ${w}T DRAWER`, `B ${w}M/B DRAWER`] : [`B ${w}N DRAWER`, `B ${w}H DRAWER`];
+  return [[`SO DB${w}-3`, 1], [boxes[0], 1], [boxes[1], 2], [d === "D" ? "Z SYNC PRO 21" : "Z SYNC PRO 12", 3]];
 }
 const base = (w, d, shelves) => [
-  [side(d), 1], [topBottom(w, d), 1], [back(w), 1], [shelf(w, d), shelves],
+  [side(d), 1], [topBottom(w, d), 1], [back(w), 1], ...(shelves ? [[shelf(w, d), shelves]] : []),
 ];
 
 export const moduleCode = (w, d) => `C${w}90${DEPTHS[d].suffix}`;
@@ -52,7 +59,7 @@ export const STYLES = [
     id: "open", group: "Shelving", name: "Open, 1 shelf",
     depths: ["S", "D"], widths: WIDTHS,
     code: (w, d) => moduleCode(w, d),
-    parts: (w, d) => [...base(w, d, 1), [KIT, 1]],
+    parts: (w, d) => [...base(w, d, 0), [KIT, 1]],
     look: () => ({ shelves: [50] }),
   },
   {
@@ -66,8 +73,15 @@ export const STYLES = [
     id: "2hr", group: "Hanging", name: "Double hanging",
     depths: ["S", "D"], widths: ROD_WIDTHS,
     code: (w, d) => `${moduleCode(w, d)}-2HR`,
-    parts: (w, d) => [...base(w, d, 1), [rod(w), 1], [KIT, 1]],
-    look: () => ({ shelves: [46, 86.5], rods: [83.5, 43] }),
+    parts: (w, d) => [...base(w, d, 0), [rod(w), 2], [KIT, 1]],
+    look: () => ({ shelves: [46], rods: [83.5, 43] }),
+  },
+  {
+    id: "1lhr", group: "Hanging", name: "Long hanging",
+    depths: ["S", "D"], widths: ROD_WIDTHS,
+    code: (w, d) => `${moduleCode(w, d)}-1LHR`,
+    parts: (w, d) => [...base(w, d, 0), [rod(w), 1], [KIT, 1]],
+    look: () => ({ shelves: [86.5], rods: [83.5] }),
   },
   {
     id: "door", group: "Doors", name: "Solid door, shelves",
@@ -80,8 +94,8 @@ export const STYLES = [
     id: "door2hr", group: "Doors", name: "Solid door, hanging",
     depths: ["D"], widths: WIDTHS, hinged: true,
     code: (w, d) => `${moduleCode(w, d)}-${w <= 24 ? "1D2HR" : "2D2HR"}`,
-    parts: (w, d) => [...base(w, d, 4), ...fullDoor(w, false), [rod(w), 1], [KIT, 1]],
-    look: () => ({ doors: "solid", shelves: [46, 86.5], rods: [83.5, 43] }),
+    parts: (w, d) => [...base(w, d, 0), ...fullDoor(w, false), [rod(w), 2], [KIT, 1]], // Artisan: extra shelves are optional
+    look: () => ({ doors: "solid", shelves: [46], rods: [83.5, 43] }),
   },
   {
     id: "glass", group: "Glass doors", name: "Glass door, shelves",
@@ -94,8 +108,8 @@ export const STYLES = [
     id: "glasshr", group: "Glass doors", name: "Glass door, hanging",
     depths: ["D"], widths: WIDTHS, hinged: true,
     code: (w, d) => `${moduleCode(w, d)}-${w <= 24 ? "1GD1HR" : "2GD2HR"}`,
-    parts: (w, d) => [...base(w, d, 4), ...fullDoor(w, true), [rod(w), 1], [KIT, 1]],
-    look: () => ({ doors: "glass", shelves: [46, 86.5], rods: [83.5, 43] }),
+    parts: (w, d) => [...base(w, d, 0), ...fullDoor(w, true), [rod(w), 2], [KIT, 1]], // Artisan: extra shelves are optional
+    look: () => ({ doors: "glass", shelves: [46], rods: [83.5, 43] }),
   },
   {
     id: "3dr", group: "Drawers", name: "Door over 3 drawers",
@@ -122,61 +136,65 @@ export const STYLES = [
     id: "shoe", group: "Shoes", name: "Shoe rack",
     depths: ["S"], widths: SHOE_WIDTHS,
     code: (w, d) => `${moduleCode(w, d)} + SR${w}`,
-    parts: (w, d) => [...base(w, d, 1), [`SR${w}`, 1], [KIT, 1]],
+    parts: (w, d) => [...base(w, d, 0), [`SO SR${w}`, 1], [KIT, 1]],
     look: () => ({ shelves: [77], shoe: true }),
   },
 ];
 
 export const GROUPS = ["Shelving", "Hanging", "Doors", "Glass doors", "Drawers", "Shoes"];
 
-// Filler strip: closes a gap between the modules and a wall. Cut to any width up to 6".
-// PART NUMBER IS A PLACEHOLDER until Artisan confirms its filler part.
+// Filler strip: closes a gap between the modules and a wall. Cut to any width up to 6" from a
+// 3" or 6" wide, 96" high filler.
 export const FILLER_MIN = 0.5, FILLER_MAX = 6;
-export const FILLER_PART = 'Filler 6" x 90" (cut to fit)';
+export const fillerPart = (w) => (w <= 3 ? "SO WF396" : "SO WF696");
 export const FILLER = {
   id: "filler", group: "Filler", name: "Filler strip", filler: true,
   depths: ["S", "D"], widths: [],
   code: (w) => `FILLER ${+w.toFixed(2)}"`,
-  parts: () => [[FILLER_PART, 1]],
+  parts: (w) => [[fillerPart(w), 1]],
   look: () => ({ filler: true }),
 };
 export const styleById = Object.fromEntries([...STYLES, FILLER].map((s) => [s.id, s]));
 export const clampFiller = (w) => Math.min(FILLER_MAX, Math.max(FILLER_MIN, Math.round((+w || 0) * 4) / 4));
 
-// Crown moulding along the tops of the cabinets, in the cabinet finish. Artisan sells one profile
-// for closets: flat. Sold in 8' lengths,
-// cut and mitered on site. PART NUMBERS AND PROFILES ARE PLACEHOLDERS until Artisan confirms them.
+// Crown moulding along the tops of the cabinets, in the cabinet finish. Artisan uses its 3" or 6"
+// filler (96" long) as a flat crown, picked by the ceiling height; cut and mitered on site.
 // Profile points are (out, up) in inches: `out` from the cabinet fronts, `up` from the cabinet top.
 // The part behind the fronts (out < 0) sits on the cabinet top.
 export const CROWN_STICK = 96;
 export const CROWNS = {
   flat: {
-    name: "Flat", note: "a 3/4\" board, flush with the doors", h: 3, proj: 0,
-    part: "Crown moulding, flat 8' (cut to fit)",
+    name: "Flat 3\"", note: "a 3/4\" board, flush with the doors", h: 3, proj: 0,
+    part: "SO WF396",
     pts: [[-0.75, 0], [0, 0], [0, 3], [-0.75, 3]], // a 3/4" board on the cabinet top, its face flush with the doors
+  },
+  flat6: {
+    name: "Flat 6\"", note: "a 3/4\" board, flush with the doors", h: 6, proj: 0,
+    part: "SO WF696",
+    pts: [[-0.75, 0], [0, 0], [0, 6], [-0.75, 6]],
   },
 };
 
 // Easy-reach corner modules (catalog p.5): an L footprint of size x size.
 export const CORNERS = [
-  { code: "ER3090", size: 30, depth: "S", backPart: "SO CBP3015", tb: "SO CTB3015", shelf: "SO S30ER", side: "SO SP1590" },
-  { code: "ER3690", size: 36, depth: "S", backPart: "SO CBP3615", tb: "SO CTB3615", shelf: "SO S36ER", side: "SO SP1590" },
-  { code: "ER4290", size: 42, depth: "D", backPart: "SO CBP4224", tb: "SO CTB4224", shelf: "SO S42ER", side: "SO SP2490" },
+  { code: "ER3090", size: 30, depth: "S", backPart: "SO CBP3015", tb: "SO CTB3015", shelf: "SO S30ER", side: "SO SP1590", rods: ["Z HR ER3015", 2] },
+  { code: "ER3690", size: 36, depth: "S", backPart: "SO CBP3615", tb: "SO CTB3615", shelf: "SO S36ER", side: "SO SP1590", rods: ["Z HR ER3615", 2] },
+  { code: "ER4290", size: 42, depth: "D", backPart: "SO CBP4224", tb: "SO CTB4224", shelf: "SO S42ER", side: "SO SP2490", rods: ["Z HR ER4224", 1] }, // one set of 2 rods
 ];
 export const CORNER_INTERIORS = [
   { id: "5s", name: "Corner shelves", suffix: "-5S", look: { shelves: evenly(5) } },
-  { id: "2hr", name: "Corner hanging", suffix: "-2HR", look: { shelves: [46, 86.5], rods: [83.5, 43] } },
-  { id: "2d2hr", name: "Corner with doors", suffix: "-2D2HR", only: "ER4290", look: { doors: "solid", shelves: [46, 86.5], rods: [83.5, 43] } },
+  { id: "2hr", name: "Corner hanging", suffix: "-2HR", look: { shelves: [46], rods: [83.5, 43] } },
+  { id: "2d2hr", name: "Corner with doors", suffix: "-2D2HR", only: "ER4290", look: { doors: "solid", shelves: [46], rods: [83.5, 43] } },
+  { id: "1s", name: "Corner with 1 shelf", suffix: "", look: { shelves: [50] } },
 ];
 export const cornerByCode = Object.fromEntries(CORNERS.map((c) => [c.code, c]));
 
 export function cornerParts(code, interior) {
   const c = cornerByCode[code];
-  const parts = [[c.side, 1], [c.tb, 1], [c.backPart, 1]];
+  const parts = [[c.side, 1], [c.tb, 1], [c.backPart, 1], [CORNER_KIT, 1]];
   if (interior === "5s") parts.push([c.shelf, 4]);
-  if (interior === "2hr" && code === "ER4290") parts.push([c.shelf, 1]);
   if (interior === "2d2hr") parts.push(["SO ER4290-FD", 1]);
-  parts.push([KIT, 1]);
+  if (interior === "2hr" || interior === "2d2hr") parts.push([...c.rods]);
   return parts;
 }
 export const cornerCode = (code, interior) =>
@@ -258,10 +276,10 @@ export const customLook = (c) => ({ doors: c.doors, drawers: c.drawers, shoe: c.
 export function customParts(w, d, c) {
   const glass = c.doors === "glass";
   const parts = [[side(d), 1], [topBottom(w, d), 1], [back(w), 1]];
-  if (c.shelves.length) parts.push([shelf(w, d), c.shelves.length]);
+  if (c.shelves.length > 1) parts.push([shelf(w, d), c.shelves.length - 1]); // the kit brings one
   if (c.rods.length) parts.push([rod(w), c.rods.length]);
   if (c.drawers) parts.push(...drawers(w, d));
-  if (c.shoe) parts.push([`SR${w}`, 1]);
+  if (c.shoe) parts.push([`SO SR${w}`, 1]);
   if (c.doors) parts.push(...(c.drawers ? doorOverDrawers(w, glass) : fullDoor(w, glass)));
   parts.push([KIT, 1]);
   return parts;
@@ -271,10 +289,8 @@ export function customParts(w, d, c) {
 // so a catalog module with its shelves or rods moved is still that module: an interior with the
 // same doors, drawers, shoe rack and the same number of shelves and rods as a catalog module is
 // ordered as that module, and moving a shelf never changes the price. Any other interior is
-// ordered part by part, one shelf board per shelf and one rod per rod drawn, so every shelf and
-// rod the customer sees is ordered and adding one always adds its part.
-// (The catalog's own modules list fewer shelf boards and rods than they show, e.g. a double
-// hanging module lists one rod; that is for Artisan to confirm, see the README.)
+// ordered part by part, one rod per rod drawn and one shelf board per shelf drawn after the one
+// that comes with the top and bottom kit, so adding a shelf or rod always adds its part.
 export function customOrder(w, d, c, from = null) {
   const same = (look) => (look.doors || null) === (c.doors || null) && look.drawers === c.drawers && look.shoe === c.shoe
     && look.shelves.length === c.shelves.length && look.rods.length === c.rods.length;

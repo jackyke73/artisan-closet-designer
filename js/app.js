@@ -1123,7 +1123,7 @@ function crownHtml(d) {
   const btn = (id, label, icon, note) => `<button class="crown-opt ${(d.crown || "") === id ? "on" : ""}" data-crown="${id}" title="${esc(note)}">${icon}<span>${label}</span></button>`;
   return `<h3>Crown moulding <small>${item ? `${money(item.price)} · ${Math.ceil(item.inches / 12)} ft` : "optional"}</small></h3>
     <div class="crowns">${btn("", "None", `<svg viewBox="-1.9 -0.4 4.8 4.8" aria-hidden="true"><rect x="-1.9" y="4" width="1.9" height="0.4" class="cab"/></svg>`, "No crown moulding")}${Object.entries(CROWNS).map(([k, cr]) => btn(k, cr.name, prof(cr), `${cr.name}: ${cr.note}, ${cr.h}" tall`)).join("")}</div>
-    <p class="tiny">${d.crown ? `${CROWNS[d.crown].name} crown runs along the tops of all the cabinets in the cabinet finish and turns back along open ends. It adds ${CROWNS[d.crown].h}", so the closet is ${cabinetTop(d)}" tall and needs a ceiling at least that high.` : `Finishes the tops of the cabinets in the cabinet finish. Adds ${Math.max(...Object.values(CROWNS).map((c) => c.h))}" to the height.`}</p>`;
+    <p class="tiny">${d.crown ? `${CROWNS[d.crown].name} crown runs along the tops of all the cabinets in the cabinet finish and turns back along open ends. It adds ${CROWNS[d.crown].h}", so the closet is ${cabinetTop(d)}" tall and needs a ceiling at least that high.` : `Finishes the tops of the cabinets in the cabinet finish. Adds ${Object.values(CROWNS).map((c) => `${c.h}"`).join(" or ")} to the height: pick by how much room there is below the ceiling.`}</p>`;
 }
 
 // ---- summary ---------------------------------------------------------------------------
