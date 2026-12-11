@@ -1,5 +1,5 @@
 import { CROWNS, STYLES, GROUPS, DEPTHS, WIDTHS, CORNERS, CORNER_INTERIORS, cornerByCode, styleById, allowedWidths, fillWidths, HEIGHT, FILLER_MIN, FILLER_MAX, clampFiller, customFromLook, normalizeCustom, customProblems, customLook, customParts, customCode, customName, SNAP, DRAWER_TOP, SHOE_TOP, TOE, T, CUSTOM_SHOE_WIDTHS, ROD_DROP, MIN_GAP, INSIDE_FLOOR, INSIDE_H } from "./catalog.js";
-import { clashSet, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, tidyOpening, tidyObstacle, fitOpenings, problemText, newProblems, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall, setRunLead, gapFillers, dragPreview, alongWall, fixPlaces, swapPlaces, picked, cornerFree, moveCorner, cornerOn } from "./design.js";
+import { clashSet, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, FINISHES, finishOf, finishText, madeToOrder, tidyOpening, tidyObstacle, fitOpenings, problemText, newProblems, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall, setRunLead, gapFillers, dragPreview, alongWall, fixPlaces, swapPlaces, picked, cornerFree, moveCorner, cornerOn } from "./design.js";
 import { priceOf } from "./pricing.js";
 import { money, PRICES_ARE_SAMPLE } from "./pricing.js";
 import { elevationsHtml, drawModule, wallSvg } from "./elevation.js";
@@ -8,7 +8,8 @@ import { ClosetScene, VIEWS } from "./scene.js";
 import { fmtIn } from "./units.js";
 import { moduleSpecs, styleSummary } from "./specs.js";
 import { record, recordVisit } from "./stats.js";
-import { initAuth, signedIn } from "./auth.js";
+import { initAuth, signedIn, SIGN_IN_REQUIRED } from "./auth.js";
+import { initOnboard, showWelcome, welcomed, startTour } from "./onboard.js";
 import { loadLibrary, storeLibrary, find, designOf, sameDesign, addDesign, updateDesign, renameDesign, copyDesign, forkDesign, removeDesign, cardOf, cartOf, suggestName, cleanName, MAX_DESIGNS } from "./library.js";
 
 const SALES_EMAIL = "sales@artisancabinets.co";
@@ -53,6 +54,10 @@ const ui = {
   clear: true,     // floor plan walkway sizes
   vb: {},          // zoomed drawings: { figureKey: [x, y, w, h] }
 };
+// Standard mode keeps the panel short; Pro shows every tool. Remembered on this browser.
+const MODE_KEY = "artisan-closet-mode";
+try { ui.mode = ["standard", "pro"].includes(localStorage.getItem(MODE_KEY)) ? localStorage.getItem(MODE_KEY) : null; } catch { ui.mode = null; }
+const pro = () => ui.mode === "pro";
 const MAX_SHOTS = 6;
 const TOUCH = matchMedia("(pointer: coarse)").matches;
 if (fromHash) history.replaceState(null, "", location.pathname);
@@ -887,8 +892,8 @@ function renderSpace() {
       ${num(`min="36" max="400" step="0.25" data-roomd`, d.walls.left.width)}<small>${ftIn(d.walls.left.width)}</small></label>` : ""}
     <label class="field"><span>Ceiling height</span>
       ${num(`min="${CEILING.min}" max="${CEILING.max}" step="0.25" data-ceiling`, d.ceiling)}<small>${d.ceiling < cabinetTop(d) ? `<b class="bad">Under the ${cabinetTop(d)}" cabinets${d.crown ? " with crown" : ""}</b>` : ftIn(d.ceiling)}</small></label>
-    <label class="field"><span>Wall thickness</span>
-      ${num(`min="${WALL_T.min}" max="${WALL_T.max}" step="0.25" data-wallthick`, d.wallT)}<small>Drywall over 2×4 studs is about 4.5"</small></label>`;
+    ${pro() ? `<label class="field"><span>Wall thickness</span>
+      ${num(`min="${WALL_T.min}" max="${WALL_T.max}" step="0.25" data-wallthick`, d.wallT)}<small>Drywall over 2×4 studs is about 4.5"</small></label>` : ""}`;
   const depthInputs = walls().map((k) => {
     const dep = wallDepth(d, k);
     return `<label class="field"><span>${WALL_NAMES[k]} cabinet depth</span>
@@ -933,7 +938,7 @@ function renderSpace() {
       </div></div>`).join("");
   const sl = d.slope;
   const slopeWalls = walk ? SIDES : SIDES;
-  const slopeRow = custom ? "" : `<div class="orow">
+  const slopeRow = custom || !(pro() || sl) ? "" : `<div class="orow">
       <div class="orow-h"><b>Sloped ceiling</b>
         <select data-slope="wall"><option value="">None</option>${slopeWalls.map((k) => `<option value="${k}" ${sl?.wall === k ? "selected" : ""}>Comes down to the ${WALL_NAMES[k].toLowerCase()}</option>`).join("")}</select></div>
       ${sl ? `<div class="orow-f">
@@ -948,14 +953,14 @@ function renderSpace() {
       ${cabChecks}
       ${custom ? customRoomHtml(d) : ""}
       <div class="fields">${sizeInputs}${depthInputs}${cornerInputs}</div>
-      <details class="roomx" ${ui.roomOpen ? "open" : ""}><summary>Windows, doors, columns${custom ? "" : " and slopes"}${nRoom ? ` <em>${nRoom}</em>` : ""}</summary>
+      <details class="roomx" ${ui.roomOpen ? "open" : ""}><summary>${pro() ? `Windows, doors, columns${custom ? "" : " and slopes"}` : "Windows and doors"}${nRoom ? ` <em>${nRoom}</em>` : ""}</summary>
         <p class="tiny">Cabinets can’t go over a window (unless its sill is above ${cabinetTop(d)}"${d.crown ? ", the cabinets with crown" : ""}), a door or its swing, a column, a low soffit, or a sloped ceiling under ${cabinetTop(d)}".</p>
         ${openRows}${obRows}${slopeRow}
         <div class="add-room">
           <button class="btn ghost sm" data-addopen="window">+ Window</button>
           <button class="btn ghost sm" data-addopen="door">+ Door</button>
-          <button class="btn ghost sm" data-addob="column">+ Column</button>
-          <button class="btn ghost sm" data-addob="soffit">+ Soffit</button>
+          ${pro() ? `<button class="btn ghost sm" data-addob="column">+ Column</button>
+          <button class="btn ghost sm" data-addob="soffit">+ Soffit</button>` : ""}
         </div>
       </details>
       <p class="hint">Artisan closets are ${HEIGHT}" tall. Measure each wall from corner to corner.${custom ? " Walls are numbered clockwise, seen from above." : ""}</p>
@@ -1003,8 +1008,8 @@ function renderModules() {
         ${icon({ shelves: [52, 70], rods: [43], drawers: false }, 24)}<span>Build your own</span></button>
       <button class="card ${corner ? "on" : ""}" data-style="corner" aria-haspopup="dialog" aria-expanded="${ui.fly && corner}">
         <svg viewBox="0 0 40 64" class="mini corner-ico"><path d="M5 12h30v14H19v26H5z"/><path d="M19 26L5 12" class="thin"/></svg><span>Corner unit</span></button>
-      <button class="card ${filler ? "on" : ""}" data-style="filler" aria-haspopup="dialog" aria-expanded="${ui.fly && filler}">
-        ${icon({ filler: true }, 5)}<span>Filler strip</span></button></div>`;
+      ${pro() || filler ? `<button class="card ${filler ? "on" : ""}" data-style="filler" aria-haspopup="dialog" aria-expanded="${ui.fly && filler}">
+        ${icon({ filler: true }, 5)}<span>Filler strip</span></button>` : ""}</div>`;
   const widths = custom ? WIDTHS : filler || corner ? [] : allowedWidths(ui.style, ui.depth);
   if (!filler && !corner && !widths.includes(ui.width)) ui.width = widths.find((w) => w <= g.free) || widths[widths.length - 1];
   const fw = clampFiller(ui.fillerW);
@@ -1046,7 +1051,7 @@ function renderModules() {
       return `<li class="${sel ? "sel" : ""} filler-row${bad}" data-index="${i}">
       ${icon(info.look, Math.max(m.w, 3))}
       <div class="meta"><b>${info.code}</b><span>Filler strip · ${money(info.price)}</span>
-        <div class="row-ctl"><label class="fw">Width <input type="number" min="${FILLER_MIN}" max="${FILLER_MAX}" step="0.25" value="${m.w}" data-act="fwidth"> in</label>${moreBtn}</div></div>
+        <div class="row-ctl">${pro() ? `<label class="fw">Width <input type="number" min="${FILLER_MIN}" max="${FILLER_MAX}" step="0.25" value="${m.w}" data-act="fwidth"> in</label>` : ""}${moreBtn}</div></div>
       <div class="order">
         <button class="icon-btn" data-act="left" title="${ends(ui.wall).moveLo.slice(2)}" ${i === 0 ? "disabled" : ""}>‹</button>
         <button class="icon-btn" data-act="right" title="${ends(ui.wall).moveHi.slice(0, -2)}" ${i === d.walls[ui.wall].modules.length - 1 ? "disabled" : ""}>›</button>
@@ -1085,7 +1090,7 @@ function renderModules() {
   // slide the run along the wall: to either end, the middle, or an exact gap
   const [loName, hiName] = isCustom(d) ? ["Start of wall", "End of wall"] : ui.wall === "back" ? ["Left end", "Right end"] : ["Back corner", "Front wall"];
   const atLo = g.lead < 0.01, atHi = g.room - g.lead < 0.01, atMid = !atLo && !atHi && Math.abs(g.lead - Math.round(g.room * 2) / 4) < 0.26;
-  const slideHtml = n && g.room > 0.01 ? `<div class="slide">
+  const slideHtml = pro() && n && g.room > 0.01 ? `<div class="slide">
       <h3>Position on the wall <small>${g.room}" to spare at the ends</small></h3>
       <div class="segs" aria-label="Where the cabinets stand on this wall"><button class="seg ${atLo ? "on" : ""}" data-slide="lo">${loName}</button><button class="seg ${atMid ? "on" : ""}" data-slide="mid">Centre</button><button class="seg ${atHi ? "on" : ""}" data-slide="hi">${hiName}</button></div>
       <label class="fw gap">Gap before the first cabinet ${num(`min="0" max="${g.room}" step="0.25" data-lead aria-label="Gap before the first cabinet, inches"`, g.lead)}</label>
@@ -1112,6 +1117,7 @@ function renderModules() {
       ${wallActs}
       ${slideHtml}
       ${crownHtml(d)}
+      ${colorHtml(d)}
     </section>`;
 }
 
@@ -1124,6 +1130,16 @@ function crownHtml(d) {
   return `<h3>Crown moulding <small>${item ? `${money(item.price)} · ${Math.ceil(item.inches / 12)} ft` : "optional"}</small></h3>
     <div class="crowns">${btn("", "None", `<svg viewBox="-1.9 -0.4 4.8 4.8" aria-hidden="true"><rect x="-1.9" y="4" width="1.9" height="0.4" class="cab"/></svg>`, "No crown moulding")}${Object.entries(CROWNS).map(([k, cr]) => btn(k, cr.name, prof(cr), `${cr.name}: ${cr.note}, ${cr.h}" tall`)).join("")}</div>
     <p class="tiny">${d.crown ? `${CROWNS[d.crown].name} crown runs along the tops of all the cabinets in the cabinet finish and turns back along open ends. It adds ${CROWNS[d.crown].h}", so the closet is ${cabinetTop(d)}" tall and needs a ceiling at least that high.` : `Finishes the tops of the cabinets in the cabinet finish. Adds ${Object.values(CROWNS).map((c) => `${c.h}"`).join(" or ")} to the height: pick by how much room there is below the ceiling.`}</p>`;
+}
+
+// Cabinet color (Pro): Slab Oak is in stock and priced; the others are made to order.
+function colorHtml(d) {
+  const f = finishOf(d);
+  if (!pro()) return f.stock ? "" : `<h3>Cabinet color</h3><p class="tiny">${esc(f.name)} (${f.code}), made to order. Change it in Pro mode.</p>`;
+  return `<h3>Cabinet color <small>${f.stock ? "in stock" : "made to order"}</small></h3>
+    <div class="swatches finishes" aria-label="Cabinet color">${Object.entries(FINISHES).map(([k, v]) =>
+      `<button class="swatch ${finishOf(d) === v ? "on" : ""}" data-finish="${k}" title="${esc(v.name)}${v.code ? ` · ${v.code}` : ""}${v.stock ? " · in stock" : " · made to order"}"><i class="${v.grain ? "grain" : ""}" style="background-color:${v.color}"></i><span>${esc(v.name.replace("Light Natural ", "").replace("Natural ", ""))}</span></button>`).join("")}</div>
+    <p class="tiny">${f.stock ? "Slab Oak is Artisan’s in-stock color, and the prices shown are for it." : `${esc(f.name)} is made to order: the price shown is for Slab Oak, and Artisan confirms the price for this color with your quote.`} Colors on screen are close, not exact: ask Artisan for a sample.</p>`;
 }
 
 // ---- summary ---------------------------------------------------------------------------
@@ -1156,7 +1172,8 @@ function renderSummary() {
         <p class="doc-note">Changes save as you go. <button type="button" class="link" id="copyBtn">Save a copy</button> to keep this one as it is.</p>`
       : `<span><small>${viaLink ? "A shared design" : "Not saved yet"}</small><b>${items.length ? "Unsaved closet" : "New closet"}</b></span><button class="btn dark sm" id="saveBtn" ${items.length ? "" : "disabled"} title="Keep this closet in My designs">Save</button>`}</div>
     <div class="total-card"><span>Estimated MSRP</span><b>${money(total)}</b>
-      ${PRICES_ARE_SAMPLE ? `<small class="sample">Sample prices for the demo. Final pricing confirmed by Artisan.</small>` : ""}</div>
+      ${PRICES_ARE_SAMPLE ? `<small class="sample">Sample prices for the demo. Final pricing confirmed by Artisan.</small>` : ""}
+      ${madeToOrder(d) ? `<small class="sample">Priced in Slab Oak. ${esc(finishOf(d).name)} is made to order: Artisan confirms its price.</small>` : ""}</div>
     ${warn.length ? `<div class="warn-box"><b>⚠ ${warn.length === 1 ? "1 problem" : `${warn.length} problems`} to fix before ordering</b>${warn.map((w) => `<p class="warn">${esc(w)}</p>`).join("")}<small>Cabinets in red overlap something. Undo, move or remove them.</small></div>` : ""}
     <button class="btn primary full" id="sendBtn2" ${items.length ? "" : "disabled"}>Send design to Artisan</button>
     <h3>Your closet <small>${items.filter(isModuleLine).length} module${items.filter(isModuleLine).length === 1 ? "" : "s"}</small></h3>
@@ -1233,6 +1250,10 @@ function drawTools() {
       return;
     }
     const n = scene.measures.length;
+    if (!pro()) {
+      t.innerHTML = `<div class="seg">${btn('data-tool="cut"', "Cut walls", ui.cut, "Hide walls between you and the closet")}${btn('data-tool="dims"', "Sizes", ui.dims, "Show dimensions in the 3D view")}</div>`;
+      return;
+    }
     t.innerHTML = `<div class="seg">${Object.entries(VIEWS).map(([k, v]) =>
       btn(`data-cam="${k}"`, v.name, scene.viewName === k, v.title || "Three-quarter view")).join("")}</div>
       <div class="seg">${btn('data-tool="flat"', "Flat", scene.flat, "No perspective, like a technical drawing")}${btn('data-tool="cut"', "Cut walls", ui.cut, "Hide walls between you and the closet")}${btn('data-tool="dims"', "Sizes", ui.dims, "Show dimensions in the 3D view")}${btn('data-tool="measure"', `${ruler} Measure`, ui.measure, "Click two points to measure the distance")}${n ? btn('data-tool="clear"', `Clear ${n}`, false, "Remove your measurements") : ""}</div>`;
@@ -1243,7 +1264,7 @@ function drawTools() {
   t.innerHTML = `<div class="seg">${btn('data-zoom="in"', "+", false, "Zoom in")}${btn('data-zoom="out"', "−", false, "Zoom out")}${btn('data-zoom="fit"', "Fit", false, "Show the whole drawing")}</div>
     <div class="seg">${ui.view === "plan"
       ? btn('data-tool="grid"', "Grid", ui.grid, "Show a 1 ft grid") + btn('data-tool="clearance"', "Walkways", ui.clear, "Show the walking room between cabinets")
-      : ""}${btn('data-tool="measure"', `${ruler} Measure`, ui.measure, "Click two points to measure the distance")}${n ? btn('data-tool="clear"', `Clear ${n}`, false, "Remove your measurements") : ""}</div>`;
+      : ""}${pro() ? btn('data-tool="measure"', `${ruler} Measure`, ui.measure, "Click two points to measure the distance") : ""}${n ? btn('data-tool="clear"', `Clear ${n}`, false, "Remove your measurements") : ""}</div>`;
 }
 
 function setMeasure(on) {
@@ -1547,7 +1568,7 @@ document.addEventListener("keydown", (e) => {
   if (mod || e.altKey) return;
   // Letter shortcuts act only from the pictures or the cabinet list, so a stray letter on some other control does nothing.
   const letters = e.target === document.body || !!e.target.closest?.(".stage, .mods");
-  if (k === "m") { if (letters) setMeasure(!ui.measure); return; }
+  if (k === "m") { if (letters && pro()) setMeasure(!ui.measure); return; }
   if (k === "d" && !letters) return;
   const sel = ui.selected;
   if (!sel || !D().walls[sel.wall]?.modules[sel.index]) return;
@@ -1606,6 +1627,11 @@ function panelClick(e) {
   if (b.dataset.act === "more") { const li = b.closest(".mods li"), r = b.getBoundingClientRect(); return openMenu({ wall: ui.wall, index: +li.dataset.index }, r.left, r.bottom + 4); }
   if (b.dataset.wallcolor) { d.room.wall = b.dataset.wallcolor; return commit(); }
   if (b.dataset.crown !== undefined) { d.crown = b.dataset.crown || null; return commit(); }
+  if (b.dataset.finish) {
+    if (b.dataset.finish === "oak") delete d.finish; else d.finish = b.dataset.finish;
+    ui.say = `Cabinet color: ${finishOf(d).name}.`;
+    return commit();
+  }
   if (b.dataset.floor) { d.room.floor = b.dataset.floor; return commit(); }
   if (b.dataset.wall) {
     ui.wall = b.dataset.wall; ui.selected = null;
@@ -2526,6 +2552,7 @@ function designLines(d, { parts = true, modules = true } = {}) {
   const geo = wallGeometry(d);
   return [
     `Layout: ${layoutName(d)}`,
+    `Color: ${finishText(d)}`,
     `Room: ${roomText(d)}, ceiling ${d.ceiling}"${d.slope ? `, sloping down to ${d.slope.knee}" at the ${WALL_NAMES[d.slope.wall].toLowerCase()} over ${d.slope.run}"` : ""}`,
     ...(isCustom(d) ? shapeWalls(d).map((w) => `${WALL_NAMES[w.k]}: ${+w.len.toFixed(2)}"`) : []),
     ...d.openings.filter((o) => isWalk(d) || isCustom(d) || o.wall === "back").map((o) => `${o.kind === "window" ? "Window" : "Door"} on ${wallRef(o.wall)}: ${o.w}" x ${o.h}", ${o.at}" from ${isCustom(d) ? "its start" : `the ${o.wall === "left" || o.wall === "right" ? "back" : "left"}`}${o.kind === "window" ? `, sill ${o.sill}"` : ""}`),
@@ -2629,6 +2656,7 @@ function designSheets({ name, design: d, open }, form, many) {
   sheets.push({ title: "Floor plan", body: drawn(planHtml(d, null, { grid: open && ui.grid, clear: true }), "plan") });
   for (const k of activeWalls(d)) sheets.push({ title: `${WALL_NAMES[k]} elevation`, body: drawn(wallSvg(d, k, null), `elev-${k}`) });
   sheets.push({ title: "Modules and parts", body: `
+  <p><b>Cabinet color:</b> ${esc(finishText(d))}</p>
   <table class="parts"><thead><tr><th>Closet code</th><th>Where</th><th>Description</th><th>MSRP</th></tr></thead><tbody>
   ${lineItems(d).map((it) => `<tr><td>${it.code}</td><td>${esc(it.wall)}</td><td>${esc(it.name)}</td><td>${money(it.price)}</td></tr>`).join("")}
   <tr class="tot"><td colspan="3">Estimated MSRP${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}</td><td>${money(totalPrice(d))}</td></tr></tbody></table>
@@ -2703,6 +2731,57 @@ function toast(msg, action) {
   t.addEventListener("pointerleave", later); t.addEventListener("focusout", later);
 }
 
+// ---- Standard and Pro, the welcome, the guided start and the tour ------------------------
+function showMode() {
+  document.body.classList.toggle("std", !pro());
+  document.querySelectorAll(".mode-switch [data-mode]").forEach((b) => {
+    const on = b.dataset.mode === (ui.mode || "standard");
+    b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
+  });
+}
+function setMode(mode) {
+  ui.mode = mode;
+  try { localStorage.setItem(MODE_KEY, mode); } catch { /* private mode: for this visit */ }
+  if (!pro()) {
+    // the Pro-only tools switch off with it
+    if (ui.look) { ui.look = false; scene.setLook(false); }
+    if (ui.measure) setMeasure(false);
+    scene.clearMeasures(); ui.m2 = {}; ui.m2pend = null; // Standard has no Measure, so nothing to clear them with
+    ui.sketch = false;
+    if (ui.style === "filler") ui.style = "2hr";
+  }
+  showMode();
+  render();
+}
+document.querySelector(".mode-switch").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-mode]");
+  if (!b || b.dataset.mode === ui.mode) return;
+  setMode(b.dataset.mode);
+  toast(pro() ? "Pro mode: every tool is showing." : "Standard mode: the simpler set of tools. Your closet hasn’t changed.");
+});
+initOnboard({
+  icons: PRESET_ICONS,
+  pro: () => setMode("pro"),
+  standard: () => setMode("standard"),
+  settle: () => { if (!ui.mode) setMode("standard"); },
+  build(design) {
+    if (!leaveDesign()) return;
+    loadDesign(design, null);
+    ui.wall = walls()[0];
+    setMode("standard");
+    toast(`Here’s a closet to start from. Change anything you like.${keptNote()}`);
+    setTimeout(startTour, 350);
+  },
+  draw() {
+    if (!leaveDesign()) return;
+    loadDesign(blankDesign(), null);
+    if (!ui.mode) setMode("standard");
+    $('#panel [data-preset="custom"]')?.click();
+    openDraw();
+  },
+});
+showMode();
+
 lastGood = snap();
 remember();
 render();
@@ -2711,4 +2790,7 @@ if (openedLink) toast("This is a shared design. Your own is kept: “Back to my 
 if (openedLink && viaLink && lib.current) saveLib((l) => { l.aside = l.current; }); // the saved design that was open stays in the list
 recordVisit(); // statistics: one visit per browser session, nothing about who
 // Sign-in screen (demo), on top of the designer.
-initAuth({ onUser: switchOwner, onDesigns: openLib });
+// First visit: the welcome (after signing in, when that is asked for). Not over someone's shared link.
+const greet = () => { if (!welcomed() && !openedLink && !fromHash) showWelcome(); };
+initAuth({ onUser: (u) => { switchOwner(u); if (u) greet(); }, onDesigns: openLib });
+if (!SIGN_IN_REQUIRED || signedIn()) greet();

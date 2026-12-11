@@ -46,6 +46,25 @@ export const ROOM_FLOORS = {
   carpet: { name: "Carpet", color: "#cdc4b6", grain: false },
 };
 const defaultRoom = () => ({ wall: "white", floor: "oak", decor: true });
+// Cabinet colors. Slab Oak is Artisan's in-stock color and what the price list is for; the others are a
+// short pick from Artisan's Betulla door-color catalog (Designer TFL), made to order, priced by Artisan.
+// The swatch colors are read off the catalog's pictures, so they are close, not exact.
+export const FINISHES = {
+  oak: { name: "Slab Oak", code: "", color: "#c39a68", grain: true, stock: true },
+  white: { name: "Classic White", code: "W960 ST7", color: "#f3f2ea", grain: false },
+  cashmere: { name: "Cashmere Grey", code: "U702 ST9", color: "#d6c8bb", grain: false },
+  dust: { name: "Dust Grey", code: "U732 ST9", color: "#7e7e7c", grain: false },
+  green: { name: "Stone Green", code: "U665 ST9", color: "#4b5b5a", grain: false },
+  black: { name: "Black", code: "U999 ST7", color: "#232325", grain: false },
+  rovato: { name: "Light Natural Rovato Oak", code: "H3322 ST17", color: "#bb9f7d", grain: true },
+  walnut: { name: "Natural Dimaro Walnut", code: "H7604 ST17", color: "#97806d", grain: true },
+};
+export const finishOf = (design) => FINISHES[design.finish] || FINISHES.oak;
+export const madeToOrder = (design) => !finishOf(design).stock;
+export const finishText = (design) => {
+  const f = finishOf(design);
+  return f.stock ? "Slab Oak (in stock)" : `${f.name} (${f.code}), made to order: Artisan confirms the price for this color`;
+};
 export const WALL_T = { min: 2, max: 12, def: 4.5 }; // room wall thickness, inches (2x4 studs + drywall)
 
 export function defaultDesign() {
@@ -1244,6 +1263,7 @@ export function decode(text) {
   d.room = { wall: own(ROOM_WALLS, room.wall) ? room.wall : "white", floor: own(ROOM_FLOORS, room.floor) ? room.floor : "oak", decor: room.decor !== false };
   // Artisan sells one crown for closets. Designs saved with an earlier profile keep a crown: the flat one.
   d.crown = own(CROWNS, raw.crown) ? raw.crown : RETIRED_CROWNS.includes(raw.crown) ? "flat" : null;
+  if (own(FINISHES, raw.finish) && raw.finish !== "oak") d.finish = raw.finish;
   d.wallT = num(raw.wallT, WALL_T.min, WALL_T.max, WALL_T.def);
   d.ceiling = typeof raw.ceiling === "number" && raw.ceiling >= CEILING.min && raw.ceiling <= CEILING.max ? raw.ceiling : CEILING.def;
   const sl = raw.slope;
@@ -1277,6 +1297,7 @@ export function describeDesign(design) {
       ? `${layoutName(d)}. The room is ${inches(d.walls.back.width)} wide and ${inches(roomDepth(d))} deep`
       : `${layoutName(d)} closet, ${inches(d.walls.back.width)} wide`;
   lines.push(`${room}, with a ${inches(d.ceiling)} ceiling.`);
+  lines.push(`Cabinet color: ${finishText(d)}.`);
 
   let count = 0;
   for (const side of ["left", "right"]) {

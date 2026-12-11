@@ -7,7 +7,7 @@ import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer
 import { fmtIn } from "./units.js";
 import { hangClothes, shelfItems, shoePair, rug as decorRug, ottoman as decorOttoman } from "./decor.js";
 import { HEIGHT as H, TOE, T, DRAWER_ZONE, DEPTHS, cornerByCode, CROWNS } from "./catalog.js";
-import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, roomDepth, isWalk, ceilingAt, wallLength, ROOM_WALLS, ROOM_FLOORS, clashSet, crownPlan, isCustom, shapeWalls, shapeBox, insideCornerAt, insideShape, boxInShape, wallFrame, WALL_NAMES, picked } from "./design.js";
+import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, roomDepth, isWalk, ceilingAt, wallLength, ROOM_WALLS, ROOM_FLOORS, FINISHES, clashSet, crownPlan, isCustom, shapeWalls, shapeBox, insideCornerAt, insideShape, boxInShape, wallFrame, WALL_NAMES, picked } from "./design.js";
 
 // Dimension marks for one wall's run: every cabinet's two ends (gaps between them show as unlabelled
 // stretches), a width label over each cabinet, and the deepest cabinet.
@@ -493,6 +493,7 @@ export class ClosetScene {
 
   update(design, { doorsOpen = false, selected = null, sketch = false, drag = null } = {}) {
     this._clear();
+    this._finish(design);
     this.sketch = sketch;
     this.decor = design.room?.decor !== false;
     const walls = activeWalls(design);
@@ -1080,6 +1081,22 @@ export class ClosetScene {
       this.floorMats[id] = new THREE.MeshStandardMaterial({ map, roughness: f.grain ? 0.75 : 1 });
     }
     return this.floorMats[id];
+  }
+
+  // The cabinet color: wood colors keep a grain, solid colors are plain. Textures are made once per color.
+  _finish(design) {
+    const id = design.finish in FINISHES ? design.finish : "oak";
+    if (this.finishId === id) return;
+    this.finishId = id;
+    const f = FINISHES[id];
+    this.finishTex ||= {};
+    for (const [key, vertical] of [["oakV", true], ["oakH", false]]) {
+      const m = this.mat[key];
+      const map = f.grain ? (this.finishTex[id + key] ||= woodTexture(vertical, f.color)) : null;
+      if (m.map !== map) { m.map = map; m.needsUpdate = true; }
+      m.color.set(f.grain ? "#ffffff" : f.color);
+      m.roughness = f.grain ? 0.58 : 0.7;
+    }
   }
 
   // Walls are slabs `t` thick that grow outward, so the room keeps its inside size.
