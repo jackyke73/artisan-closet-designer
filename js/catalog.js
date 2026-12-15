@@ -39,6 +39,9 @@ function fullDoor(w, glass) {
   return [[`${p} PC${w}90-FD`, 1]];
 }
 const doorOverDrawers = (w, glass) => [[glass ? `GD PC${w}55.5` : `SO PC${w}55.5${w === 24 ? "-2D" : ""}`, 1]];
+// How many doors a cabinet has: one up to 24" wide, a pair from 27". Over drawers the pair starts
+// at 24" (Artisan's list: C2490-3DR is "2 doors", C2490-3GDR "2 glass doors").
+export const doorLeaves = (w, overDrawers) => ((overDrawers ? w >= 24 : w > 24) ? 2 : 1);
 // Three drawer faces, three boxes (one short, two tall) and a pair of rails per drawer.
 // The deep closets' boxes are 21" deep (Artisan), whatever the price list's description says.
 function drawers(w, d) {
@@ -290,25 +293,44 @@ export function customParts(w, d, c) {
 // same doors, drawers, shoe rack and the same number of shelves and rods as a catalog module is
 // ordered as that module, and moving a shelf never changes the price. Any other interior is
 // ordered part by part, one rod per rod drawn and one shelf board per shelf drawn after the one
-// that comes with the top and bottom kit, so adding a shelf or rod always adds its part.
+// that comes with the top and bottom kit. Artisan's drawer closets carry more shelf boards than
+// they draw, so an interior that has everything a catalog module has (the same doors, drawers and
+// shoe rack, and at least its shelves and rods) never gets fewer boards than that module, plus one
+// for each shelf drawn beyond it. That way adding a shelf or rod always adds its part.
 export function customOrder(w, d, c, from = null) {
-  const same = (look) => (look.doors || null) === (c.doors || null) && look.drawers === c.drawers && look.shoe === c.shoe
-    && look.shelves.length === c.shelves.length && look.rods.length === c.rods.length;
-  const fits = STYLES.filter((s) => s.depths.includes(d) && s.widths.includes(w) && same(customFromLook(s.look())));
+  // catalog modules of this size with the same doors, drawers and shoe rack
+  const family = STYLES.filter((s) => s.depths.includes(d) && s.widths.includes(w))
+    .map((s) => ({ s, look: customFromLook(s.look()) }))
+    .filter(({ look }) => (look.doors || null) === (c.doors || null) && look.drawers === c.drawers && look.shoe === c.shoe);
+  const fits = family.filter(({ look }) => look.shelves.length === c.shelves.length && look.rods.length === c.rods.length).map(({ s }) => s);
   const base = fits.find((s) => s.id === from) || fits[0];
-  return base ? base.parts(w, d) : customParts(w, d, c);
+  if (base) return base.parts(w, d);
+  const parts = customParts(w, d, c);
+  const board = shelf(w, d);
+  const least = Math.max(0, ...family
+    .filter(({ look }) => look.shelves.length <= c.shelves.length && look.rods.length <= c.rods.length)
+    .map(({ s, look }) => (s.parts(w, d).find(([p]) => p === board)?.[1] || 0) + c.shelves.length - look.shelves.length));
+  const row = parts.find(([p]) => p === board);
+  if (row) row[1] = Math.max(row[1], least);
+  else if (least) parts.splice(3, 0, [board, least]);
+  return parts;
 }
 
 export const customCode = (w, d) => `${moduleCode(w, d)}-CUSTOM`;
 
-export function customName(c) {
+// The shelves a custom interior's name counts: all but the fixed one over the drawers (B04 waits
+// for Artisan's answer; the text version lists the same ones, so the two always agree).
+export const namedShelves = (c) => c.shelves.filter((y) => !(c.drawers && y === DRAWER_TOP));
+
+// w is the cabinet's width: it decides whether the name says one door or a pair.
+export function customName(c, w) {
   const bits = [];
   const n = (k, one, many) => (k ? `${k} ${k === 1 ? one : many}` : "");
-  const shelves = c.shelves.filter((y) => !(c.drawers && y === DRAWER_TOP)).length;
+  const shelves = namedShelves(c).length;
   bits.push(n(c.rods.length, "rod", "rods"), n(shelves, "shelf", "shelves"));
   if (c.drawers) bits.push("3 drawers");
   if (c.shoe) bits.push("shoe rack");
-  if (c.doors) bits.push(`${c.doors} door${c.drawers ? "" : "s"}`);
+  if (c.doors) bits.push(`${c.doors} door${doorLeaves(w, c.drawers) === 1 ? "" : "s"}`);
   return `Custom: ${bits.filter(Boolean).join(", ") || "empty"}`;
 }
 

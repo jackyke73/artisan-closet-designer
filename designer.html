@@ -7,7 +7,8 @@
 <title>Closet Designer · Artisan Cabinets</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23141414'/><circle cx='22' cy='21' r='3.2' fill='%23e5322d'/><path d='M8 21V11h6v10' fill='none' stroke='%23fff' stroke-width='2.4'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- The font comes from Google and is loaded on the side (it only counts once it has arrived), so the page shows and starts even while Google does not answer. -->
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" id="fontCss">
 <link rel="stylesheet" href="css/app.css">
 <script type="importmap">
 { "imports": {
@@ -18,7 +19,7 @@
 </head>
 <body>
 <a class="skip" href="#panel">Skip to the room settings</a>
-<header class="top">
+<header class="top app-top">
   <a class="brand" href="https://artisancabinets.co">artisan.</a>
   <a class="product" href="./" title="About the closet designer">Closet Designer</a>
   <div class="undo">
@@ -82,6 +83,7 @@
     </fieldset>
     <div class="shots-field" id="shotsField"></div>
     <label>Notes<textarea name="notes" rows="3" placeholder="Ceiling height, door location, timing…"></textarea></label>
+    <div class="note-box" id="sendLong" role="alert" hidden></div>
     <div class="dlg-actions">
       <button type="button" class="btn ghost" id="printBtn">Download PDF</button>
       <button type="button" class="btn ghost" data-close>Cancel</button>
@@ -120,6 +122,7 @@
 <dialog id="libDlg" class="lib-dlg" aria-labelledby="libTitle">
   <h2 id="libTitle">My designs</h2>
   <div id="libBody"></div>
+  <p class="sr-only dlg-live" role="status" aria-live="polite"></p>
 </dialog>
 
 <dialog id="nameDlg" class="name-dlg" aria-labelledby="nameTitle">
@@ -170,6 +173,47 @@
 
 <div id="toast" class="toast" hidden aria-hidden="true"></div>
 <div id="live" class="sr-only" role="status" aria-live="polite"></div>
-<script type="module" src="js/app.js"></script>
+<div id="boot" class="boot" hidden>
+  <div class="boot-card" id="bootCard" role="alert" tabindex="-1">
+    <h2 id="bootTitle"></h2>
+    <p>Check your internet connection, then load the page again. If it still does not start, try another browser.</p>
+    <button type="button" class="btn primary" id="bootAgain">Load the page again</button>
+  </div>
+</div>
+<script type="module" src="js/app.js" id="appScript"></script>
+<script>
+  // Start-up watchdog. A plain script in old syntax on purpose: it has to run when js/app.js, or a file
+  // it imports (the 3D library comes from another server), does not. The designer has started once
+  // js/app.js has filled the side panel. The module script above runs after this one (modules wait for
+  // the page); bootEnd() is called when it has run, to its end or into an error, and when a file did not
+  // arrive; the timer covers a file that never answers. The slow note goes away by itself if the
+  // designer starts after all. Listeners, not onload/onerror attributes: a strict content security
+  // policy blocks those (README, hosting).
+  (function () {
+    var box = document.getElementById("boot"), again = document.getElementById("bootAgain");
+    function started() { return document.getElementById("panel").childElementCount > 0; }
+    // While the box is up the dead designer behind it can't be reached by keyboard or screen reader.
+    // Behind the sign-in screen (js/auth.js) it stays that way.
+    function behind(off) {
+      var els = document.querySelectorAll("body > header, body > main, body > .skip");
+      for (var i = 0; i < els.length; i++) els[i].inert = off;
+    }
+    function say(title) { document.getElementById("bootTitle").textContent = title; box.hidden = false; behind(true); document.getElementById("bootCard").focus(); }
+    var slow = setTimeout(function () { if (!started()) say("The designer is taking a long time to load."); }, 20000);
+    window.bootEnd = function () {
+      clearTimeout(slow);
+      if (!box.hidden) { box.hidden = true; if (!document.body.classList.contains("gated")) behind(false); }
+      if (!started()) { say("The designer could not start."); again.focus(); }
+    };
+    again.onclick = function () { location.reload(); };
+    var app = document.getElementById("appScript");
+    app.addEventListener("load", window.bootEnd);
+    app.addEventListener("error", window.bootEnd);
+    // The font is loaded on the side (media="print") and switched on once it has arrived.
+    var font = document.getElementById("fontCss");
+    function fontIn() { font.media = "all"; }
+    if (font.sheet) fontIn(); else font.addEventListener("load", fontIn);
+  })();
+</script>
 </body>
 </html>

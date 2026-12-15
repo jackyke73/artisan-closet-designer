@@ -2,7 +2,7 @@
 // DEMO: the list is kept in this browser, one list per signed-in email. At launch the two
 // storage functions at the bottom call Artisan's website instead; nothing else changes.
 // Everything above them is plain data, so it runs (and is tested) without a browser.
-import { decode, encode, totalPrice, lineItems, partsList, layoutName, isWalk, isCustom } from "./design.js";
+import { decode, encode, totalPrice, lineItems, partsList, layoutName, isWalk, isCustom, defaultDesign, fixPlaces } from "./design.js";
 
 export const MAX_DESIGNS = 24; // enough for a whole house, small enough to stay inside browser storage
 export const MAX_NAME = 40;
@@ -47,6 +47,52 @@ export const find = (lib, id) => lib.items.find((it) => it.id === id) || null;
 export const designOf = (item) => (item ? decode(item.hash) : null);
 export const sameDesign = (item, design) => !!item && item.hash === pack(design);
 
+// Has a design been worked on? Not while it has no cabinets, and not while it is still the sample
+// closet. The sample reads differently depending on how it got on screen (fresh from
+// defaultDesign(), placed by the editor, or back out of storage in another key order), so both
+// sides are written the same way before they are compared.
+const tidy = (design) => { const d = decode(encode(design)) || design; fixPlaces(d); return encode(d); };
+export const workedOn = (design) => lineItems(design).length > 0 && tidy(design) !== tidy(defaultDesign());
+// Nothing of the customer's is in it yet: the sample closet as it comes, or its room emptied
+// ("New design"). A room they have measured in is theirs, even before the first cabinet goes in,
+// so this is a narrower test than workedOn(): it decides what is worth putting aside for a link.
+const emptied = () => { const d = defaultDesign(); d.walls.back.modules = []; return d; };
+export const untouched = (design) => { const t = tidy(design); return t === tidy(defaultDesign()) || t === tidy(emptied()); };
+// The customer's own work, kept when they move on from it (another design, signing out): anything
+// but the sample closet or its empty room. A room measured in, with no cabinet yet, is theirs too:
+// it goes into My designs like any other (the list shows it as 0 modules, its tick box greyed out).
+export const ownWork = (design) => !!design && !untouched(design);
+
+// Is this saved entry the closet `design`? Usually the stored text says so at once. But a design
+// fresh from a link, or stored by an earlier version of the designer, has no cabinet places
+// written in it, and the editor writes them the moment it starts. So that the same closet is not
+// taken for two different ones, texts that differ are compared again written the editor's way.
+function sameAs(design) {
+  const hash = design ? pack(design) : null;
+  let mine = null; // worked out only when a text differs
+  return (item) => {
+    if (!item || !hash) return false;
+    if (item.hash === hash) return true;
+    const theirs = designOf(item);
+    return !!theirs && tidy(theirs) === (mine ??= tidy(design));
+  };
+}
+export const sameCloset = (item, design) => sameAs(design)(item);
+// The same test for two designs that are not in the list (the stored one and a link, say).
+export const sameWork = (a, b) => !!a && !!b && sameCloset({ hash: encode(a) }, b);
+
+// Which saved design a page that is starting has on screen. `lib.current` alone can't say: the
+// list and the stored design are kept apart, and saving a shared link, or a second tab, leaves
+// them out of step. It is the one marked open only if it really is `design`; failing that, and
+// only when `anyOther` (not for a link), a saved design with exactly that content: the one the
+// other tab had open.
+export function itemFor(lib, design, anyOther = false) {
+  const same = sameAs(design);
+  const open = find(lib, lib.current);
+  if (same(open)) return open;
+  return (anyOther && lib.items.find(same)) || null;
+}
+
 function newId(lib) {
   for (;;) {
     const id = Math.random().toString(36).slice(2, 12).padEnd(10, "0");
@@ -87,6 +133,42 @@ export function updateDesign(lib, id, design, now = new Date()) {
   return "changed";
 }
 
+// A page is starting, perhaps on a shared link (`link`, or null). `stored` is the closet this
+// browser was on, `aside` the one an earlier link put aside. Opening a link must never cost the
+// customer a closet of their own, so this says what has to be kept, without touching anything:
+//   keep    the closet that belongs behind "Back to my own design" (null: nothing does)
+//   extra   a second closet of theirs, which must join My designs because only one fits there
+//   noRoom  there is such a closet and the list is full: the link must not be opened at all
+// A closet is theirs when it is more than the sample closet or its empty room, or is a saved
+// design. The one put aside first stays behind the button: it is the one they have had longest
+// without it being in My designs, and the other is the one a switch of designs files anyway.
+export function linkPlan(lib, link, stored, aside) {
+  const theirs = (d) => !!d && (!untouched(d) || !!itemFor(lib, d, true));
+  const prior = theirs(aside) ? aside : null;
+  const before = link && theirs(stored) && !sameWork(stored, link) ? stored : null;
+  const extra = prior && before && !sameWork(prior, before) && !itemFor(lib, before, true) ? before : null;
+  return { keep: prior || before, extra, noRoom: !!extra && lib.items.length >= MAX_DESIGNS };
+}
+
+// The same, for a list that another tab may have changed. `seen` is the entry's text as this tab
+// last read or wrote it (null: nothing to compare with). When the entry is no longer that, the
+// other tab's work is never written over: "behind" when this tab has nothing new (the entry is
+// left alone), "clash" when it was changed in both (the caller keeps both, see forkDesign).
+export function syncDesign(lib, id, design, seen, now = new Date()) {
+  const item = find(lib, id);
+  if (!item) return "gone";
+  if (changedElsewhere(item, pack(design), seen)) return sameCloset({ hash: seen }, design) ? "behind" : "clash";
+  return updateDesign(lib, id, design, now);
+}
+// Has someone else changed this entry since this tab last read or wrote it (`seen`)? `hash` is
+// this tab's own closet as it would be stored. Only a real change counts: cabinet places written
+// in by the editor as it started are the same closet (see sameCloset), not somebody's work.
+function changedElsewhere(item, hash, seen) {
+  if (!seen || item.hash === seen || item.hash === hash) return false;
+  const was = decode(seen);
+  return !was || !sameCloset(item, was);
+}
+
 export function renameDesign(lib, id, name) {
   const item = find(lib, id);
   if (!item) return null;
@@ -123,6 +205,29 @@ export function forkDesign(lib, id, design, was, now = new Date()) {
   return copy;
 }
 
+// "Keep the original", for a list another tab may have changed. Normally that is forkDesign():
+// the entry goes back to how this tab opened it (`was`) and `design` becomes a copy. But when the
+// entry was changed elsewhere since this tab last read or wrote it (`seen`), that newer work is
+// not put back: it stays where it is, this tab's closet becomes a copy, and the closet as it was
+// first opened is added as one more copy when there is room (so all three are kept).
+// Returns { copy, original, elsewhere }, or null when the entry is gone or the list is full.
+export function keepApart(lib, id, design, was, seen, now = new Date()) {
+  const item = find(lib, id);
+  if (!item) return null;
+  if (!changedElsewhere(item, pack(design), seen)) {
+    const copy = forkDesign(lib, id, design, was, now);
+    return copy && { copy, original: item, elsewhere: false };
+  }
+  const copy = forkDesign(lib, id, design, item, now); // the entry itself is left exactly as it is
+  if (!copy) return null;
+  let original = null;
+  if (was?.hash && decode(was.hash) && !lib.items.some((it) => it.hash === was.hash) && lib.items.length < MAX_DESIGNS) {
+    original = { id: newId(lib), name: copyName(lib, item.name), hash: was.hash, updated: was.updated || now.toISOString() };
+    lib.items.splice(lib.items.indexOf(copy) + 1, 0, original);
+  }
+  return { copy, original, elsewhere: true };
+}
+
 export function removeDesign(lib, id) {
   const i = lib.items.findIndex((it) => it.id === id);
   if (i < 0) return false;
@@ -147,6 +252,13 @@ export function cardOf(item) {
     modules: items.filter((it) => !it.crown && it.module?.style !== "filler").length, // cabinets: not the crown, not filler strips
     total: totalPrice(design),
   };
+}
+
+// Which of the ticked designs can still go in a request: the ones still in the list that have a
+// cabinet. A closet that was deleted or emptied after it was ticked drops out.
+export function sendable(lib, ids) {
+  const want = new Set(ids);
+  return lib.items.filter((it) => want.has(it.id) && cardOf(it).modules > 0).map((it) => it.id);
 }
 
 // The request: the chosen designs, in list order, with one total and one parts list for all of them.
@@ -174,10 +286,27 @@ export function cartOf(lib, ids) {
 // LAUNCH: load and store the signed-in customer's list on Artisan's website here.
 const keyFor = (owner) => `${KEY}:${String(owner || "guest").trim().toLowerCase().slice(0, 254)}`;
 
-export function loadLibrary(owner, store = globalThis.localStorage) {
+// A browser that blocks site data throws on reading the property itself, before the try in the
+// two functions below is entered. Then there is no store, and the list lasts for the visit.
+const local = () => { try { return globalThis.localStorage; } catch { return null; } };
+
+export function loadLibrary(owner, store = local()) {
   try { return parseLibrary(store.getItem(keyFor(owner)) || ""); } catch { return emptyLibrary(); }
 }
 // Returns false when the browser would not keep it (private window, storage full).
-export function storeLibrary(owner, lib, store = globalThis.localStorage) {
+export function storeLibrary(owner, lib, store = local()) {
   try { store.setItem(keyFor(owner), JSON.stringify(lib)); return true; } catch { return false; }
+}
+// Has anyone but `owner` kept a list in this browser? A closet that was in the browser before
+// anyone signed in is known to be the customer's only when nobody else has (it was made before
+// the designer asked for a sign-in). When the browser can't say, the answer is yes.
+export function othersHere(owner, store = local()) {
+  try {
+    const mine = keyFor(owner), guest = keyFor(null);
+    for (let i = 0; i < store.length; i++) {
+      const k = store.key(i);
+      if (k?.startsWith(`${KEY}:`) && k !== mine && k !== guest) return true;
+    }
+    return false;
+  } catch { return true; }
 }

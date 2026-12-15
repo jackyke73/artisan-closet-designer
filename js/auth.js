@@ -26,16 +26,27 @@ const behind = (off) => document.querySelectorAll("body > header, body > main, b
 let gate = null;
 let sessionUser = null; // used when the browser won't keep anything
 // What the designer wants to hear about: onUser(user or null) when someone signs in or out,
-// onDesigns() when they pick "My designs" in the account menu.
+// onDesigns() when they pick "My designs" in the account menu, and beforeSignOut(signOut) when
+// "Sign out" is pressed (answering false holds the sign-out back).
 let hooks = {};
 export const signedIn = () => currentUser() || sessionUser;
 
 export function initAuth(listeners = {}) {
   hooks = listeners;
-  document.addEventListener("click", (e) => {
-    const el = $("#account");
-    if (el && !el.contains(e.target)) { const m = $(".acct-menu", el); if (m) m.hidden = true; }
-  });
+  // The account menu closes on a click elsewhere, when the keyboard moves on, and on Escape.
+  const shut = (refocus) => {
+    const el = $("#account"), menu = el && $(".acct-menu", el);
+    if (!menu || menu.hidden) return false;
+    menu.hidden = true;
+    $(".acct-btn", el).setAttribute("aria-expanded", "false");
+    if (refocus) $(".acct-btn", el).focus();
+    return true;
+  };
+  const elsewhere = (e) => { if (!$("#account")?.contains(e.target)) shut(); };
+  document.addEventListener("click", elsewhere);
+  document.addEventListener("focusin", elsewhere);
+  // (before the page's own Escape handlers, so one press closes the menu and nothing else)
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && shut(true)) e.stopPropagation(); }, true);
   const user = currentUser() || sessionUser;
   renderAccount(user);
   if (!SIGN_IN_REQUIRED || user) return;
@@ -52,13 +63,20 @@ function renderAccount(user) {
   const menu = $(".acct-menu", el);
   $(".acct-btn", el).onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; e.currentTarget.setAttribute("aria-expanded", !menu.hidden); };
   if (hooks.onDesigns) $("[data-designs]", el).onclick = () => { menu.hidden = true; $(".acct-btn", el).setAttribute("aria-expanded", "false"); hooks.onDesigns?.(); };
-  $("[data-signout]", el).onclick = () => {
+  const signOut = () => {
     try { localStorage.removeItem(USER_KEY); } catch { /* ignore */ }
     sessionUser = null;
     $("#sendForm")?.reset(); // the next person on this computer must not send as this one
     hooks.onUser?.(null);
     renderAccount(null);
     if (SIGN_IN_REQUIRED) showGate();
+  };
+  // The designer may be holding work it has no room to keep. It then answers false, says so on a
+  // screen that can still be read, and calls `signOut` itself later if the customer wants to go anyway.
+  $("[data-signout]", el).onclick = () => {
+    if (hooks.beforeSignOut?.(signOut) !== false) return signOut();
+    menu.hidden = true;
+    $(".acct-btn", el).setAttribute("aria-expanded", "false");
   };
   // fill in the send form for them
   const email = $('#sendForm [name="email"]');
@@ -86,7 +104,7 @@ function showGate() {
       <h2>Check your email</h2>
       <p>We sent a 6-digit code to <b data-to></b>. It expires in 10 minutes.</p>
       <form data-form="code" novalidate>
-        <label>Sign-in code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" required></label>
+        <label>Sign-in code<input name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" required></label>
         <p class="signin-err" role="alert" hidden></p>
         <button class="btn primary wide-btn">Sign in</button>
       </form>
@@ -107,6 +125,7 @@ function showGate() {
     email = emailForm.email.value.trim();
     if (!EMAIL.test(email)) return err(emailForm, "Enter a valid email address.");
     err(emailForm, "");
+    err(codeForm, ""); // a message about the last email or the last code doesn't belong to this one
     // LAUNCH: ask the sign-in service to email a code to `email` here.
     $("[data-to]", gate).textContent = email;
     step("code");

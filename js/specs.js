@@ -1,13 +1,14 @@
 // The facts about a cabinet, in words: for the card that appears when a style is pointed at
 // (a few facts) and the panel that opens when it is picked (all of them). Plain data, no DOM.
-import { STYLES, styleById, DEPTHS, HEIGHT, T, TOE, DRAWER_TOP, INSIDE_H } from "./catalog.js";
+import { STYLES, styleById, DEPTHS, HEIGHT, T, TOE, DRAWER_TOP, INSIDE_H, doorLeaves } from "./catalog.js";
 import { defaultDesign, moduleInfo, storageSummary } from "./design.js";
 
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const feet = (inches) => `${+(inches / 12).toFixed(1)} ft`;
 
 // What is inside, from a cabinet's look: ["2 hanging rods", "2 shelves", …].
-export function insideWords(look, w) {
+// `wMax` is the widest size when the words are for a whole style (the narrowest is `w`).
+export function insideWords(look, w, wMax = w) {
   if (look.filler) return ["A plain strip in the cabinet finish"];
   const out = [];
   const rods = (look.rods || []).length;
@@ -17,8 +18,9 @@ export function insideWords(look, w) {
   if (look.drawers) out.push("3 drawers");
   if (look.shoe) out.push("Shoe rack with 5 slanted shelves");
   if (look.doors) {
-    const n = w <= 24 ? 1 : 2; // one door up to 24" wide, a pair above that
-    out.push(`${count(n, look.doors === "glass" ? "glass door" : "solid oak door", look.doors === "glass" ? "glass doors" : "solid oak doors")}${look.drawers ? " above the drawers" : ""}`);
+    const n = doorLeaves(w, look.drawers), most = doorLeaves(wMax, look.drawers); // one door or a pair
+    const door = look.doors === "glass" ? "glass door" : "solid oak door";
+    out.push(`${n === most ? count(n, door, `${door}s`) : `${n} or ${most} ${door}s`}${look.drawers ? " above the drawers" : ""}`);
   }
   return out.length ? out : ["Open, no shelves"];
 }
@@ -60,11 +62,10 @@ export function styleSummary(styleId, depth) {
   if (!s || s.filler) return null;
   const at = s.depths.includes(depth) ? depth : s.depths[0];
   const prices = s.widths.map((w) => moduleInfo({ style: styleId, w, depth: at, hinge: "L" }).price);
-  const mid = s.widths[Math.floor(s.widths.length / 2)];
   return {
     name: s.name,
     group: s.group,
-    inside: insideWords(s.look(), mid),
+    inside: insideWords(s.look(), s.widths[0], s.widths[s.widths.length - 1]),
     widths: s.widths,
     depths: s.depths.map((k) => DEPTHS[k].label),
     from: Math.min(...prices),

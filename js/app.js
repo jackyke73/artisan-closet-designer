@@ -1,34 +1,93 @@
-import { CROWNS, STYLES, GROUPS, DEPTHS, WIDTHS, CORNERS, CORNER_INTERIORS, cornerByCode, styleById, allowedWidths, fillWidths, HEIGHT, FILLER_MIN, FILLER_MAX, clampFiller, customFromLook, normalizeCustom, customProblems, customLook, customParts, customCode, customName, SNAP, DRAWER_TOP, SHOE_TOP, TOE, T, CUSTOM_SHOE_WIDTHS, ROD_DROP, MIN_GAP, INSIDE_FLOOR, INSIDE_H } from "./catalog.js";
-import { clashSet, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, FINISHES, finishOf, finishText, madeToOrder, tidyOpening, tidyObstacle, fitOpenings, problemText, newProblems, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall, setRunLead, gapFillers, dragPreview, alongWall, fixPlaces, swapPlaces, picked, cornerFree, moveCorner, cornerOn } from "./design.js";
+import { CROWNS, STYLES, GROUPS, DEPTHS, WIDTHS, CORNERS, CORNER_INTERIORS, cornerByCode, styleById, allowedWidths, fillWidths, HEIGHT, FILLER_MIN, FILLER_MAX, clampFiller, customFromLook, normalizeCustom, customProblems, customLook, customParts, customCode, customName, SNAP, DRAWER_TOP, SHOE_TOP, TOE, T, CUSTOM_SHOE_WIDTHS, ROD_DROP, MIN_GAP, INSIDE_FLOOR, INSIDE_H, doorLeaves } from "./catalog.js";
+import { clashSet, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, DOORS_OFF, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, FINISHES, finishOf, finishText, madeToOrder, tidyOpening, tidyObstacle, fitOpenings, problemText, newProblems, decodeLink, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall, setRunLead, gapFillers, dragPreview, alongWall, fixPlaces, swapPlaces, picked, cornerFree, moveCorner, cornerOn } from "./design.js";
+import { keepPlaces, placeNew, fillRest, fitFiller } from "./design.js";
+import { keptFillRest, onlyTakenAway } from "./design.js";
 import { priceOf } from "./pricing.js";
 import { money, PRICES_ARE_SAMPLE } from "./pricing.js";
 import { elevationsHtml, drawModule, wallSvg } from "./elevation.js";
 import { planHtml } from "./plan.js";
 import { ClosetScene, VIEWS } from "./scene.js";
+import { NO_SCENE } from "./noscene.js";
 import { fmtIn } from "./units.js";
+import { turnedWall, moveArrows, cabinetKey, undoFromField, typedHeight, sameHeight, addHeight, fillerNote } from "./controls.js";
 import { moduleSpecs, styleSummary } from "./specs.js";
 import { record, recordVisit } from "./stats.js";
 import { initAuth, signedIn, SIGN_IN_REQUIRED } from "./auth.js";
 import { initOnboard, showWelcome, welcomed, startTour } from "./onboard.js";
-import { loadLibrary, storeLibrary, find, designOf, sameDesign, addDesign, updateDesign, renameDesign, copyDesign, forkDesign, removeDesign, cardOf, cartOf, suggestName, cleanName, MAX_DESIGNS } from "./library.js";
+import { loadLibrary, storeLibrary, find, designOf, sameWork, itemFor, linkPlan, syncDesign, keepApart, ownWork, othersHere, addDesign, renameDesign, copyDesign, forkDesign, removeDesign, cardOf, cartOf, sendable, suggestName, cleanName, MAX_DESIGNS } from "./library.js";
+import { mailtoMax } from "./mail.js";
+import { roomText, isModuleLine, designLink, requestProblems, planRequest } from "./request.js";
+import { messageBand, messageBottom, overtaken, openingWords, ESCAPE_FIRST } from "./messages.js";
 
 const SALES_EMAIL = "sales@artisancabinets.co";
 const STORE_KEY = "artisan-closet-design-v1";
 
 const $ = (sel, el = document) => el.querySelector(sel);
+const STAY = {}; // for toast(): a message that stays on screen until it is closed
+// For toast(): the moment a message with a button belongs to (overtaken() in js/messages.js):
+// designs opened and changes made since the page started. See the rule above toast().
+let opened = 0, changes = 0;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 // ---- state ------------------------------------------------------------------
-const fromHash = location.hash.length > 1 ? decode(location.hash.slice(1)) : null;
+const link = location.hash.length > 1 ? decodeLink(location.hash.slice(1)) : null;
+// Long enough to have been a design link (index.html passes links on by the same test), yet unreadable.
+const badLink = !link && location.hash.length > 40;
+const BAD_LINK = "This design link is incomplete, so the closet it was for could not be opened. Ask for the link to be sent again.";
 let saved = null;
 try { saved = decode(localStorage.getItem(STORE_KEY) || ""); } catch { /* private mode */ }
 // My designs: the saved closets of whoever is signed in (library.js). `lib.current` is the one open here.
 let owner = signedIn()?.email || null;
 let lib = loadLibrary(owner);
-const openItem = find(lib, lib.current);
+// Opening someone's link must not cost the customer a closet of their own. The one this browser
+// was on is put aside (OWN_KEY) and comes back with "Back to my own design" under the price.
+const OWN_KEY = `${STORE_KEY}-own`;
+function ownDesign() { try { return decode(localStorage.getItem(OWN_KEY) || ""); } catch { return null; } }
+// "Back to my own design" is offered only for a closet of the customer's: not for the sample closet
+// or its empty room, which the copy can become when another tab on that closet undoes its changes
+// (the copy is still kept in step, and the button comes back with the next change there).
+const ownBack = () => { const d = ownDesign(); return !!d && (ownWork(d) || !!itemFor(lib, d, true)); };
+// What has to be kept is decided in library.js (linkPlan): the closet that belongs behind the
+// button, and sometimes a second one (`extra`): the customer went on working after an earlier
+// link, so there are two closets of theirs and room for one behind the button. That one joins
+// My designs (end of this file). With My designs full there is no place for it, and then the link
+// is not opened: the closet being worked on stays on screen and a message says why.
+const aside0 = ownDesign();
+const { keep, extra, noRoom } = linkPlan(lib, link, saved, aside0);
+let fromHash = noRoom ? null : link;
+try { if (aside0 && !keep) localStorage.removeItem(OWN_KEY); } catch { /* private mode */ } // only the sample closet was aside: nothing to go back to
+// When the closet to put aside can't be stored (storage full or switched off), saying "Your own is
+// kept" would not be true, and the first change on the link would write over it. The link is not
+// opened then, as when My designs is full.
+let noKeep = false;
+if (fromHash && keep && keep !== aside0) {
+  try { localStorage.setItem(OWN_KEY, encode(keep)); } catch { noKeep = true; fromHash = null; }
+}
+// The closet this tab had on screen when a link was followed in it, if it went into My designs then
+// (the hashchange listener at the end of this file): the page that starts says so.
+const FILED_KEY = "artisan-closet-filed";
+let filedHere = "";
+try { filedHere = sessionStorage.getItem(FILED_KEY) || ""; sessionStorage.removeItem(FILED_KEY); } catch { /* private mode */ }
+const keptAside = !!fromHash && !!keep; // a link is on screen and a closet of the customer's waits behind the button
+// The closet on screen comes from the link, else from what this browser stored last, else from
+// the list. Which saved design it is (if any) is worked out from the closet itself, never taken
+// from `lib.current` alone: the two are stored apart and can be out of step (itemFor, library.js).
+const atStart = fromHash || saved || designOf(find(lib, lib.current)) || defaultDesign();
+// Which saved design the stored closet was, as the tab that stored it last had it (DOC_KEY, "" for
+// none, written with it: autosave and noteDoc). Taken while that entry still holds this closet, so
+// an unsaved closet that happens to match a saved one stays unsaved. Without it, or when that entry
+// has changed since, the closet is matched by what it is (itemFor).
+const DOC_KEY = `${STORE_KEY}-doc`;
+let docAt = null;
+try { docAt = localStorage.getItem(DOC_KEY); } catch { /* private mode */ }
+const startItem = () => {
+  if (fromHash || !saved || docAt === null) return itemFor(lib, atStart, !fromHash && !!saved);
+  const it = docAt ? find(lib, docAt) : null;
+  return it && sameWork(designOf(it), saved) ? it : docAt ? itemFor(lib, atStart, true) : null;
+};
 const ui = {
-  design: fromHash || saved || designOf(openItem) || defaultDesign(),
-  docId: openItem && (!fromHash || sameDesign(openItem, fromHash)) ? openItem.id : null, // the saved design being edited, if it is one
+  design: atStart,
+  docId: startItem()?.id ?? null, // the saved design being edited, if it really is one
   wall: "back",
   depth: "S",
   style: "2hr",
@@ -60,28 +119,80 @@ try { ui.mode = ["standard", "pro"].includes(localStorage.getItem(MODE_KEY)) ? l
 const pro = () => ui.mode === "pro";
 const MAX_SHOTS = 6;
 const TOUCH = matchMedia("(pointer: coarse)").matches;
-if (fromHash) history.replaceState(null, "", location.pathname);
-// Opening someone's link must not cost the customer their own saved design: keep it aside.
-const OWN_KEY = `${STORE_KEY}-own`;
-const openedLink = !!(fromHash && saved && encode(saved) !== encode(fromHash));
-if (openedLink) { try { localStorage.setItem(OWN_KEY, encode(saved)); } catch { /* private mode */ } }
+// A shared link stays in the address until the design is changed, so a reload (or a phone
+// bringing the tab back) shows it again. From the first change on, the stored design is the one
+// to come back to, and the link is taken out so it can't replace that.
+const linkText = fromHash ? location.hash : ""; // the link as it stands in the address, until the first change
+let linkIn = !!linkText;
+const dropLink = () => { linkIn = false; if (location.hash) history.replaceState(null, "", location.pathname); };
 let viaLink = !!fromHash && !ui.docId; // looking at someone's shared design
-function ownDesign() { try { return decode(localStorage.getItem(OWN_KEY) || ""); } catch { return null; } }
+// Every cabinet gets its place before anything is remembered (the first undo entry, the snapshot a
+// refused change goes back to, "has it been worked on"), so the first change moves nothing else.
+fixPlaces(ui.design);
+// A page that starts without a link, with nothing put aside or on the very closet that was put
+// aside, is showing the customer's own closet: there is nothing to go back to, so the button is
+// not offered on it. The copy is not removed (another tab may still be showing the link and
+// offering it): autosave() keeps it in step with this closet instead.
+const asideAtStart = ownDesign();
+let ownHere = !fromHash && (!asideAtStart || sameWork(asideAtStart, saved));
+// What this tab last had on screen as its own closet. The kept-aside copy is kept in step only while
+// it is that closet: when another tab has put a different closet there since (a link opened over a
+// newer version), it is that tab's to keep, and this tab must not write its own over it.
+let ownLast = encode(ui.design);
+// Every change stores the design on screen. From the first one on, that is what a reload comes
+// back to, so a shared link is taken out of the address (until then a reload shows the link again).
+// Pressing Save is not such a change: the stored design stays the customer's own closet until the
+// saved one is worked on, or a second link would put the first one aside in its place.
+// A browser that refuses (its storage is off or full) is not passed over in silence: someone who
+// never presses Save would otherwise learn at the next visit that nothing was kept.
+let unkept = false;    // the closet on screen could not be stored the last time
+let unkeptSaid = false;
+function autosave() {
+  const text = encode(D());
+  try {
+    localStorage.setItem(STORE_KEY, text);
+    try { localStorage.setItem(DOC_KEY, ui.docId || ""); } catch { /* the closet is stored: start-up then goes by what it is */ }
+    const kept = ownHere ? localStorage.getItem(OWN_KEY) : null;
+    if (kept !== null && (kept === ownLast || sameWork(decode(kept), decode(ownLast)))) localStorage.setItem(OWN_KEY, text);
+    ownLast = text;
+    unkept = false;
+  } catch {
+    unkept = true;
+    if (!unkeptSaid && !libWarned) {
+      unkeptSaid = true;
+      // after whatever the change itself has to say, and it stays until it is closed
+      setTimeout(() => toast("This browser isn’t keeping your closet (private window, or its storage is full). It lasts until you close or reload this tab.", STAY), 0);
+    }
+  }
+  dropLink();
+}
 
 let dragWarned = false;
-const scene = new ClosetScene($("#view3d"), {
-  onPick: (p, { add = false } = {}) => {
-    if (p?.corner) { ui.selected = null; ui.selCorner = p.wall; }
-    else pickModule(p, add);
-    render();
-  },
-  canDragCorner: (side) => cornerFree(D(), side === "left" ? "right" : "left"),
-  onMenu: (p, x, y) => (p ? openMenu(p, x, y) : closeMenu()),
-  onDrag: (from, x, z) => (from.corner ? { wall: dragCorner(from.wall, x), corner: true } : dragModule(from, x, z)),
-  onDragEnd: () => { dragWarned = false; if (mdrag) endModuleDrag(); else commit(); },
-  onMeasure: () => renderTools(),
-  onStep: () => renderTools(),
-});
+// Where the browser can’t start WebGL the 3D view is left out (noscene.js stands in for it) and the
+// designer opens on the front drawings: the price, the lists, the drawings and Send need no 3D.
+const scene = (() => {
+  try {
+    return new ClosetScene($("#view3d"), {
+      onPick: (p, { add = false } = {}) => {
+        if (p?.corner) { ui.selected = null; ui.selCorner = p.wall; }
+        else pickModule(p, add);
+        render();
+      },
+      canDragCorner: (side) => cornerFree(D(), side === "left" ? "right" : "left"),
+      onMenu: (p, x, y) => (p ? openMenu(p, x, y) : closeMenu()),
+      onDrag: (from, x, z) => (from.corner ? { wall: dragCorner(from.wall, x), corner: true } : dragModule(from, x, z)),
+      onDragEnd: () => { dragWarned = false; if (mdrag) endModuleDrag(); else commit(); },
+      onMeasure: () => renderTools(),
+      onStep: () => renderTools(),
+    });
+  } catch (err) {
+    console.warn("No 3D view:", err);
+    $("#view3d").replaceChildren();
+    return NO_SCENE;
+  }
+})();
+const NO_3D = "This browser can’t show the 3D view. Everything else works: the drawings, the price and Send.";
+if (scene === NO_SCENE) { ui.view = "elev"; $("#view3d").hidden = true; $("#elev").hidden = false; }
 
 // A corner unit only goes in a back corner, so dragging it moves it to whichever back corner the
 // pointer is nearer: across the middle of the back wall it jumps to the other one (two swap).
@@ -204,23 +315,44 @@ const walls = () => activeWalls(D());
 // right, so "left" and "right" would point opposite ways on the two side walls. They say back and
 // front instead, which reads the same in the plan, the drawings and the 3D view.
 const ends = (k) => (!isCustom(D()) && (k === "left" || k === "right")
-  ? { lo: "back", hi: "front", moveLo: "‹ Toward back", moveHi: "Toward front ›", fillLo: "+ Filler, back side", fillHi: "+ Filler, front side" }
-  : { lo: "left", hi: "right", moveLo: "‹ Move left", moveHi: "Move right ›", fillLo: "+ Filler left", fillHi: "+ Filler right" });
+  ? { lo: "back", hi: "front", moveLo: "Toward back", moveHi: "Toward front", fillLo: "+ Filler, back side", fillHi: "+ Filler, front side" }
+  : { lo: "left", hi: "right", moveLo: "Move left", moveHi: "Move right", fillLo: "+ Filler left", fillHi: "+ Filler right" });
+// A cabinet's two move buttons, in the list (`row`) or its menu, drawn in the order their arrows point and with
+// the arrow that matches the arrow key doing the same (moveArrows: on the left wall toward the front points left).
+const moveBtns = (k, i, n, row) => moveArrows(turnedWall(isCustom(D()), k)).map(({ act, glyph }) => {
+  const words = act === "left" ? ends(k).moveLo : ends(k).moveHi;
+  const off = (act === "left" ? i === 0 : i === n - 1) ? "disabled" : "";
+  return row ? `<button class="icon-btn" data-act="${act}" title="${words}" ${off}>${glyph}</button>`
+    : `<button data-cact="${act}" ${off}>${glyph === "‹" ? `‹ ${words}` : `${words} ›`}</button>`;
+}).join("\n        ");
 // Every change goes through commit(). A change that makes cabinets overlap is undone.
 const snap = () => JSON.stringify({ design: D(), selected: ui.selected, wall: ui.wall });
+// What commit() has just told the customer about the room change in hand ("Heads up: ...", a
+// window that was moved). A message that takes its place in the same moment (the offer to keep
+// the original, "changed in another tab") begins with it, so the warning is not lost.
+let headsUp = "";
+const withHeadsUp = (msg) => (headsUp ? `${headsUp}${/[.!?]$/.test(headsUp) ? "" : "."} ${msg}` : msg);
 let lastGood = null;
+let seen = null; // the picked cabinet and the wall tab as last drawn (JSON): what a refused change goes back to
 // Room changes (walls, ceiling, windows…) are kept with a warning; cabinet changes that clash are undone.
 function commit({ room = false } = {}) {
+  if (lastGood && !room) keepPlaces(JSON.parse(lastGood).design, D()); // a cabinet changed on one wall: the ones on the other walls stay where they stand
   fixPlaces(D()); // every cabinet keeps its place from now on, whatever happens to the others
   const moved = room ? fitOpenings(D()) : []; // a shorter wall keeps its windows and doors on it
   const before = lastGood ? collisions(JSON.parse(lastGood).design) : [];
   const fresh = newProblems(before, collisions(D()));
-  if (room && fresh.length) toast(`Heads up: ${problemText(fresh[0])}`);
-  else if (moved.length) toast(`${moved[0][0].toUpperCase()}${moved[0].slice(1)} was moved or narrowed${moved.length > 1 ? `, with ${moved.length - 1} more,` : ""} to stay on its wall.`);
+  headsUp = "";
+  // cabinets only taken away: kept like a room change, with what is still wrong said (onlyTakenAway)
+  if (fresh.length && (room || (lastGood && onlyTakenAway(JSON.parse(lastGood).design, D())))) toast(headsUp = `Heads up: ${problemText(fresh[0])}`);
+  else if (moved.length) toast(headsUp = `${moved[0][0].toUpperCase()}${moved[0].slice(1)} was moved or narrowed${moved.length > 1 ? `, with ${moved.length - 1} more,` : ""} to stay on its wall.`);
   else if (lastGood && fresh.length) {
     const s = JSON.parse(lastGood);
-    ui.design = s.design; // keep the wall tab the customer is on
-    const sel = s.selected;
+    ui.design = s.design;
+    // Back to what was on screen before this change was tried: the cabinet picked then and its wall tab.
+    // (Not the ones kept with the last accepted change: the customer may have picked another since.)
+    const was = JSON.parse(seen || lastGood);
+    if (walls().includes(was.wall)) ui.wall = was.wall;
+    const sel = was.selected;
     ui.selected = sel && ui.design.walls[sel.wall]?.modules[sel.index] ? sel : null;
     render();
     ui.say = null;
@@ -230,12 +362,14 @@ function commit({ room = false } = {}) {
   }
   lastGood = snap();
   remember();
-  try { localStorage.setItem(STORE_KEY, encode(D())); } catch { /* ignore */ }
+  momentPassed();
+  autosave();
   syncDoc();
   render();
   if (ui.say) announce(ui.say);
   ui.say = null;
   offerOriginal();
+  headsUp = "";
   return true;
 }
 
@@ -246,6 +380,7 @@ const FOCUS_ROOTS = ["#panel", "#summary", "#tools", "#ctx", "#ivBody", "#shotsF
 const focusSig = (el) => [el.tagName, el.id, el.name || "", ...Object.entries(el.dataset).map(([k, v]) => `${k}=${v}`).sort()].join("|");
 const focusKeys = (el) => [el.tagName, ...Object.keys(el.dataset).sort()].join("|");
 const canFocus = (el) => !el.disabled && el.getClientRects().length > 0;
+let listed = [];      // the cabinets in the list as last drawn, in row order, so the keyboard can follow one
 let lastTab = null;   // a Tab press that a redraw may interrupt
 let lastFocus = null; // the control that had the keyboard last
 document.addEventListener("keydown", (e) => { if (e.key === "Tab") lastTab = { back: e.shiftKey, at: performance.now() }; }, true);
@@ -253,26 +388,42 @@ document.addEventListener("focusin", (e) => { lastFocus = e.target; }, true);
 const tabbing = () => !!lastTab && performance.now() - lastTab.at < 80;
 function focusMark() {
   let el = document.activeElement;
-  const rootOf = (x) => x && FOCUS_ROOTS.map((s) => $(s)).find((r) => r && r.contains(x) && r !== x);
   if (!rootOf(el) && tabbing() && lastFocus?.isConnected) el = lastFocus; // a change that fired as Tab left the field
+  return markOf(el);
+}
+const rootOf = (x) => x && FOCUS_ROOTS.map((s) => $(s)).find((r) => r && r.contains(x) && r !== x);
+function markOf(el) {
   const root = rootOf(el);
   if (!root) return null;
   const sig = focusSig(el), keys = focusKeys(el);
   const all = [...root.querySelectorAll(el.tagName)];
   const row = el.closest(".mods li");
-  return { root, sig, keys, tag: el.tagName, n: all.filter((x) => focusSig(x) === sig).indexOf(el), m: all.filter((x) => focusKeys(x) === keys).indexOf(el), row: row ? +row.dataset.index : null };
+  return { root, sig, keys, tag: el.tagName, n: all.filter((x) => focusSig(x) === sig).indexOf(el), m: all.filter((x) => focusKeys(x) === keys).indexOf(el), row: row ? +row.dataset.index : null, cab: row ? listed[+row.dataset.index] : null,
+    del: el.matches(".del"), kin: all.filter((x) => focusKeys(x) === keys).length }; // kin: how many of its kind, to tell when one was removed
 }
 function focusTarget(mark) {
   const { root } = mark;
   let scope = root;
   if (mark.row != null) { // a control in a cabinet's row follows that cabinet
     const rows = [...root.querySelectorAll(".mods li")];
-    scope = root.querySelector(".mods li.sel") || rows[Math.min(mark.row, rows.length - 1)] || null;
+    const at = listed.indexOf(mark.cab); // its row now; -1 when it is gone or the design was put back (undo, a refused change)
+    scope = rows[at >= 0 ? at : Math.min(mark.row, rows.length - 1)] || null;
     if (!scope) return root.querySelector("#addBtn");
+    // its cabinet was just removed: a button of the next cabinet, never its Remove, nor a list or a field,
+    // where a letter or a digit pressed next would change that cabinet
+    if (at < 0 && mark.sig.includes("act=remove")) return [...scope.querySelectorAll('button[data-act="interior"], button[data-act="more"]')].find(canFocus) || root.querySelector("#addBtn");
   }
   const all = [...scope.querySelectorAll(mark.tag)];
   const exact = all.filter((x) => focusSig(x) === mark.sig);
   const loose = all.filter((x) => focusKeys(x) === mark.keys);
+  if (mark.del && mark.row == null && loose.length < mark.kin) {
+    // a window, door, column, soffit, shelf or rod was removed with its x: the next one's (or else the one
+    // before's) own field, never its Remove; with none left, the button that adds one
+    const item = (exact[Math.min(mark.n, exact.length - 1)] || loose[loose.length - 1])?.closest(".orow, .iv-item");
+    const to = item && [...item.querySelectorAll("input"), ...item.querySelectorAll("select")].find(canFocus);
+    const add = [...scope.querySelectorAll(mark.sig.includes("k=rods") ? '[data-iv="add"][data-k="rods"]' : mark.keys.includes("delob") ? "[data-addob]" : '.add-room button, [data-iv="add"]')].find(canFocus);
+    if (to || add) return to || add;
+  }
   const el = exact[Math.min(scope === root ? mark.n : 0, exact.length - 1)] || loose[Math.min(mark.m, loose.length - 1)];
   if (el && canFocus(el)) return el;
   // the same control is gone or switched off: the nearest one that works
@@ -306,11 +457,42 @@ function keepFocus(draw) {
   draw();
   focusBack(mark);
 }
+// A press that a redraw swallowed. Pressing a control takes the keyboard out of a number field
+// that was being typed in. That commits the number and redraws the panel while the button is
+// still down, so the control under the pointer is replaced: the browser has nothing left to
+// click, sends no click, and nothing gets the keyboard. The press then goes to the same control
+// in the redrawn panel. A control that is still there when the button comes up is the browser's.
+let pressed = null;   // { el, mark, x, y, t }: the control the pointer went down on
+let replayedAt = -Infinity; // when a press was last handed on: a click the browser sends for that same press is dropped
+const sameControl = (mark) => { // that very control after a redraw, never a neighbour
+  const el = [...mark.root.querySelectorAll(mark.tag)].filter((x) => focusSig(x) === mark.sig)[mark.n];
+  const row = el?.closest(".mods li");
+  return el && canFocus(el) && (row ? +row.dataset.index : null) === mark.row ? el : null;
+};
+document.addEventListener("pointerdown", (e) => {
+  pressed = null;
+  if (!e.isPrimary || e.button !== 0) return;
+  const el = e.target.closest?.("label")?.control || e.target.closest?.("button, input, select, textarea, summary, .mods li");
+  const mark = el && markOf(el);
+  if (mark) pressed = { el, mark, x: e.clientX, y: e.clientY, t: e.timeStamp };
+}, true);
+document.addEventListener("mouseup", (e) => {
+  const p = pressed;
+  pressed = null;
+  if (!p || p.el.isConnected || e.timeStamp - p.t > 3000 || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) return;
+  const el = sameControl(p.mark);
+  if (!el) return;
+  replayedAt = e.timeStamp;
+  el.focus({ preventScroll: true });
+  if (!el.matches("select, textarea, input:not([type=checkbox], [type=radio])")) el.click();
+}, true);
+document.addEventListener("click", (e) => { if (e.isTrusted && e.timeStamp - replayedAt < 50) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
 
-// Spoken updates. Messages from one action are read together.
+// Spoken updates. Messages from one action are read together. While a window is open a screen
+// reader hears nothing outside it, so a window that speaks (My designs) has a live region of its own.
 let spoken = [];
 function announce(msg) {
-  if (!spoken.length) setTimeout(() => { const el = $("#live"); el.textContent = ""; el.textContent = spoken.join(" "); spoken = []; }, 60);
+  if (!spoken.length) setTimeout(() => { const el = $("dialog[open] .dlg-live") || $("#live"); el.textContent = ""; el.textContent = spoken.join(" "); spoken = []; }, 60);
   if (!spoken.includes(msg)) spoken.push(msg);
 }
 
@@ -321,7 +503,10 @@ function polish(root) {
   root.querySelectorAll(".mods li").forEach((li) => {
     const code = li.querySelector(".meta b")?.firstChild?.textContent.trim() || "cabinet";
     if (li.classList.contains("sel")) li.setAttribute("aria-current", "true");
-    li.querySelectorAll("button[data-act]").forEach((b) => b.setAttribute("aria-label", `${b.title || b.textContent.trim()}: ${code}`));
+    li.querySelectorAll("button[data-act]").forEach((b) => {
+      const text = b.textContent.trim().replace(/…$/, ""); // the words on the button come first; its title stays as the tooltip and description
+      b.setAttribute("aria-label", `${text.length > 1 ? text : b.title || text}: ${code}`);
+    });
     li.querySelector('select[data-act="style"]')?.setAttribute("aria-label", `Style of ${code}`);
     li.querySelector('select[data-act="width"]')?.setAttribute("aria-label", `Width of ${code}, inches`);
   });
@@ -356,15 +541,26 @@ function travel(step) {
   const i = hist.at + step;
   if (i < 0 || i >= hist.list.length) return;
   hist.at = i;
-  ui.design = JSON.parse(hist.list[i]);
+  const key = document.activeElement; // the Undo or Redo button, when it was pressed from the keyboard
+  // The picked cabinet stays picked only when this step leaves its wall's cabinets in the same order:
+  // as many as before, and at most one of them changed (its width, style or interior). After a step
+  // that adds, removes or reorders cabinets the same number would point at a different cabinet.
   const sel = ui.selected;
-  if (sel && !ui.design.walls[sel.wall]?.modules[sel.index]) ui.selected = null;
+  const row = (d) => (sel && d.walls[sel.wall]?.modules || []).map(({ pos, ...m }) => JSON.stringify(m));
+  const was = row(D());
+  ui.design = JSON.parse(hist.list[i]);
+  const now = row(D());
+  if (sel && (now.length !== was.length || now.filter((m, j) => m !== was[j]).length > 1)) ui.selected = null;
   if (!walls().includes(ui.wall)) ui.wall = walls()[0];
   lastGood = snap();
-  try { localStorage.setItem(STORE_KEY, encode(D())); } catch { /* ignore */ }
+  momentPassed();
+  autosave();
   syncDoc();
   closeMenu();
   render();
+  // At the last step back (or forward) the button greys out, and a greyed-out button can't keep the
+  // keyboard: it goes to the other one, so it is not dropped to the top of the page.
+  if (key?.disabled && (key.id === "undoBtn" || key.id === "redoBtn")) $(key.id === "undoBtn" ? "#redoBtn" : "#undoBtn").focus();
   toast(step < 0 ? "Undone" : "Redone");
 }
 $("#undoBtn").addEventListener("click", () => travel(-1));
@@ -379,48 +575,135 @@ let baseline = encode(ui.design); // the design as it was opened, to tell whethe
 // opened and carry on in a copy. `kept` is the entry as opened ({ hash, updated }) until then.
 const openedAs = (id) => { const it = find(lib, id); return it ? { hash: it.hash, updated: it.updated } : null; };
 let kept = ui.docId ? openedAs(ui.docId) : null;
+// The open saved design as this tab last read or wrote it ({ id, hash }), so that syncDoc() can
+// tell when another tab has changed it since.
+const readAs = (l, id) => { const it = find(l, id); return it ? { id: it.id, hash: it.hash } : null; };
+let synced = readAs(lib, ui.docId);
 let memLib = null;                // the list, when the browser refuses to keep it (private window, storage full)
+const memLibs = new Map();        // such lists of people who signed out of this tab: "until you close this tab" holds for them too
 let libWarned = false;
 const freshLib = () => (memLib ? JSON.parse(JSON.stringify(memLib)) : loadLibrary(owner));
 // Every change re-reads the list first, so a second tab can't wipe out what this one saved.
 function saveLib(change) {
   const fresh = freshLib();
   const before = JSON.stringify(fresh);
+  const doc = ui.docId;
   const out = change?.(fresh);
   if (ui.docId && !find(fresh, ui.docId)) ui.docId = null; // deleted somewhere else: carry on as an unsaved design
+  if (ui.docId !== doc) { synced = readAs(fresh, ui.docId); noteDoc(); } // an entry this tab has just made, or lost
   fresh.current = ui.docId;
   lib = fresh;
   if (JSON.stringify(fresh) === before) return out;
+  momentPassed(); // a message about My designs as it was is put away (rule 2, above toast())
   if (memLib || !storeLibrary(owner, fresh)) {
     memLib = fresh;
     if (!libWarned) { libWarned = true; toast("This browser isn’t keeping saved designs (private window, or its storage is full). They last until you close this tab."); }
   }
   return out;
 }
-const syncDoc = () => saveLib((l) => { if (ui.docId) updateDesign(l, ui.docId, D()); });
+// The stored closet is this tab's (Save, a copy, a closet filed): which saved design it now is (see DOC_KEY).
+function noteDoc() {
+  try { if (localStorage.getItem(STORE_KEY) === encode(D())) localStorage.setItem(DOC_KEY, ui.docId || ""); } catch { /* private mode */ }
+}
+// Keep the open saved design up to date. If another tab has changed it since this one read it,
+// that work is never written over: with nothing new here the entry is left alone, and when it was
+// changed here too, both are kept, this tab's as a copy (as an unsaved closet if the list is full).
+function syncDoc() {
+  let clash = null;
+  saveLib((l) => {
+    const item = find(l, ui.docId);
+    if (!item) return;
+    const how = syncDesign(l, item.id, D(), synced && synced.id === item.id ? synced.hash : null);
+    if (how === "behind") return;
+    if (how !== "clash") { synced = { id: item.id, hash: item.hash }; return; }
+    const copy = forkDesign(l, item.id, D(), item);
+    ui.docId = copy ? copy.id : null;
+    clash = { name: item.name, copy };
+  });
+  if (!clash) return;
+  kept = null;
+  baseline = encode(D());
+  const base = clash.copy
+    ? `“${clash.name}” was changed in another tab. To keep both, your version here is now “${clash.copy.name}”.`
+    : `“${clash.name}” was changed in another tab and My designs is full (${MAX_DESIGNS}), so your version here is an unsaved closet now.`;
+  const msg = withHeadsUp(base);
+  const warned = msg.slice(0, msg.length - base.length).trim(); // said already by commit(): not read out twice
+  setTimeout(() => toast(msg, { heard: warned }), 0); // after whatever the change itself has to say; stays until closed, as STAY
+}
 
 // Leaving a design never loses it: one that has been worked on but not saved joins the list by itself.
-// Returns false (and says why) only when the list is full.
+// Returns false (and says why, unless `quiet`) only when the list is full.
 let keptName = "";
-function leaveDesign() {
+// The closet on screen is such a one: not saved, worked on, and not a shared design just looked at.
+// (A room measured in with no cabinet yet counts: ownWork in library.js.)
+const unsavedWork = () => !ui.docId && ownWork(D()) && (!viaLink || encode(D()) !== baseline);
+function leaveDesign(quiet = false) {
   keptName = "";
   if (ui.docId) { syncDoc(); return true; }
-  const now = encode(D());
-  const worked = lineItems(D()).length > 0 && now !== encode(defaultDesign()) && (!viaLink || now !== baseline);
-  if (!worked) return true;
+  if (!unsavedWork()) return true;
   const item = saveLib((l) => { const it = addDesign(l, D(), suggestName(l, D())); if (it) ui.docId = it.id; return it; });
-  if (!item) { libSay(`My designs is full (${MAX_DESIGNS}). Delete one to make room first.`); return false; }
+  if (!item) { if (!quiet) libSay(`My designs is full (${MAX_DESIGNS}). Delete one to make room first.`); return false; }
   keptName = item.name;
   return true;
 }
-const keptNote = () => (keptName ? ` The closet you were working on is in My designs as “${keptName}”.` : "");
+// (When the browser refused to store the list, the closet is only in this tab's copy of it: say so.)
+const filedNote = (name) => ` The closet you were working on is in My designs as “${name}”${memLib ? ", kept until you close this tab: this browser isn’t saving designs" : ""}.`;
+const keptNote = () => (keptName ? filedNote(keptName) : "");
+// The saved design that the closet put aside is, if it is one: the one noted when the link opened
+// (`aside`), while it still is that closet; failing that, any saved design with exactly that content.
+const asideItem = (l, own) => (own ? itemFor({ ...l, current: l.aside }, own, true) : null);
+// The design put aside when a shared link opened belongs to whoever is signed in. When they sign
+// out it goes into their list (unless it is there already), so the next person on this browser
+// is never offered it as "my own design". Returns its entry in the list, if it has one now.
+// (Only for switchOwner: the closet on screen is NOT this design, so ui.docId is left alone.)
+function fileOwn() {
+  const own = ownDesign();
+  try { localStorage.removeItem(OWN_KEY); } catch { /* ignore */ }
+  if (!own && !lib.aside) return null;
+  return saveLib((l) => {
+    const mine = (own ? asideItem(l, own) : find(l, l.aside)) || (ownWork(own) ? addDesign(l, own, suggestName(l, own)) : null);
+    l.aside = null;
+    return mine;
+  });
+}
+// Signing out files the closet on screen and the one put aside (see switchOwner). With My designs
+// full that can't be done, and the sign-in screen would come down over a closet that is about to
+// be dropped. So this looks first, changing nothing: if there is no room the sign-out waits, and
+// the customer makes room or says to sign out without it.
+function beforeSignOut(signOut) {
+  const l = freshLib(), own = ownDesign();
+  const screen = unsavedWork();
+  const aside = ownWork(own) && !asideItem(l, own) && !(screen && sameWork(own, D()));
+  const room = MAX_DESIGNS - l.items.length;
+  const behind = "the design waiting behind “Back to my own design”";
+  if ((screen ? 1 : 0) + (aside ? 1 : 0) <= room) {
+    // There is room in the list, but will the browser store it? (Its storage can be full while
+    // the list is not.) Tried with them added, and put back at once. A list already kept only in
+    // this tab's memory was warned about, and keeps them until the tab closes.
+    if ((!screen && !aside) || memLib) return true;
+    const trial = JSON.parse(JSON.stringify(l));
+    if (screen) addDesign(trial, D(), suggestName(trial, D()));
+    if (aside) addDesign(trial, own, suggestName(trial, own));
+    if (storeLibrary(owner, trial)) { storeLibrary(owner, l); return true; }
+    const what = screen && aside ? `the closet on screen and ${behind}` : screen ? "the closet on screen" : behind;
+    toast(`This browser’s storage is full, so ${what} can’t be saved in My designs: after signing out, ${screen && aside ? "they" : "it"} would last only until you close this tab. Delete a design to make room first, or sign out anyway.`, { label: "Sign out anyway", run: signOut, scope: "change" });
+    return false;
+  }
+  const what = screen && room > 0 ? behind : screen && aside ? `the closet on screen and ${behind}` : screen ? "the closet on screen" : behind;
+  const it = screen && aside && room < 1 ? "them" : "it";
+  toast(`My designs is full (${MAX_DESIGNS}), so ${what} can’t be kept in it. Delete a design to make room first, or sign out without ${it}.`, { label: `Sign out without ${it}`, run: signOut, scope: "change" });
+  return false;
+}
 
 function loadDesign(design, id) {
   const was = openedAs(id);
+  opened++; // another design: a message with a button about the last one is put away at commit()
   ui.design = design;
   ui.docId = id;
+  synced = was ? { id, hash: was.hash } : null;
   ui.selected = null;
   ui.shots = []; ui.m2 = {}; ui.m2pend = null; ui.vb = {}; // views, measurements and zoom belonged to the old design
+  scene.clearMeasures();
   if (!walls().includes(ui.wall)) ui.wall = walls()[0];
   hist.list = []; hist.at = -1; // so does the undo history: undo must never write one design over another
   lastGood = null;              // take it as it was saved
@@ -436,18 +719,40 @@ function offerOriginal() {
   if (!kept || !item || encode(D()) === baseline) return;
   const was = kept;
   kept = null;
-  toast(`Your changes are saving to “${item.name}”.`, { label: "Keep the original", run: () => keepOriginal(was) });
+  // After the handler that made the change has said its own piece (it is still read out), so
+  // the offer is the message that stays on screen. A warning about the room goes with it.
+  // If the handler says something of its own after the change, neither is lost: a plain message
+  // (a size it corrected, the custom room's cabinets left out, the parts list updated) begins the
+  // offer; one with a button of its own (what a custom room left out, with Undo) or one that stays
+  // keeps the screen, and the offer is made at the next change instead.
+  // (In a browser that isn't keeping anything they are not being saved: the words say what is true.)
+  const base = memLib ? `Your changes go into “${item.name}”, kept until you close this tab.` : `Your changes are saving to “${item.name}”.`;
+  const msg = withHeadsUp(base);
+  const warned = msg.slice(0, msg.length - base.length).trim(); // the warning, said already by commit()
+  const said = toastSeq, early = toastSeq > 0 && lastSaid.turn === turnNow() && lastSaid.msg !== headsUp; // the handler spoke before commit()
+  setTimeout(() => {
+    const offer = { label: "Keep the original", run: () => keepOriginal(was), scope: "design", keep: was };
+    if (toastSeq === said && !early) return toast(msg, { ...offer, heard: warned });
+    if (lastSaid.button) { kept = was; return; }
+    const first = `${lastSaid.msg}${/[.!?]$/.test(lastSaid.msg) ? "" : "."}`;
+    toast(`${first} ${msg}`, { ...offer, heard: `${first} ${warned}`.trim() });
+  }, 0);
 }
 // Put the saved design back as it was opened, and carry on with the changes in a copy.
 function keepOriginal(was) {
   const from = docItem();
   if (!from) return toast("That design is no longer in your list.");
-  const copy = saveLib((l) => { const c = forkDesign(l, ui.docId, D(), was); if (c) ui.docId = c.id; return c; });
-  if (!copy) return toast(`My designs is full (${MAX_DESIGNS}). Delete one to make room first.`);
+  // (The list is read again first. If another tab has saved newer work into this design since,
+  // that work stays: see keepApart in library.js.)
+  const out = saveLib((l) => { const o = keepApart(l, ui.docId, D(), was, synced && synced.id === ui.docId ? synced.hash : null); if (o) ui.docId = o.copy.id; return o; });
+  if (!ui.docId) return toast("That design is no longer in your list.");
+  if (!out) { kept = was; return toast(`My designs is full (${MAX_DESIGNS}). Delete one to make room first.`); } // the offer is made again at a later change
+  kept = null; // the copy is new: there is no original of it to keep
   baseline = encode(D());
   render();
   if (libOpen()) renderLib();
-  toast(`“${from.name}” is back as it was. Your changes are in “${copy.name}”.`);
+  if (!out.elsewhere) return toast(`“${from.name}” is back as it was. Your changes are in “${out.copy.name}”.`);
+  toast(`“${from.name}” was changed in another tab since, so it was left as it is there. Your changes are in “${out.copy.name}”${out.original ? `, and the closet as you first opened it is “${out.original.name}”` : ""}.`, STAY);
 }
 // Save a copy of the open design and carry on in the copy; the one it came from stays as it is.
 function saveCopy() {
@@ -500,14 +805,20 @@ $("#nameForm").addEventListener("submit", (e) => {
   $("#nameDlg").close();
   if (naming.id) {
     const item = saveLib((l) => renameDesign(l, naming.id, name));
+    // An offer on screen names the design by its old name: it is put away and made again, with the new one, at the next change.
+    if (item && naming.id === ui.docId && toastOn?.keep) { kept = kept || toastOn.keep; hideToast(); }
     libSay(item ? `Renamed to “${item.name}”.` : "That design is no longer in your list.");
   } else {
     const item = saveLib((l) => { const it = addDesign(l, D(), name); if (it) ui.docId = it.id; return it; });
     if (item) {
+      // Nothing else is written: the stored design and the address stay as they are until the
+      // saved closet is changed (see autosave). A reload shows the link again, as this saved design.
       viaLink = false; baseline = encode(D()); kept = null;
       record("save", { layout: layoutName(D()), total: totalPrice(D()), modules: lineItems(D()).filter(isModuleLine).length });
     }
-    libSay(item ? `Saved as “${item.name}”. Your changes now save by themselves.` : `My designs is full (${MAX_DESIGNS}). Delete one to make room first.`);
+    libSay(!item ? `My designs is full (${MAX_DESIGNS}). Delete one to make room first.`
+      : memLib ? `Kept as “${item.name}” until you close this tab: this browser isn’t saving designs.`
+      : `Saved as “${item.name}”. Your changes now save by themselves.`);
   }
   naming = null;
   render();
@@ -533,7 +844,8 @@ function openLib() {
 function renderLib() { keepFocus(drawLib); }
 function drawLib() {
   const cards = lib.items.map(cardOf);
-  for (const id of [...cart]) if (!find(lib, id)) cart.delete(id);
+  const still = sendable(lib, [...cart]); // an emptied closet's box is greyed out, so it could not be unticked by hand
+  for (const id of [...cart]) if (!still.includes(id)) cart.delete(id);
   for (const h of [...thumbs.keys()]) if (!cards.some((c) => c.hash === h)) thumbs.delete(h);
   const missing = cards.filter((c) => !thumbs.has(c.hash));
   if (missing.length) {
@@ -788,6 +1100,7 @@ $("#drawDlg").addEventListener("click", (e) => {
     ui.selected = null;
     ui.wall = walls()[0];
     ui.m2 = {}; ui.m2pend = null; ui.vb = {};
+    scene.clearMeasures();
     commit({ room: true });
     record("draw", { walls: draw.closed.length });
     return toast(`Your room is drawn: ${draw.closed.length} walls.${hadCabinets ? " Undo brings back the old room and its cabinets." : " Tick the walls that get cabinets, and move the door if it’s in the wrong place."}`);
@@ -802,7 +1115,9 @@ $("#drawForm").addEventListener("submit", (e) => {
   const started = draw.pts.length > 0;
   if (!started) draw.pts.push([0, 0]);
   const last = draw.pts[draw.pts.length - 1], v = DIRS[draw.dir].v;
-  if (!drawAddPoint([last[0] + v[0] * len, last[1] + v[1] * len]) && !started) draw.pts.pop();
+  const p = [last[0] + v[0] * len, last[1] + v[1] * len], first = draw.pts[0];
+  if (draw.pts.length >= 3 && p[0] === first[0] && p[1] === first[1]) drawShut(); // back on the first corner: that closes the room, as a click there does
+  else if (!drawAddPoint(p) && !started) draw.pts.pop();
   keepFocusIn("#drawDlg", renderDraw);
 });
 // Redraw part of a window without losing the keyboard: the same button gets the focus back.
@@ -820,17 +1135,70 @@ function keepFocusIn(sel, drawFn) {
 function switchOwner(user) {
   const next = user?.email || null;
   if ((next || "").toLowerCase() === (owner || "").toLowerCase()) return;
+  const leaving = owner; // null when nobody was signed in (the sign-in screen was up)
   const hadDoc = !!ui.docId;
-  leaveDesign();
+  // Signing in over a closet that was in this browser before anyone signed in (made before the
+  // designer asked for a sign-in): when nobody else has signed in here it is this person's, so it
+  // is not filed under nobody's name. On screen it stays theirs (`stray`); put aside for a link
+  // it stays behind "Back to my own design".
+  const theirsBefore = !leaving && !!next && !othersHere(next);
+  const stray = theirsBefore && !viaLink && !ui.docId && ownWork(D()) ? D() : null;
+  // (No message here: the sign-in screen is going up or coming down. Before a sign-out,
+  // beforeSignOut() has already made sure there is room, or the customer chose to go without.)
+  if (!stray) leaveDesign(true);
   const wasSaved = hadDoc || !!ui.docId;
+  if (leaving) {
+    // So is the design that was put aside for a shared link. With nothing else of theirs open, it
+    // is the one they come back to: ui.docId only carries that into the list (saveLib writes
+    // `current`), and is cleared a few lines down, before anything can be saved under it.
+    const mine = fileOwn();
+    if (mine && !ui.docId) { ui.docId = mine.id; saveLib(); }
+    ownHere = true; // nothing is aside now
+  }
+  if (memLib) memLibs.set(owner, memLib);
   owner = next;
-  memLib = null; libWarned = false;
+  memLib = memLibs.get(next) || null; libWarned = false;
   cart.clear(); thumbs.clear();
   ui.docId = null;
-  lib = loadLibrary(owner);
+  lib = freshLib();
+  // A closet filed for nobody (the second closet of theirs when a link opened before anyone signed
+  // in, see the end of this file) is this person's as well, on the same terms as `stray`.
+  const nobody = theirsBefore && !memLib ? loadLibrary(null).items : [];
+  const adopted = nobody.length ? saveLib((l) => nobody.map((it) => itemFor(l, designOf(it), true) || addDesign(l, designOf(it), suggestName(l, designOf(it)))).filter(Boolean)) : [];
+  if (adopted?.length === nobody.length && nobody.length && !memLib) storeLibrary(null, { ...loadLibrary(null), items: [] }); // (not while they are only in this tab's copy)
+  const adoptedNote = adopted?.length ? filedNote(adopted[0].name) : "";
+  momentPassed(); // a message with a button, or news, for the person who has just left is not for the next one
+  if (!next) hideToast(); // nor any other
+  if (viaLink && next) {
+    // Signing in on someone's link: it stays on screen. The design this person had open waits in
+    // My designs and behind "Back to my own design", as it does when a link opens while signed in.
+    // What this browser had stored was left by whoever used it signed out; from here it is theirs.
+    // (Unless the closet put aside was this person's already, see `theirsBefore`: their saved one is in My designs.)
+    const mine = find(lib, lib.current);
+    const before = theirsBefore && ownWork(ownDesign());
+    try {
+      if (before) { /* it stays where it is */ }
+      else if (mine) { localStorage.setItem(OWN_KEY, mine.hash); localStorage.setItem(STORE_KEY, mine.hash); }
+      else localStorage.removeItem(OWN_KEY);
+    } catch { /* private mode */ }
+    if (mine && !before) saveLib((l) => { l.aside = l.current; });
+    render();
+    // (said here, not at start-up: then it was behind the sign-in screen, about the sample closet)
+    if (mine || before) tellOpening(`This is a shared design. Your own is kept: “Back to my own design” is under the price.${adoptedNote}`, !!adoptedNote);
+    return;
+  }
   const item = find(lib, lib.current), design = designOf(item);
+  if (stray) {
+    // The design they had open last comes up as for anyone signing in, and the closet that was
+    // here joins My designs. With no such design, or no room in the list, it stays on screen.
+    const filed = design && saveLib((l) => itemFor(l, stray, true) || addDesign(l, stray, suggestName(l, stray)));
+    if (!filed) return render();
+    loadDesign(design, item.id);
+    tellOpening(`The closet that was in this browser before you signed in is in My designs as “${filed.name}”.`, true);
+    return;
+  }
   if (design) loadDesign(design, item.id);
-  else if (wasSaved) loadDesign(defaultDesign(), null);
+  else if (wasSaved || leaving) loadDesign(defaultDesign(), null); // after a sign-out the next person starts clean: no room and no undo history of the last one
   else render();
 }
 function icon(look, w) {
@@ -847,9 +1215,6 @@ const PRESET_ICONS = {
   galley: `<path d="M6 8h6v32H6zM36 8h6v32h-6z"/>`,
   single: `<path d="M6 8h36v6H6z"/><path d="M20 40h8" class="door"/>`,
 };
-const roomText = (d) => (isCustom(d)
-  ? `Custom room, ${d.shape.ids.length} walls, ${fmtIn(shapeBox(d).W)} × ${fmtIn(shapeBox(d).D)} overall`
-  : `${fmtIn(d.walls.back.width)} wide${isWalk(d) ? ` × ${fmtIn(roomDepth(d))} deep` : ""}`);
 const num = (attrs, v, unit = "in") => `<span class="inch"><input type="number" ${attrs} value="${v}"> ${unit}</span>`;
 const ftIn = (n) => `${Math.floor(n / 12)}' ${+(n % 12).toFixed(2)}"`;
 
@@ -1014,8 +1379,9 @@ function renderModules() {
   if (!filler && !corner && !widths.includes(ui.width)) ui.width = widths.find((w) => w <= g.free) || widths[widths.length - 1];
   const fw = clampFiller(ui.fillerW);
   const gapFits = g.free >= FILLER_MIN && g.free <= FILLER_MAX;
-  const fillerPick = `<div class="chips">${gapFits ? `<button class="chip ${fw === g.free ? "on" : ""}" data-fw="${g.free}" title="Exactly the space left on this wall">Fit the ${g.free}" gap</button>` : ""}${
-      [1, 1.5, 2, 3, 4, 6].filter((w) => !(gapFits && w === g.free)).map((w) => `<button class="chip ${fw === w ? "on" : ""} ${w > g.free + 0.001 ? "nofit" : ""}" data-fw="${w}" ${w > g.free + 0.001 ? `title="Wider than the ${g.free}&quot; left on this wall" aria-label="${w} inches, wider than the space left"` : ""}>${w}"</button>`).join("")}
+  const fit = fitFiller(g.free); // a quarter-inch size that goes into the gap
+  const fillerPick = `<div class="chips">${gapFits ? `<button class="chip ${fw === fit ? "on" : ""}" data-fw="${fit}" title="The space left on this wall, to the quarter inch below">Fit the ${g.free}" gap</button>` : ""}${
+      [1, 1.5, 2, 3, 4, 6].filter((w) => !(gapFits && w === fit)).map((w) => `<button class="chip ${fw === w ? "on" : ""} ${w > g.free + 0.001 ? "nofit" : ""}" data-fw="${w}" ${w > g.free + 0.001 ? `title="Wider than the ${g.free}&quot; left on this wall" aria-label="${w} inches, wider than the space left"` : ""}>${w}"</button>`).join("")}
       <label class="fw any">or ${num(`min="${FILLER_MIN}" max="${FILLER_MAX}" step="0.25" data-fwpick aria-label="Filler width, inches"`, fw)}</label></div>
     <div class="segs filler-side" aria-label="Where the filler goes"><button class="seg ${ui.fillerSide === "L" ? "on" : ""}" data-fside="L">At the ${ends(ui.wall).lo} end</button><button class="seg ${ui.fillerSide === "R" ? "on" : ""}" data-fside="R">At the ${ends(ui.wall).hi} end</button></div>`;
   const widthChips = filler || corner ? "" : WIDTHS.map((w) => {
@@ -1026,13 +1392,13 @@ function renderModules() {
   const preview = custom ? { code: customCode(ui.width, ui.depth), price: null }
     : corner ? cornerInfo({ code: cn.code, interior: cn.interior })
     : moduleInfo({ style: ui.style, w: filler ? fw : ui.width, depth: ui.depth, hinge: "L" });
-  const fill = custom || filler || corner ? [] : fillWidths(Math.max(0, g.free), widths);
+  const rest = custom || filler || corner ? null : keptFillRest(d, ui.wall, ui.style, ui.depth, !!ui.dragShow); // only what can really be placed
+  const fill = rest ? rest.widths : [];
   const sameCorner = cornerNow && cornerNow.code === cn.code && cornerNow.interior === cn.interior;
   const addLabel = custom ? "Add and design"
     : corner ? (cornerNow ? "Change this corner" : `Add to the ${cornerName(cn.side)} corner`)
     : `Add to ${WALL_NAMES[ui.wall].toLowerCase()}`;
-  const fillLeft = +(g.free - fill.reduce((a, w) => a + w, 0)).toFixed(2);
-  const fillFill = fillerPlan(fillLeft) || [];
+  const fillFill = rest ? rest.fillers : [];
   const gapFill = gapFillers(d, ui.wall);
   const fillerBtn = gapFill.length
     ? `<button class="btn ghost full filler-btn" id="fillerBtn">${gapFill.length === 1
@@ -1042,6 +1408,7 @@ function renderModules() {
   const clash = clashSet(d);
   // The same options as the right-click menu, for the keyboard and for touch.
   const moreBtn = `<button class="mini-btn" data-act="more" aria-haspopup="dialog" title="More options: depth, fillers, move to another wall">More…</button>`;
+  listed = d.walls[ui.wall].modules.slice();
   const list = d.walls[ui.wall].modules.map((m, i) => {
     const info = moduleInfo(m);
     const bad = clash.has(`${ui.wall}:${i}`) ? " clash" : "";
@@ -1053,8 +1420,7 @@ function renderModules() {
       <div class="meta"><b>${info.code}</b><span>Filler strip · ${money(info.price)}</span>
         <div class="row-ctl">${pro() ? `<label class="fw">Width <input type="number" min="${FILLER_MIN}" max="${FILLER_MAX}" step="0.25" value="${m.w}" data-act="fwidth"> in</label>` : ""}${moreBtn}</div></div>
       <div class="order">
-        <button class="icon-btn" data-act="left" title="${ends(ui.wall).moveLo.slice(2)}" ${i === 0 ? "disabled" : ""}>‹</button>
-        <button class="icon-btn" data-act="right" title="${ends(ui.wall).moveHi.slice(0, -2)}" ${i === d.walls[ui.wall].modules.length - 1 ? "disabled" : ""}>›</button>
+        ${moveBtns(ui.wall, i, d.walls[ui.wall].modules.length, true)}
         <button class="icon-btn del" data-act="remove" title="Remove">×</button>
       </div></li>`;
     }
@@ -1062,7 +1428,7 @@ function renderModules() {
     const styleOpts = (m.custom ? `<option value="" selected>Custom interior</option>` : "") +
       STYLES.filter((s) => s.depths.includes(m.depth) && s.widths.includes(m.w)).map((s) => `<option value="${s.id}" ${!m.custom && s.id === m.style ? "selected" : ""}>${esc(s.name)}</option>`).join("");
     const hasDoors = m.custom ? m.custom.doors : st.hinged;
-    const hinge = hasDoors && m.w <= 24 ? `<button class="mini-btn" data-act="hinge" title="Door hinge side">Hinge ${m.hinge === "R" ? "right" : "left"}</button>` : "";
+    const hinge = hasDoors && doorLeaves(m.w, info.look.drawers) === 1 ? `<button class="mini-btn" data-act="hinge" title="Door hinge side">Hinge ${m.hinge === "R" ? "right" : "left"}</button>` : "";
     return `<li class="${sel ? "sel" : ""}${bad}" data-index="${i}">
       ${icon(info.look, m.w)}
       <div class="meta"><b>${info.code}${bad ? ` <em class="clash-tag">⚠ Overlaps</em>` : ""}</b><span>${esc(info.name)} · ${money(info.price)}</span>
@@ -1073,8 +1439,7 @@ function renderModules() {
           <button class="mini-btn" data-act="dup" title="Duplicate: add a copy next to it, same interior (D)">Duplicate</button>${moreBtn}
         </div></div>
       <div class="order">
-        <button class="icon-btn" data-act="left" title="${ends(ui.wall).moveLo.slice(2)}" ${i === 0 ? "disabled" : ""}>‹</button>
-        <button class="icon-btn" data-act="right" title="${ends(ui.wall).moveHi.slice(0, -2)}" ${i === d.walls[ui.wall].modules.length - 1 ? "disabled" : ""}>›</button>
+        ${moveBtns(ui.wall, i, d.walls[ui.wall].modules.length, true)}
         <button class="icon-btn del" data-act="remove" title="Remove">×</button>
       </div></li>`;
   }).join("");
@@ -1168,9 +1533,10 @@ function renderSummary() {
   const doc = docItem();
   $("#summary").innerHTML = `
     <div class="doc">${doc
-      ? `<span><small>Saved in My designs</small><b>${esc(doc.name)}</b></span><button class="btn ghost sm" id="renameBtn" aria-label="Rename this design">Rename</button>
-        <p class="doc-note">Changes save as you go. <button type="button" class="link" id="copyBtn">Save a copy</button> to keep this one as it is.</p>`
-      : `<span><small>${viaLink ? "A shared design" : "Not saved yet"}</small><b>${items.length ? "Unsaved closet" : "New closet"}</b></span><button class="btn dark sm" id="saveBtn" ${items.length ? "" : "disabled"} title="Keep this closet in My designs">Save</button>`}</div>
+      ? `<span><small>${memLib ? "Kept until you close this tab" : "Saved in My designs"}</small><b>${esc(doc.name)}</b></span><button class="btn ghost sm" id="renameBtn" aria-label="Rename this design">Rename</button>
+        <p class="doc-note">${memLib ? "This browser isn’t saving designs, so nothing here outlasts this tab." : "Changes save as you go."} <button type="button" class="link" id="copyBtn">Save a copy</button> to keep this one as it is.</p>`
+      : `<span><small>${viaLink ? "A shared design" : "Not saved yet"}</small><b>${items.length ? "Unsaved closet" : "New closet"}</b></span><button class="btn dark sm" id="saveBtn" ${items.length ? "" : "disabled"} title="Keep this closet in My designs">Save</button>
+        ${unkept ? `<p class="doc-note">This browser isn’t keeping your closet: it lasts until you close or reload this tab.</p>` : ""}`}</div>
     <div class="total-card"><span>Estimated MSRP</span><b>${money(total)}</b>
       ${PRICES_ARE_SAMPLE ? `<small class="sample">Sample prices for the demo. Final pricing confirmed by Artisan.</small>` : ""}
       ${madeToOrder(d) ? `<small class="sample">Priced in Slab Oak. ${esc(finishOf(d).name)} is made to order: Artisan confirms its price.</small>` : ""}</div>
@@ -1187,7 +1553,7 @@ function renderSummary() {
       <ul>${words.lines.map((l) => `<li>${esc(l)}</li>`).join("")}<li>Estimated MSRP ${money(total)}${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}.</li></ul>
     </details>
     <div class="side-actions">
-      ${ownDesign() ? `<button class="btn ghost" id="ownBtn" title="The design you had before you opened a shared link">Back to my own design</button>` : ""}
+      ${!ownHere && ownBack() ? `<button class="btn ghost" id="ownBtn" title="The design you had before you opened a shared link">Back to my own design</button>` : ""}
       <button class="btn ghost" id="shareBtn">Copy link to this design</button>
       <button class="btn ghost" id="libBtn2">My designs${lib.items.length ? ` (${lib.items.length})` : ""}</button>
       <button class="btn ghost" id="resetBtn" title="Start another closet. This one is kept in My designs.">New design</button>
@@ -1199,6 +1565,7 @@ function render() {
   if (ui.selected && !(walls().includes(ui.selected.wall) && D().walls[ui.selected.wall].modules[ui.selected.index])) ui.selected = null;
   if (ui.selected?.indices && !ui.selected.indices.every((i) => D().walls[ui.selected.wall].modules[i])) delete ui.selected.indices;
   if (ui.selected || (ui.selCorner && !cornerOn(D(), ui.selCorner))) ui.selCorner = null;
+  if (!mdrag) seen = JSON.stringify({ selected: ui.selected, wall: ui.wall }); // a drag's preview is not a pick
   keepFocus(() => {
     $("#panel").innerHTML = renderSpace() + renderModules();
     renderSummary();
@@ -1250,20 +1617,22 @@ function drawTools() {
       return;
     }
     const n = scene.measures.length;
+    // a custom room always leaves out the walls in the way (scene.js _cutaway), so it has no switch for it
+    const cut = isCustom(D()) ? "" : btn('data-tool="cut"', "Cut walls", ui.cut, "Hide walls between you and the closet");
     if (!pro()) {
-      t.innerHTML = `<div class="seg">${btn('data-tool="cut"', "Cut walls", ui.cut, "Hide walls between you and the closet")}${btn('data-tool="dims"', "Sizes", ui.dims, "Show dimensions in the 3D view")}</div>`;
+      t.innerHTML = `<div class="seg">${cut}${btn('data-tool="dims"', "Sizes", ui.dims, "Show dimensions in the 3D view")}</div>`;
       return;
     }
     t.innerHTML = `<div class="seg">${Object.entries(VIEWS).map(([k, v]) =>
       btn(`data-cam="${k}"`, v.name, scene.viewName === k, v.title || "Three-quarter view")).join("")}</div>
-      <div class="seg">${btn('data-tool="flat"', "Flat", scene.flat, "No perspective, like a technical drawing")}${btn('data-tool="cut"', "Cut walls", ui.cut, "Hide walls between you and the closet")}${btn('data-tool="dims"', "Sizes", ui.dims, "Show dimensions in the 3D view")}${btn('data-tool="measure"', `${ruler} Measure`, ui.measure, "Click two points to measure the distance")}${n ? btn('data-tool="clear"', `Clear ${n}`, false, "Remove your measurements") : ""}</div>`;
+      <div class="seg">${btn('data-tool="flat"', "Flat", scene.flat, "No perspective, like a technical drawing")}${cut}${btn('data-tool="dims"', "Sizes", ui.dims, "Show dimensions in the 3D view")}${btn('data-tool="measure"', `${ruler} Measure`, ui.measure, "Click two points to measure the distance")}${n ? btn('data-tool="clear"', `Clear ${n}`, false, "Remove your measurements") : ""}</div>`;
     return;
   }
   t.hidden = false;
   const n = Object.entries(ui.m2).filter(([k]) => k.startsWith(ui.view)).reduce((a, [, l]) => a + l.length, 0);
   t.innerHTML = `<div class="seg">${btn('data-zoom="in"', "+", false, "Zoom in")}${btn('data-zoom="out"', "−", false, "Zoom out")}${btn('data-zoom="fit"', "Fit", false, "Show the whole drawing")}</div>
     <div class="seg">${ui.view === "plan"
-      ? btn('data-tool="grid"', "Grid", ui.grid, "Show a 1 ft grid") + btn('data-tool="clearance"', "Walkways", ui.clear, "Show the walking room between cabinets")
+      ? btn('data-tool="grid"', "Grid", ui.grid, "Show a 1 ft grid") + (isWalk(D()) ? btn('data-tool="clearance"', "Walkways", ui.clear, "Show the walking room between cabinets") : "")
       : ""}${pro() ? btn('data-tool="measure"', `${ruler} Measure`, ui.measure, "Click two points to measure the distance") : ""}${n ? btn('data-tool="clear"', `Clear ${n}`, false, "Remove your measurements") : ""}</div>`;
 }
 
@@ -1281,7 +1650,7 @@ $("#tools").addEventListener("click", (e) => {
   if (b.dataset.cam) { scene.setView(b.dataset.cam); return renderTools(); }
   if (b.dataset.step != null) {
     const n = +b.dataset.step;
-    if (!n) { scene.setLook(false); scene.setLook(true); scene.update(D(), { doorsOpen: ui.doorsOpen, selected: shownSel(), sketch: ui.sketch }); announce("Back at the starting spot."); }
+    if (!n) { scene.setLook(false, { forPicture: true }); scene.setLook(true); scene.update(D(), { doorsOpen: ui.doorsOpen, selected: shownSel(), sketch: ui.sketch }); announce("Back at the starting spot."); }
     else announce(scene.step(n) ? (n < 0 ? "Stepped back." : "Stepped in.") : (n < 0 ? "That is as far back as you can go." : "That is as close as you can get."));
     return renderTools();
   }
@@ -1382,7 +1751,7 @@ function zoomSvg(svg, f, cx, cy) {
 function snap2(svg, cx, cy, from, shift) {
   let corner = null, cd = 11, edge = null, ed = 7;
   for (const el of svg.querySelectorAll("rect, polygon, polyline, line")) {
-    if (el.closest(".m2, .m2live, .dim, .grid, .hmarks")) continue;
+    if (el.closest(".m2, .m2live, .dim, .grid, .hmarks, .grab")) continue; // .grab: the invisible strips for dragging a custom room's walls
     const m = el.getScreenCTM();
     if (!m) continue;
     let pts, closed = false;
@@ -1437,12 +1806,18 @@ $("#elev").addEventListener("wheel", (e) => {
 }, { passive: false });
 $("#elev").addEventListener("pointerdown", (e) => {
   const svg = e.target.closest("figure[data-key] svg");
-  if (!svg || e.button !== 0 || ui.measure || e.target.closest(".mod, .cwall") || !svg.classList.contains("zoomed")) return;
-  pan = { svg, x: e.clientX, y: e.clientY, vb: [...ui.vb[svg.closest("figure").dataset.key]], k: 1 / svg.getScreenCTM().a };
-  svg.setPointerCapture(e.pointerId);
+  // On the plan a press on a cabinet, a wall or a movable corner drags that. Nothing is dragged in a
+  // front drawing, so there a press on a cabinet moves the zoomed drawing like a press beside it.
+  if (!svg || e.button !== 0 || ui.measure || e.target.closest('figure[data-key="plan"] .mod, .cwall, .cnr.movable') || !svg.classList.contains("zoomed")) return;
+  pan = { svg, id: e.pointerId, x: e.clientX, y: e.clientY, vb: [...ui.vb[svg.closest("figure").dataset.key]], k: 1 / svg.getScreenCTM().a, on: false };
 });
 $("#elev").addEventListener("pointermove", (e) => {
   if (pan) {
+    if (!pan.on) {
+      if (Math.hypot(e.clientX - pan.x, e.clientY - pan.y) < 5) return; // still a click: it picks the cabinet under it
+      pan.on = true;
+      if (pan.svg.isConnected) pan.svg.setPointerCapture(pan.id);
+    }
     const [x, y, w, h] = pan.vb;
     const next = [x - (e.clientX - pan.x) * pan.k, y - (e.clientY - pan.y) * pan.k, w, h];
     ui.vb[pan.svg.closest("figure").dataset.key] = next;
@@ -1454,7 +1829,12 @@ $("#elev").addEventListener("pointermove", (e) => {
   $("#elev").querySelectorAll(".m2live").forEach((g) => { if (!svg || !svg.contains(g)) g.innerHTML = ""; });
   if (svg) liveMeasure(svg, e);
 });
-addEventListener("pointerup", () => { pan = null; });
+const endPan = () => {
+  if (pan?.on) noClickUntil = performance.now() + 350; // the click that ends a drag must not pick the cabinet it started on
+  pan = null;
+};
+addEventListener("pointerup", endPan);
+addEventListener("pointercancel", endPan);
 
 // Floor plan of a custom room: drag a wall to move it in or out. The drawing is held still
 // while dragging (the room's corner stays at 0,0, so the view follows that shift).
@@ -1555,24 +1935,33 @@ function measureClick(e) {
 
 // ---- keyboard shortcuts ---------------------------------------------------------------------
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && ui.measure) {
+  if (document.querySelector("dialog[open]") || document.body.classList.contains("gated")) return;
+  // In a field the keys belong to the field. Undo and redo are the exception where the field has no undo of its
+  // own: a drop-down or a tick box, or a size just typed and taken (the panel was redrawn under it).
+  const field = e.target.closest?.("input, textarea, select, [contenteditable]");
+  const undoKey = (e.metaKey || e.ctrlKey) && ["z", "y"].includes((e.key || "").toLowerCase());
+  if (field && !(undoKey && undoFromField(field))) return;
+  // Esc ends measuring only when it is not doing something else: leaving a field or closing a window
+  // (the line above), a cabinet's menu or the options panel. Those take one Esc, measuring the next.
+  if (e.key === "Escape" && ui.measure && $("#ctx").hidden && !ui.fly) {
     if (ui.m2pend || scene.pending) { ui.m2pend = null; scene.cancelMeasure(); render(); }
     else setMeasure(false);
     return;
   }
-  if (e.target.closest?.("input, textarea, select, [contenteditable]") || document.querySelector("dialog[open]") || document.body.classList.contains("gated")) return;
   const mod = e.metaKey || e.ctrlKey;
   const k = e.key.toLowerCase();
   if (mod && k === "z") { e.preventDefault(); return travel(e.shiftKey ? 1 : -1); }
   if (mod && k === "y") { e.preventDefault(); return travel(1); }
   if (mod || e.altKey) return;
   // Letter shortcuts act only from the pictures or the cabinet list, so a stray letter on some other control does nothing.
-  const letters = e.target === document.body || !!e.target.closest?.(".stage, .mods");
-  if (k === "m") { if (letters && pro()) setMeasure(!ui.measure); return; }
-  if (k === "d" && !letters) return;
+  const letters = e.target === document.body || e.target.id === "panel" || !!e.target.closest?.(".stage, .mods"); // a click on a row leaves the keyboard on the panel itself
+  if (k === "m") { if (letters && pro() && !(ui.look && ui.view === "3d")) setMeasure(!ui.measure); return; } // no measuring while looking around
   const sel = ui.selected;
   if (!sel || !D().walls[sel.wall]?.modules[sel.index]) return;
-  const act = { delete: "remove", backspace: "remove", arrowleft: "left", arrowright: "right", d: "dup" }[k];
+  // D, Delete and the arrows act on the picked cabinet only from the pictures, the cabinet list or its menu (cabinetKey)
+  const where = e.target === document.body || e.target.closest?.("#view3d, #elev") ? "page" : e.target.id === "panel" ? "panel"
+    : e.target.closest?.(".mods") ? "list" : e.target.closest?.("#ctx") ? "menu" : "other";
+  const act = cabinetKey(k, where, turnedWall(isCustom(D()), sel.wall));
   if (!act) return;
   e.preventDefault();
   closeMenu();
@@ -1591,13 +1980,17 @@ function panelClick(e) {
   const d = D();
   if (b.dataset.preset === "custom") {
     if (isCustom(d)) return;
-    const hadCorners = isWalk(d) && (d.corners.left || d.corners.right) && d.cab.back;
+    const out = [["left", "right"].some((k) => cornerOn(d, k)) && "corner modules", d.slope && "sloped ceilings"].filter(Boolean).join(" and ");
+    const offer = kept; // the first change to a saved design offers to keep the original (offerOriginal)
     toCustom(d);
     ui.selected = null;
     if (!walls().includes(ui.wall)) ui.wall = walls()[0];
-    if (hadCorners) toast("Corner modules aren’t available in custom rooms yet, so they were left out.");
-    toast("Draw the walls yourself, pick a shape, or type each wall’s length.");
-    return commit({ room: true });
+    if (!out) toast("Draw the walls yourself, pick a shape, or type each wall’s length.");
+    const ok = commit({ room: true });
+    // What was left out is said in one message, after commit()'s own, because toast() only shows the last one.
+    // With a button it stays until it is closed. The offer it may have covered is made again at the next change.
+    if (out) { kept = offer; toast(`${out[0].toUpperCase()}${out.slice(1)} aren’t available in custom rooms yet, so they were left out.`, { label: "Undo", run: () => travel(-1), scope: "change" }); }
+    return ok;
   }
   if (b.id === "drawBtn") return openDraw();
   if (b.dataset.shape) {
@@ -1608,16 +2001,23 @@ function panelClick(e) {
     return commit({ room: true });
   }
   if (b.dataset.split != null) {
+    if (d.shape.pts.length + 2 > LIMITS.shapeWalls) return toast(`That is the most walls a room can have (${LIMITS.shapeWalls}).`);
     if (!splitShapeWall(d, +b.dataset.split)) return toast("That wall is too short for a jog.");
     ui.selected = null; // walls were renumbered
     if (!walls().includes(ui.wall)) ui.wall = walls()[0];
     return commit({ room: true });
   }
   if (b.dataset.preset) {
-    applyPreset(d, b.dataset.preset);
+    const count = () => activeWalls(d).reduce((n, k) => n + d.walls[k].modules.length, 0);
+    const empty = isCustom(d) && d.shape.blank && !d.shape.ids.some((k) => d.walls[k].modules.length);
+    const left = applyPreset(d, b.dataset.preset);
     ui.selected = null;
     if (!walls().includes(ui.wall)) ui.wall = walls()[0];
-    return commit({ room: true });
+    // the closet set aside by a start shape or a drawn room is back (said first, so a Heads up from commit() wins)
+    if (empty && count()) toast("Your cabinets from before are back.");
+    commit({ room: true });
+    if (left) toast("The custom room’s cabinets were left out of this layout. Undo brings them back.");
+    return;
   }
   if (b.dataset.addopen) { addOpening(b.dataset.addopen); ui.roomOpen = true; return commit({ room: true }); }
   if (b.dataset.addob) { addObstacle(b.dataset.addob); ui.roomOpen = true; return commit({ room: true }); }
@@ -1646,7 +2046,7 @@ function panelClick(e) {
     const again = ui.fly && ui.style === b.dataset.style;
     ui.style = b.dataset.style;
     const free = wallGeometry(d)[ui.wall].free;
-    if (ui.style === "filler" && free >= FILLER_MIN && free <= FILLER_MAX) ui.fillerW = free; // start at the size of the gap
+    if (ui.style === "filler" && free >= FILLER_MIN && free <= FILLER_MAX) ui.fillerW = fitFiller(free); // start at the size of the gap
     hideTip();
     if (again) return closeFly();
     ui.fly = true;
@@ -1702,8 +2102,7 @@ function panelClick(e) {
     const edit = custom || b.dataset.do === "addcustom"; // go straight on to the interior editor
     const m = { style: custom ? "5s" : ui.style, w: ui.width, depth: ui.depth, hinge: "L" };
     if (custom) m.custom = customFromLook({ shelves: [52, 70], rods: [43] });
-    d.walls[ui.wall].modules.push(m);
-    const at = { wall: ui.wall, index: d.walls[ui.wall].modules.length - 1 };
+    const at = { wall: ui.wall, index: placeNew(d, ui.wall, m) }; // after the last cabinet, or past whatever is in the way there
     ui.selected = at;
     ui.say = `${moduleInfo(m).code} added to ${wallRef(ui.wall)}.`;
     if (!added()) return;
@@ -1712,11 +2111,10 @@ function panelClick(e) {
     return;
   }
   if (b.id === "fillBtn") {
-    const g = wallGeometry(d)[ui.wall];
-    const fill = fillWidths(g.free, allowedWidths(ui.style, ui.depth));
-    for (const w of fill) d.walls[ui.wall].modules.push({ style: ui.style, w, depth: ui.depth, hinge: "L" });
-    addFillers(d, ui.wall);
-    if (commit()) for (const w of fill) record("add", { style: ui.style, w, depth: ui.depth });
+    const rest = fillRest(d, ui.wall, ui.style, ui.depth); // the same plan the button offered
+    if (!rest) return;
+    ui.design = rest.design;
+    if (commit()) for (const w of rest.widths) record("add", { style: ui.style, w, depth: ui.depth });
     return;
   }
   if (b.dataset.mirror) {
@@ -1945,11 +2343,11 @@ function modAction(at, act, value) {
   if (act === "left" && i > 0) { swapPlaces(d, at.wall, i - 1); to.index = i - 1; }
   if (act === "right" && i < mods.length - 1) { swapPlaces(d, at.wall, i); to.index = i + 1; }
   if (act === "hinge") m.hinge = m.hinge === "R" ? "L" : "R";
-  if (act === "dup") { const c = JSON.parse(JSON.stringify(m)); delete c.pos; mods.splice(i + 1, 0, c); to.index = i + 1; } // right after it
+  if (act === "dup") { const c = JSON.parse(JSON.stringify(m)); to.index = placeNew(d, at.wall, c, i); } // right after it, or past whatever is in the way there
   if (act === "fwidth") m.w = clampFiller(value);
   if (act === "addfiller") {
     const g = wallGeometry(d)[at.wall], free = g.free;
-    const w = clampFiller(free >= FILLER_MIN ? Math.min(free, 3) : 3);
+    const w = free >= FILLER_MIN ? fitFiller(Math.min(free, 3)) : 3;
     const k = value === "L" ? i : i + 1;
     const f = { style: "filler", w, depth: m.depth, hinge: "L" };
     if (value === "L") { // just before it, in the gap if there is one, else it moves along to make room
@@ -1975,7 +2373,8 @@ function modAction(at, act, value) {
   }
   if (act === "depth") {
     const old = setModuleDepth(m, value);
-    if (old) toast(`${old} isn’t made ${DEPTHS[value].label}, so it became ${styleById[m.style].name.toLowerCase()}.`);
+    if (old === DOORS_OFF) toast(`Doors over hanging clothes aren’t made ${DEPTHS[value].label}, so the doors were taken off.`);
+    else if (old) toast(`${old} isn’t made ${DEPTHS[value].label}, so it became ${styleById[m.style].name.toLowerCase()}.`);
   }
   ui.selected = to; ui.wall = to.wall;
   // for screen readers: where the cabinet is now (read out once the change is accepted)
@@ -1997,6 +2396,9 @@ function openInterior(at) {
   iv = { at, style: m.style, w: m.w, depth: m.depth, c: normalizeCustom(m.custom || customFromLook(moduleInfo(m).look)) };
   renderInterior();
   $("#interiorDlg").showModal();
+  $("#interiorDlg").scrollTop = 0; // on a small phone, focusing its first drop-down scrolled the title away
+  // On a short window that drop-down is then below the fold: the keyboard starts at the title instead
+  if ($("#interiorDlg").contains(document.activeElement) && document.activeElement.getBoundingClientRect().bottom > $("#interiorDlg").getBoundingClientRect().bottom) { $("#ivTitle").tabIndex = -1; $("#ivTitle").focus({ preventScroll: true }); }
 }
 const lockedShelf = (y) => iv.c.drawers && y === DRAWER_TOP;
 // Shelf and rod heights are kept from the room's floor, but shown the way a cabinet is measured:
@@ -2023,7 +2425,7 @@ function renderInterior() {
   const bottom = c.drawers ? "drawers" : c.shoe ? "shoe" : "none";
   const list = (k, label) => c[k].map((y, i) => lockedShelf(y)
     ? `<div class="iv-item locked"><span>Shelf over the drawers</span><span>${inside(y)}"</span></div>`
-    : `<div class="iv-item"><span>${label}</span>${num(`step="${SNAP}" min="${INSIDE_FLOOR % SNAP}" max="${INSIDE_H}" data-iv="${k}" data-i="${i}" aria-label="${label} ${i + 1} height inside the cabinet, inches"`, inside(y))}<button class="icon-btn del" data-iv="del" data-k="${k}" data-i="${i}" title="Remove" aria-label="Remove ${label.toLowerCase()} ${i + 1} at ${inside(y)} inches">×</button></div>`).join("");
+    : `<div class="iv-item"><span>${label}</span>${num(`step="${SNAP}" min="${+(inside(y) % SNAP).toFixed(2)}" max="${INSIDE_H}" data-iv="${k}" data-i="${i}" aria-label="${label} ${i + 1} height inside the cabinet, inches"`, inside(y))}<button class="icon-btn del" data-iv="del" data-k="${k}" data-i="${i}" title="Remove" aria-label="Remove ${label.toLowerCase()} ${i + 1} at ${inside(y)} inches">×</button></div>`).join("");
   keepFocus(() => drawInterior(list, { w, depth, c, probs, info, parts, price, bottom }));
   polish($("#ivBody"));
   $("#ivApply").disabled = probs.length > 0;
@@ -2048,27 +2450,11 @@ function drawInterior(list, { w, depth, c, probs, info, parts, price, bottom }) 
         : `<p class="ok">Made from ${parts.reduce((a, [, q]) => a + q, 0)} Artisan catalog parts.</p>`}</div>
     </div>`;
 }
-// Put a new shelf or rod in the biggest open space that can take it. Returns false if none can.
+// Put a new shelf or rod in the biggest open space that can take it (addHeight). Returns false if none can.
 function ivAdd(k) {
-  const c = iv.c;
-  const lo = c.drawers ? DRAWER_TOP : c.shoe ? SHOE_TOP : TOE + T;
-  const marks = [lo, ...c.shelves, ...c.rods, HEIGHT - T].filter((y) => y >= lo).sort((a, b) => a - b);
-  const snap = (v) => Math.round(v / SNAP) * SNAP;
-  const count = customProblems(iv.w, iv.depth, c).length;
-  const gaps = [];
-  for (let i = 1; i < marks.length; i++) if (marks[i] > marks[i - 1]) gaps.push([marks[i - 1], marks[i]]);
-  gaps.sort((p, q) => q[1] - q[0] - (p[1] - p[0]));
-  for (const [a, b] of gaps) {
-    // clothes on a rod above need their hanging space, so stay below it
-    const top = c.rods.includes(b) ? b - ROD_DROP : b;
-    const y = k === "rods" ? snap(Math.min(top, b - 3)) : snap((a + top) / 2);
-    if (y - a < MIN_GAP || b - y < MIN_GAP) continue;
-    const trial = normalizeCustom({ ...c, [k]: [...c[k], y] });
-    if (trial[k].length === c[k].length || customProblems(iv.w, iv.depth, trial).length > count) continue;
-    iv.c = trial;
-    return true;
-  }
-  return false;
+  const trial = addHeight(iv.c, k, iv.w, iv.depth);
+  if (trial) iv.c = trial;
+  return !!trial;
 }
 $("#ivBody").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-iv]");
@@ -2098,7 +2484,21 @@ $("#ivBody").addEventListener("change", (e) => {
   const t = e.target;
   iv.note = null;
   if (t.dataset.iv === "from" && t.value) iv.c = customFromLook(styleById[t.value].look());
-  else if (t.dataset.iv === "shelves" || t.dataset.iv === "rods") iv.c[t.dataset.iv][+t.dataset.i] = Math.round(((+t.value || 0) + INSIDE_FLOOR) / SNAP) * SNAP;
+  else if (t.dataset.iv === "shelves" || t.dataset.iv === "rods") {
+    const k = t.dataset.iv, list = iv.c[k], i = +t.dataset.i, what = k === "rods" ? "rod" : "shelf";
+    // the nearest quarter inch inside the cabinet, within the range the editor accepts; emptied: the old height goes back
+    const { y, note, range } = typedHeight(t.value, iv.c, what);
+    if (y == null) return renderInterior();
+    // two at one height would be merged into one (and one part taken off the order): say so instead
+    if (sameHeight(list, i, y)) iv.note = `${note ? `${range}. ` : ""}There is already a ${what} at ${inside(y)}". Type another height, or remove one of the two.`;
+    else {
+      list[i] = y;
+      iv.note = note;
+      iv.c = normalizeCustom(iv.c);
+      t.dataset.i = iv.c[k].indexOf(y); // the list is sorted again: the keyboard follows this one, not whatever took its place
+      return renderInterior();
+    }
+  }
   else return;
   iv.c = normalizeCustom(iv.c);
   renderInterior();
@@ -2108,22 +2508,32 @@ $("#ivBody").addEventListener("pointerdown", (e) => {
   const h = e.target.closest(".ivh");
   if (!h || h.classList.contains("locked")) return;
   const svg = $("#ivSvg");
-  ivDrag = { k: h.dataset.k, i: +h.dataset.i, svg };
+  // `off`: it moves in half-inch steps from where it is, so it can be put back and a whole inch stays whole
+  ivDrag = { k: h.dataset.k, i: +h.dataset.i, svg, off: iv.c[h.dataset.k][+h.dataset.i] % SNAP, from: iv.c[h.dataset.k][+h.dataset.i] };
   svg.setPointerCapture(e.pointerId);
   e.preventDefault();
 });
 $("#ivBody").addEventListener("pointermove", (e) => {
   if (!ivDrag) return;
-  const { svg, k, i } = ivDrag;
+  const { svg, k, i, off } = ivDrag;
   const pt = svg.createSVGPoint();
   pt.x = e.clientX; pt.y = e.clientY;
   const p = pt.matrixTransform(svg.getScreenCTM().inverse());
-  const y = Math.max(TOE + T + 1, Math.min(HEIGHT - T - 1, Math.round((HEIGHT - p.y) / SNAP) * SNAP));
+  const y = Math.max(TOE + T + 1, Math.min(HEIGHT - T - 1, Math.round((HEIGHT - p.y - off) / SNAP) * SNAP + off));
   if (iv.c[k][i] === y) return;
   iv.c[k][i] = y;
   $("#ivG").innerHTML = ivGraphic();
 });
-const ivDrop = () => { if (!ivDrag) return; ivDrag = null; iv.c = normalizeCustom(iv.c); renderInterior(); };
+const ivDrop = () => {
+  if (!ivDrag) return;
+  const { k, i, from } = ivDrag, y = iv.c[k][i];
+  ivDrag = null;
+  // dropped on another one's height: the two would be merged into one, so it goes back and the editor says why
+  iv.note = sameHeight(iv.c[k], i, y) ? `There is already a ${k === "rods" ? "rod" : "shelf"} at ${inside(y)}", so this one went back to ${inside(from)}".` : null;
+  if (iv.note) iv.c[k][i] = from;
+  iv.c = normalizeCustom(iv.c);
+  renderInterior();
+};
 $("#ivBody").addEventListener("pointerup", ivDrop);
 $("#ivBody").addEventListener("pointercancel", ivDrop);
 $("#ivApply").addEventListener("click", () => {
@@ -2157,7 +2567,8 @@ function openMenu(at, x, y) {
   const r = el.getBoundingClientRect();
   el.style.left = `${Math.max(8, Math.min(x, innerWidth - r.width - 8))}px`;
   el.style.top = `${Math.max(8, Math.min(y, innerHeight - r.height - 8))}px`;
-  [...el.querySelectorAll("select, button, input")].find(canFocus)?.focus({ preventScroll: true });
+  // the keyboard starts on a button (or a filler's width), not on a list, where a typed letter (D for Duplicate) would pick a style
+  ['button[data-cact="interior"]', "input", "button:not(.danger)", "select, button"].map((q) => [...el.querySelectorAll(q)].find(canFocus)).find(Boolean)?.focus({ preventScroll: true });
 }
 function renderMenu() {
   keepFocus(drawMenu);
@@ -2166,6 +2577,8 @@ function renderMenu() {
   if (menuNote) el.querySelector(".ctx-head")?.insertAdjacentHTML("afterend", `<p class="warn ctx-note" role="alert">${esc(menuNote)}</p>`);
   el.setAttribute("aria-label", `Options for ${el.querySelector(".ctx-head b")?.textContent || "this cabinet"}`);
   polish(el);
+  // a note or an extra row made it taller: keep all of it on screen (openMenu() places it when it opens)
+  if (!el.hidden) el.style.top = `${Math.max(8, Math.min(parseFloat(el.style.top) || 8, innerHeight - el.getBoundingClientRect().height - 8))}px`;
 }
 function drawMenu() {
   const d = D();
@@ -2197,8 +2610,7 @@ function drawMenu() {
       <label class="ctx-row"><span>Width (${FILLER_MIN}–${FILLER_MAX}")</span><input type="number" min="${FILLER_MIN}" max="${FILLER_MAX}" step="0.25" value="${m.w}" data-cact="fwidth"></label>
       <p class="ctx-note">Fillers close the gap between the modules and a wall. Artisan cuts them to fit on site.</p>
       <div class="ctx-acts">
-        <button data-cact="left" ${at.index === 0 ? "disabled" : ""}>${ends(at.wall).moveLo}</button>
-        <button data-cact="right" ${at.index === n - 1 ? "disabled" : ""}>${ends(at.wall).moveHi}</button>
+        ${moveBtns(at.wall, at.index, n, false)}
         ${otherWallBtns}
         <button data-cact="remove" class="danger">Remove</button>
       </div>`;
@@ -2218,12 +2630,11 @@ function drawMenu() {
     <button class="btn ghost full sm" data-cact="interior">Customize interior…</button>
     <div class="ctx-row"><span>Width</span><div class="chips">${widths}</div></div>
     <div class="ctx-row"><span>Depth</span><div class="segs">${depths}</div></div>
-    ${hasDoors && m.w <= 24 ? `<div class="ctx-row"><span>Door hinge</span><div class="segs">
+    ${hasDoors && doorLeaves(m.w, info.look.drawers) === 1 ? `<div class="ctx-row"><span>Door hinge</span><div class="segs">
       <button class="seg ${m.hinge !== "R" ? "on" : ""}" data-cact="hinge" data-v="L">Left</button>
       <button class="seg ${m.hinge === "R" ? "on" : ""}" data-cact="hinge" data-v="R">Right</button></div></div>` : ""}
     <div class="ctx-acts">
-      <button data-cact="left" ${at.index === 0 ? "disabled" : ""}>${ends(at.wall).moveLo}</button>
-      <button data-cact="right" ${at.index === n - 1 ? "disabled" : ""}>${ends(at.wall).moveHi}</button>
+      ${moveBtns(at.wall, at.index, n, false)}
       ${otherWalls.map((k) => `<button data-cact="towall" data-v="${k}">To ${WALL_NAMES[k].toLowerCase()}</button>`).join("")}
       <button data-cact="dup">Duplicate</button>
       <button data-cact="addfiller" data-v="L">${ends(at.wall).fillLo}</button>
@@ -2261,15 +2672,16 @@ function menuAct(act, v) {
   if (act === "hinge") { const m = d.walls[menuAt.wall].modules[menuAt.index]; if (m.hinge === v || (!m.hinge && v === "L")) return; }
   if (act === "interior") return openInterior({ ...menuAt });
   if (act === "style" && !v) return;
+  const fixed = act === "fwidth" ? fillerNote(v, clampFiller(v)) : ""; // a typed filler width that had to change
   const to = modAction(menuAt, act, v);
   if (!commit()) {
     // say why right here: the message at the bottom of the screen is easy to miss behind the menu
     const what = act === "depth" ? `It can’t be ${DEPTHS[v].label} here` : act === "width" ? `It can’t be ${v}" wide here` : "That change doesn’t fit";
     const other = act === "depth" && / wall would be over by /.test(ui.refused || "") && !(ui.refused || "").toLowerCase().includes(WALL_NAMES[menuAt.wall].toLowerCase());
-    menuNote = `${what}: ${ui.refused || "it would overlap something."}${other ? " A deeper cabinet here reaches further along that wall, so make room there first." : ""}`;
+    menuNote = `${fixed ? `${fixed} ` : ""}${what}: ${ui.refused || "it would overlap something."}${other ? " A deeper cabinet here reaches further along that wall, so make room there first." : ""}`;
     return renderMenu();
   }
-  menuNote = "";
+  menuNote = fixed;
   if (!to) return closeMenu();
   menuAt = to;
   renderMenu();
@@ -2279,9 +2691,19 @@ $("#ctx").addEventListener("click", (e) => {
   if (b && !b.disabled) menuAct(b.dataset.cact, b.dataset.v);
 });
 $("#ctx").addEventListener("change", (e) => {
+  if (e.target.matches('input[type="number"]') && e.target.value.trim() === "") return renderMenu(); // emptied: the old value goes back
   if (e.target.dataset.cact) menuAct(e.target.dataset.cact, e.target.value);
 });
-document.addEventListener("pointerdown", (e) => { if (!$("#ctx").hidden && !e.target.closest("#ctx") && !e.target.closest("#view3d")) closeMenu(); });
+document.addEventListener("pointerdown", (e) => {
+  if ($("#ctx").hidden || e.target.closest("#ctx")) return;
+  // a width typed in the menu counts, as it does when Tab or Enter leaves the field: take it before the menu goes
+  if ($("#ctx").contains(document.activeElement)) {
+    menuNote = "";
+    document.activeElement.blur();
+    if (menuNote) toast(menuNote); // what that width had to say (it was changed, or refused): the menu is going, so say it below
+  }
+  if (!e.target.closest("#view3d")) closeMenu();
+});
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
 // Tab stays inside the open menu; Escape closes it and returns to the list.
 $("#ctx").addEventListener("keydown", (e) => {
@@ -2310,8 +2732,9 @@ function pickNumber(e) {
 function panelChange(e) {
   const t = e.target;
   const d = D();
+  if (t.matches('input[type="number"]') && t.value.trim() === "") return render(); // emptied, or not a number: the old value goes back
   if (t.dataset.decor !== undefined) { d.room.decor = t.checked; return commit(); }
-  if (t.dataset.fwpick !== undefined) { ui.fillerW = clampFiller(t.value); return render(); }
+  if (t.dataset.fwpick !== undefined) { ui.fillerW = clampFiller(t.value); const said = fillerNote(t.value, ui.fillerW); if (said) toast(said); return render(); }
   if (t.dataset.lead !== undefined) {
     const lead = setRunLead(d, ui.wall, +t.value);
     ui.say = `The cabinets on ${wallRef(ui.wall)} now start ${lead}" along.`;
@@ -2333,7 +2756,7 @@ function panelChange(e) {
   }
   if (t.dataset.roomw !== undefined) { const b = bounded(t, 24, 400, 96, isWalk(d) ? "The room width" : "The closet width"); d.walls.back.width = b.v; return commit({ room: true }), b.say(); }
   if (t.dataset.roomd !== undefined) { const b = bounded(t, 36, 400, 72, "The room depth"); d.walls.left.width = d.walls.right.width = b.v; return commit({ room: true }), b.say(); }
-  if (t.dataset.ceiling !== undefined) { const b = bounded(t, CEILING.min, CEILING.max, CEILING.def, "The ceiling height"); d.ceiling = b.v; return commit({ room: true }), b.say(); }
+  if (t.dataset.ceiling !== undefined) { const b = bounded(t, CEILING.min, CEILING.max, CEILING.def, "The ceiling height"); d.ceiling = b.v; if (d.slope) d.slope.knee = Math.min(d.slope.knee, d.ceiling); return commit({ room: true }), b.say(); }
   if (t.dataset.slope) {
     const k = t.dataset.slope;
     if (k === "wall") d.slope = t.value ? { wall: t.value, knee: d.slope?.knee ?? 48, run: d.slope?.run ?? 36 } : null;
@@ -2354,7 +2777,14 @@ function panelChange(e) {
     const b = d.obstacles[+brow.dataset.bi];
     b[t.dataset.b] = Math.max(t.dataset.b === "w" || t.dataset.b === "d" ? 1 : 0, +t.value || 0);
     tidyObstacle(b);
-    return commit({ room: true });
+    // keep it in the room: a typo such as 300 for 30 would put it where no picture shows it
+    const W = isCustom(d) ? shapeBox(d).W : d.walls.back.width, RD = roomDepth(d);
+    const typed = JSON.stringify(b);
+    b.w = Math.min(b.w, W); b.d = Math.min(b.d, RD);
+    b.x = Math.min(b.x, W - b.w); b.z = Math.min(b.z, RD - b.d);
+    const ok = commit({ room: true });
+    if (JSON.stringify(b) !== typed) toast(`The room is ${fmtIn(W, { feet: false })} by ${fmtIn(RD, { feet: false })}, so the ${b.kind === "column" ? "column" : "soffit"} was kept inside it.`);
+    return ok;
   }
   if (t.dataset.wallthick !== undefined) {
     d.wallT = Math.max(WALL_T.min, Math.min(WALL_T.max, +t.value || WALL_T.def));
@@ -2365,7 +2795,12 @@ function panelChange(e) {
     if (!Object.hasOwn(DEPTHS, t.value)) return render();
     const swapped = setWallDepth(d, k, t.value);
     if (ui.wall === k) ui.depth = t.value;
-    if (swapped.length) toast(`${[...new Set(swapped)].join(", ")} isn’t made ${DEPTHS[t.value].label}, so the nearest style was used.`);
+    const styles = [...new Set(swapped)].filter((name) => name !== DOORS_OFF);
+    const said = [
+      styles.length ? `${styles.join(", ")} isn’t made ${DEPTHS[t.value].label}, so the nearest style was used.` : "",
+      swapped.includes(DOORS_OFF) ? `Doors over hanging clothes aren’t made ${DEPTHS[t.value].label}, so those doors were taken off.` : "",
+    ].filter(Boolean).join(" ");
+    if (said) toast(said);
     return commit();
   }
   if (t.dataset.wallwidth) {
@@ -2386,7 +2821,10 @@ function panelChange(e) {
     }
     if (t.dataset.act === "style" && t.value) { m.style = t.value; delete m.custom; }
     if (t.dataset.act === "fwidth") m.w = clampFiller(t.value);
-    return commit();
+    const said = t.dataset.act === "fwidth" ? fillerNote(t.value, m.w) : "";
+    if (said) toast(said);
+    if (!commit() && said) toast(`${said} Not placed: ${ui.refused}`); // the refusal is about the width that was tried, so say which
+    return;
   }
 }
 $("#panel").addEventListener("change", panelChange);
@@ -2397,8 +2835,10 @@ $("#fly").addEventListener("focusin", pickNumber);
 document.querySelector(".stage-tabs").addEventListener("click", (e) => {
   const b = e.target.closest("[data-view]");
   if (!b) return;
+  if (b.dataset.view === "3d" && scene === NO_SCENE) return toast(NO_3D);
   ui.view = b.dataset.view;
   ui.m2pend = null;
+  if (ui.view === "3d" && ui.look) ui.measure = false; // back in Look around, which has no measuring
   scene.setMeasuring(ui.measure && ui.view === "3d");
   $("#view3d").hidden = ui.view !== "3d";
   $("#elev").hidden = ui.view === "3d";
@@ -2433,7 +2873,7 @@ $("#lookBtn").addEventListener("click", () => {
 });
 $("#motionBtn").addEventListener("click", async () => {
   const ok = await scene.setMotion(!scene.motion);
-  if (!ok && !scene.motion && $("#motionBtn").textContent.startsWith("Use")) toast("Motion isn’t available in this browser. Drag to look around instead.");
+  if (!ok && ui.look && !scene.motion && $("#motionBtn").textContent.startsWith("Use")) toast("Motion isn’t available in this browser. Drag to look around instead.");
   render();
 });
 $("#sketchBtn").addEventListener("click", () => { ui.sketch = !ui.sketch; render(); });
@@ -2458,10 +2898,12 @@ function shotImages() {
   return imgs;
 }
 function renderShots() {
+  // "Add view to PDF" is a Pro tool and is not shown on a narrow screen (css/app.css: body.std #shotBtn, and #shotBtn at 720px)
+  const canAdd = pro() && !matchMedia("(max-width: 720px)").matches;
   $("#shotsField").innerHTML = ui.shots.length
     ? `<span class="lbl">Views for your PDF</span><div class="shots">${shotImages().map((s, i) =>
         `<figure><img src="${s}" alt="View ${i + 1}"><button type="button" data-shot="${i}" title="Remove this view">×</button></figure>`).join("")}</div>`
-    : `<span class="lbl">Views for your PDF</span><p class="tiny">Tip: use “Add view to PDF” on the 3D view to include more angles. Without it, the current view is used.</p>`;
+    : `<span class="lbl">Views for your PDF</span><p class="tiny">Your PDF shows the closet from four angles.${canAdd ? " Tip: use “Add view to PDF” on the 3D view to add your own." : ""}</p>`;
 }
 $("#snapBtn").addEventListener("click", () => download(snapshot(), "artisan-closet.png"));
 $("#photoBtn").addEventListener("click", () => {
@@ -2478,24 +2920,24 @@ $("#summary").addEventListener("click", (e) => {
   if (b.id === "shareBtn") {
     const url = `${location.origin}${location.pathname}#${encode(D())}`;
     record("share");
-    navigator.clipboard?.writeText(url).then(() => toast("Link copied"), () => prompt("Copy this link", url));
+    const byHand = () => prompt("Copy this link", url); // the browser refused, or has no clipboard to copy to (an old one, or a page not on https)
+    if (navigator.clipboard) navigator.clipboard.writeText(url).then(() => toast("Link copied"), byHand); else byHand();
   }
   if (b.id === "ownBtn") {
     const own = ownDesign();
-    const asideId = find(lib, lib.aside) ? lib.aside : null; // it was one of the saved designs
-    if (asideId && !openDesign(asideId)) return;
+    saveLib(); // read the list again: another tab may have changed the design that was put aside
+    // It was one of the saved designs, if the kept copy is still that design: the one noted when
+    // the link opened, or failing that a saved design with exactly that content.
+    const asideId = asideItem(lib, own)?.id ?? null;
+    // What is on screen is left like any other design first: a saved one keeps its own entry, and
+    // a shared one that was changed joins My designs. Nothing is cleared if that can't be done.
+    if (asideId ? !openDesign(asideId) : own && !leaveDesign()) return;
     try { localStorage.removeItem(OWN_KEY); } catch { /* ignore */ }
     saveLib((l) => { l.aside = null; });
+    if (own) ownHere = true; // from here on this page is on the customer's own closet
     if (asideId || !own) return render();
-    ui.design = own;
-    ui.selected = null;
-    ui.shots = []; ui.m2 = {}; ui.m2pend = null; ui.vb = {};
-    if (!walls().includes(ui.wall)) ui.wall = walls()[0];
-    lastGood = null; // take it as it was saved
-    viaLink = false;
-    commit();
-    baseline = encode(D());
-    return toast("Your own design is back. Undo returns to the shared one.");
+    loadDesign(own, null);
+    return toast(`Your own design is back.${keptNote()}`);
   }
   if (b.id === "saveBtn") askName({});
   if (b.id === "renameBtn") askName({ id: ui.docId });
@@ -2523,10 +2965,10 @@ function openSend(ids) {
     if (!picked.cards.length) return;
     if (!(picked.cards.length === 1 && picked.cards[0].id === ui.docId)) sending = picked; // just the open one: the usual window, with its views
   }
-  if (!sending && !lineItems(D()).length) return;
+  if (!sending && !lineItems(D()).length) return toast("There is nothing to send yet. Add a cabinet to your closet first."); // from the top bar: that Send button is never greyed out
   const n = sending?.cards.length;
   const others = lib.items.length - (ui.docId ? 1 : 0);
-  const issues = sending ? sending.cards.flatMap((c) => problems(c.design).map((p) => (n > 1 ? `${c.name}: ${p}` : p))) : problems(D());
+  const issues = requestProblems(request()); // the same list the email carries
   const warn = issues.length ? `<div class="warn-box" role="alert"><b>${issues.length === 1 ? "There is a problem to fix" : `There are ${issues.length} problems to fix`}</b>
       ${issues.slice(0, 3).map((p) => `<p class="warn">${esc(p)}</p>`).join("")}${issues.length > 3 ? `<p class="tiny">…and ${issues.length - 3} more.</p>` : ""}
       <p class="tiny">You can still send it. Artisan will see ${issues.length === 1 ? "this problem" : "these problems"} in the email and help you sort ${issues.length === 1 ? "it" : "them"} out, and the price may change. Or go back and fix ${issues.length === 1 ? "it" : "them"} first.</p></div>` : "";
@@ -2537,6 +2979,7 @@ function openSend(ids) {
     : others > 0 && !$("#libDlg").open ? `<p class="tiny">Sending more than one closet? <button type="button" class="link" id="sendMore">Choose them in My designs</button></p>` : "");
   $("#shotsField").hidden = !!sending;
   if (!sending) renderShots();
+  $("#sendLong").hidden = true;
   $("#sendDlg").showModal();
 }
 $("#sendWhat").addEventListener("click", (e) => {
@@ -2546,96 +2989,72 @@ $("#sendWhat").addEventListener("click", (e) => {
   openLib();
 });
 
-// The lines that describe one closet in the email.
-// (The link to open the design goes at the top of the email, where a cut can't reach it.)
-function designLines(d, { parts = true, modules = true } = {}) {
-  const geo = wallGeometry(d);
-  return [
-    `Layout: ${layoutName(d)}`,
-    `Color: ${finishText(d)}`,
-    `Room: ${roomText(d)}, ceiling ${d.ceiling}"${d.slope ? `, sloping down to ${d.slope.knee}" at the ${WALL_NAMES[d.slope.wall].toLowerCase()} over ${d.slope.run}"` : ""}`,
-    ...(isCustom(d) ? shapeWalls(d).map((w) => `${WALL_NAMES[w.k]}: ${+w.len.toFixed(2)}"`) : []),
-    ...d.openings.filter((o) => isWalk(d) || isCustom(d) || o.wall === "back").map((o) => `${o.kind === "window" ? "Window" : "Door"} on ${wallRef(o.wall)}: ${o.w}" x ${o.h}", ${o.at}" from ${isCustom(d) ? "its start" : `the ${o.wall === "left" || o.wall === "right" ? "back" : "left"}`}${o.kind === "window" ? `, sill ${o.sill}"` : ""}`),
-    ...d.obstacles.map((b) => `${b.kind === "column" ? "Column" : `Soffit (bottom ${b.bottom}")`}: ${b.w}" x ${b.d}" at ${b.x}" from the left, ${b.z}" from the back`),
-    ...activeWalls(d).map((k) => `${WALL_NAMES[k]} cabinets: ${geo[k].space}" of wall (${geo[k].free}" left open)`),
-    ...(problems(d).length ? [``, `PROBLEMS TO SORT OUT`, ...problems(d).map((p) => `- ${p}`)] : []),
-    ...(modules ? [``, `MODULES`, ...lineItems(d).map((it) => `- ${it.code}  (${it.wall}, ${it.name})  ${money(it.price)}`)] : []),
-    ...(parts ? [``, `PARTS`, ...partsList(d).map((p) => `- ${p.part} x${p.qty}`)] : []),
-    ``,
-    `Estimated MSRP: ${money(totalPrice(d))}${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}`,
-  ];
-}
-
-const MAILTO_MAX = 1900; // about the longest email link Outlook and Windows pass on whole
-// A line of the order that is a cabinet (not the crown, not a filler strip).
-function isModuleLine(it) { return !it.crown && it.module?.style !== "filler"; }
-
-// The email. The contact details, the link to each design and the total come first, so an
-// email app that cuts a long link short only loses detail the links already carry.
-// `parts: false` / `modules: false` leave those lists out, for a request too long for an email link.
-function summaryText(form, { parts = true, modules = true } = {}) {
-  const n = sending?.cards.length;
-  const link = (d) => `${location.origin}${location.pathname}#${encode(d)}`;
-  const sample = PRICES_ARE_SAMPLE ? " (sample prices)" : "";
-  const lines = [
-    n > 1 ? `${n} closet designs from the website` : `New closet design from the website`,
-    ``,
-    `Name: ${form.name}`, `Email: ${form.email}`, `Phone: ${form.phone || "-"}`, `ZIP: ${form.zip || "-"}`,
-    `Installation: ${form.install || "Not sure yet"}`,
-    ``,
-    ...(n > 1
-      ? [`OPEN THE DESIGNS`, ...sending.cards.map((c, i) => `${i + 1}. ${c.name}: ${link(c.design)}`), `TOTAL FOR ALL ${n} CLOSETS: ${money(sending.total)}${sample}`]
-      : [`Open the design: ${link(sending ? sending.cards[0].design : D())}`, `Estimated MSRP: ${money(sending ? sending.total : totalPrice(D()))}${sample}`]),
-    !sending && ui.shots.length ? `Views saved for the PDF: ${ui.shots.length}` : "",
-    form.notes ? `Notes: ${form.notes}` : "",
-    ...(parts && modules ? [] : [``, `(The ${modules ? "parts lists are" : "module and parts lists are"} left out to keep this email short. The design links above have everything.)`]),
-    ``,
-    ...(sending
-      ? [
-          ...sending.cards.flatMap((c, i) => [``, n > 1 ? `CLOSET ${i + 1} OF ${n}: ${c.name}` : `Design: ${c.name}`, ...designLines(c.design, { parts: parts && n === 1, modules })]),
-          ...(n > 1 && parts ? [``, `PARTS FOR ALL ${n} CLOSETS`, ...sending.parts.map((p) => `- ${p.part} x${p.qty}`)] : []),
-        ]
-      : [docItem() ? `Design: ${docItem().name}` : "", ...designLines(D(), { parts, modules })]),
-  ];
-  return lines.filter((l) => l !== "").join("\n").replace(/\n(OPEN THE|Open the design|PROBLEMS|MODULES|PARTS|Layout|Estimated|CLOSET \d|\(The )/g, "\n\n$1");
-}
+// What is being sent, as js/request.js needs it to write the email.
+const request = () => ({ design: D(), name: docItem()?.name || "", shots: ui.shots.length, sending, base: `${location.origin}${location.pathname}` });
 
 $("#sendForm").addEventListener("submit", (e) => {
   e.preventDefault();
   const form = Object.fromEntries(new FormData(e.target));
-  const wantsInstall = (form.install || "").startsWith("Yes");
   const n = sending?.cards.length;
-  const subject = `${n > 1 ? `${n} closet designs` : "Closet design"}: ${form.name} · ${money(sending ? sending.total : totalPrice(D()))}${wantsInstall ? " · installation requested" : ""}`;
-  // counted without the name, email, phone, ZIP or notes: only how big the request is
-  record("send", { closets: n || 1, total: sending ? sending.total : totalPrice(D()), modules: sending ? sending.modules : lineItems(D()).filter(isModuleLine).length,
-    install: wantsInstall ? "yes" : (form.install || "").startsWith("No") ? "no" : "unsure" });
-  // Some email apps cut a long link short. A long request goes without its parts lists, then
-  // without its module lists (Artisan rebuilds both from the links, which come first anyway).
-  const mailto = (body) => `mailto:${SALES_EMAIL}?cc=${encodeURIComponent(form.email)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  const full = summaryText(form);
-  let body = full;
-  if (mailto(body).length > MAILTO_MAX) body = summaryText(form, { parts: false });
-  if (mailto(body).length > MAILTO_MAX) body = summaryText(form, { parts: false, modules: false });
-  location.href = mailto(body);
+  // Some email apps cut a long link short. A long request goes in a shorter version (js/request.js);
+  // one that is still too long is not handed to the email app at all: the window says so. The
+  // statistics count it as sent only when the email app is opened with it.
+  const { link, text, stats } = planRequest(form, request(), { to: SALES_EMAIL, max: mailtoMax(navigator.userAgent) });
+  record(stats.kind, stats.data);
+  if (!link) return sendTooLong(text);
+  location.href = link;
   $("#sendDlg").close();
   if ($("#libDlg").open) $("#libDlg").close();
   // with no email app set up nothing opens, so the text can also be copied and sent by hand
   toast(`Your email app should open with ${n > 1 ? `all ${n} designs` : "the design"}: press send there. Nothing opened? Copy the text and email it to ${SALES_EMAIL}.`, {
     label: "Copy the text",
-    run: () => navigator.clipboard?.writeText(`To: ${SALES_EMAIL}\nSubject: ${subject}\n\n${full}`).then(() => toast("Copied. Paste it into an email to Artisan."), () => toast(`Couldn’t copy here. Use Download PDF and email it to ${SALES_EMAIL}.`)),
+    run: () => copyRequest(text, toast),
+    scope: "change", // the text of this request: a later change makes it out of date
   });
 });
+// Put the whole request on the clipboard, and say how that went through `say`. The browser may
+// refuse, and one with no clipboard to copy to (an old one, or a page not on https) can't at all.
+function copyRequest(text, say) {
+  const failed = () => say(`Couldn’t copy here. Use Download PDF and email it to ${SALES_EMAIL}.`);
+  if (!navigator.clipboard) return failed();
+  navigator.clipboard.writeText(text).then(() => say("Copied. Paste it into an email to Artisan."), failed);
+}
+// A request too long for an email link stays in the send window, with its whole text to copy
+// and Download PDF right below. (The message at the bottom of the screen can't be reached
+// while a window is open.) Changing the form puts the offer away: its text is the old one.
+function sendTooLong(text) {
+  const box = $("#sendLong");
+  box.hidden = false;
+  box.innerHTML = `<b>This request is too long for an email link</b>
+    <p class="tiny">Your email app was not opened, because it could cut the request short. Copy the text and paste it into an email to ${SALES_EMAIL}, or use Download PDF and email that.</p>
+    <button type="button" class="btn dark sm" id="sendCopy">Copy the text</button>
+    <p class="tiny" id="sendCopied"></p>`;
+  $("#sendCopy").addEventListener("click", () => copyRequest(text, (msg) => { $("#sendCopied").textContent = msg; }));
+  $("#sendCopy").focus();
+}
+$("#sendForm").addEventListener("input", () => { $("#sendLong").hidden = true; });
 $("#printBtn").addEventListener("click", () => { record("pdf", { closets: sending?.cards.length || 1 }); printSummary(Object.fromEntries(new FormData($("#sendForm")))); });
 document.querySelectorAll("dialog [data-close]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
 
 // Pictures of the closet from several angles, for the PDF.
 function autoViews() {
-  scene.update(D(), { doorsOpen: ui.doorsOpen, selected: null, sketch: ui.sketch });
   const names = isWalk(D()) || isCustom(D()) ? ["overview", "top", "cornerL", "cornerR"] : ["overview", "front", "top", "cornerL"];
-  const imgs = names.map((n) => ({ src: scene.renderView(n), name: n === "overview" ? "3D view" : VIEWS[n].name }));
+  // renderDesign and not update: while Look around is on, update builds the room for standing inside (ceiling, front wall)
+  const first = scene.renderDesign(D(), names[0], { doorsOpen: ui.doorsOpen, selected: null, sketch: ui.sketch });
+  const imgs = [first, ...names.slice(1).map((n) => scene.renderView(n))].map((src, i) => ({ src, name: names[i] === "overview" ? "3D view" : VIEWS[names[i]].name }));
   scene.update(D(), { doorsOpen: ui.doorsOpen, selected: shownSel(), sketch: ui.sketch });
   return imgs;
 }
+
+// Who the drawings are for, on the first sheet: the contact details that were filled in, the
+// installation choice and the notes. The PDF may be emailed instead of the email text (a request
+// too long for an email link), so it carries what the email does.
+const contactLine = (form) => {
+  const who = [form.name, form.email, form.phone, form.zip && `ZIP ${form.zip}`].filter(Boolean);
+  return `${who.length ? `<p>${who.map(esc).join(" · ")}</p>` : ""}
+    ${form.install ? `<p><b>Installation:</b> ${esc(form.install)}</p>` : ""}
+    ${form.notes ? `<p class="print-notes"><b>Notes:</b> ${esc(form.notes)}</p>` : ""}`;
+};
 
 // The pages for one closet. `open` is the design on screen, which also has the customer's own views and measurements.
 function designSheets({ name, design: d, open }, form, many) {
@@ -2646,21 +3065,25 @@ function designSheets({ name, design: d, open }, form, many) {
     const first = scene.renderDesign(d, names[0]); // builds this closet in the 3D view; the caller puts the open one back
     views = [first, ...names.slice(1).map((v) => scene.renderView(v))].map((src, i) => ({ src, name: names[i] === "overview" ? "3D view" : VIEWS[names[i]].name }));
   }
+  views = views.filter((v) => v.src); // none where the browser has no 3D view
   const drawn = (html, key) => (open ? withMeasures(html, key) : html);
   const room = `${isCustom(d) ? roomText(d) : `${layoutName(d)} · ${roomText(d)}`} · ceiling ${fmtIn(d.ceiling)}`;
   const sheets = [];
-  sheets.push({ title: "3D views", body: `
-    ${form.name ? `<p>${esc(form.name)} · ${esc(form.email || "")} · ${esc(form.phone || "")}</p>` : ""}
-    ${form.install ? `<p><b>Installation:</b> ${esc(form.install)}</p>` : ""}
-    <div class="print-shots multi">${views.map((v) => `<figure><img src="${v.src}" class="print-shot"><figcaption>${esc(v.name)}</figcaption></figure>`).join("")}</div>` });
+  sheets.push({ title: "3D views", fit: (form.notes || "").split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 80)), 0) <= 30, body: `
+    ${contactLine(form)}
+    ${views.length ? `<div class="print-shots multi">${views.map((v) => `<figure><img src="${v.src}" class="print-shot"><figcaption>${esc(v.name)}</figcaption></figure>`).join("")}</div>`
+      : `<p class="fine">3D pictures could not be drawn in this browser. The floor plan and the wall drawings follow.</p>`}` });
   sheets.push({ title: "Floor plan", body: drawn(planHtml(d, null, { grid: open && ui.grid, clear: true }), "plan") });
   for (const k of activeWalls(d)) sheets.push({ title: `${WALL_NAMES[k]} elevation`, body: drawn(wallSvg(d, k, null), `elev-${k}`) });
+  const issues = problems(d), url = designLink(request().base, d);
   sheets.push({ title: "Modules and parts", body: `
+  ${issues.length ? `<h3>${issues.length === 1 ? "A problem" : "Problems"} to sort out</h3>${issues.map((p) => `<p class="warn">${esc(p)}</p>`).join("")}` : ""}
   <p><b>Cabinet color:</b> ${esc(finishText(d))}</p>
   <table class="parts"><thead><tr><th>Closet code</th><th>Where</th><th>Description</th><th>MSRP</th></tr></thead><tbody>
   ${lineItems(d).map((it) => `<tr><td>${it.code}</td><td>${esc(it.wall)}</td><td>${esc(it.name)}</td><td>${money(it.price)}</td></tr>`).join("")}
   <tr class="tot"><td colspan="3">Estimated MSRP${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}</td><td>${money(totalPrice(d))}</td></tr></tbody></table>
   <h3>Parts to order</h3><table class="parts"><tbody>${partsList(d).map((p) => `<tr><td>${esc(p.part)}</td><td>× ${p.qty}</td></tr>`).join("")}</tbody></table>
+  <p class="print-link"><b>Open this design in the Closet Designer:</b><br><a href="${esc(url)}">${esc(url)}</a></p>
   <p class="fine">Designs are for planning. Artisan confirms all dimensions, parts and prices before ordering.</p>` });
   return sheets.map((sh) => ({ ...sh, title: many && name ? `${name}: ${sh.title}` : sh.title, room }));
 }
@@ -2673,8 +3096,7 @@ function printSummary(form) {
   const many = docs.length > 1;
   const sheets = [];
   if (many) sheets.push({ title: `${docs.length} closets`, room: "One request to Artisan", body: `
-    ${form.name ? `<p>${esc(form.name)} · ${esc(form.email || "")} · ${esc(form.phone || "")}</p>` : ""}
-    ${form.install ? `<p><b>Installation:</b> ${esc(form.install)}</p>` : ""}
+    ${contactLine(form)}
     <table class="parts"><thead><tr><th>Closet</th><th>Layout</th><th>Modules</th><th>MSRP</th></tr></thead><tbody>
     ${sending.cards.map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.layout)}</td><td>${c.modules}</td><td>${money(c.total)}</td></tr>`).join("")}
     <tr class="tot"><td colspan="3">Estimated MSRP for all ${docs.length}${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}</td><td>${money(sending.total)}</td></tr></tbody></table>
@@ -2683,18 +3105,33 @@ function printSummary(form) {
   for (const doc of docs) sheets.push(...designSheets(doc, many ? {} : form, many || !!(sending && doc.name)));
   if (docs.some((doc) => !doc.open)) scene.update(D(), { doorsOpen: ui.doorsOpen, selected: shownSel(), sketch: ui.sketch }); // the open design goes back on screen
   document.querySelector("#printFrame")?.remove();
+  const fontCss = document.querySelector('link[rel="stylesheet"][href*="fonts.googleapis.com"]')?.href; // a frame doesn't share the page's fonts
   const frame = document.createElement("iframe");
   frame.id = "printFrame";
   frame.style.cssText = "position:fixed;width:0;height:0;border:0;right:0;bottom:0";
   frame.srcdoc = `<!doctype html><html><head><title>Artisan closet design${many ? "s" : ""}${form.name ? " · " + esc(form.name) : ""}</title>
   <link rel="stylesheet" href="${new URL("css/app.css", location.href)}"></head><body class="print">
-  ${sheets.map((sh, i) => `<section class="sheet">
+  ${sheets.map((sh, i) => `<section class="sheet${sh.fit ? " fit" : ""}">
     <header class="print-head"><div class="brand">artisan.</div><div><b>${esc(sh.title)}</b><br>${esc(sh.room)}</div></header>
     <div class="sheet-body">${sh.body}</div>
     <footer class="tblock"><span><b>Artisan Cabinets</b> · ${!many && docs[0].name ? `${esc(docs[0].name)}` : `Closet design${many ? "s" : ""}`}${form.name ? ` for ${esc(form.name)}` : ""}</span><span>${date}</span><span>Inches · not to scale</span><span>Sheet ${i + 1} of ${sheets.length}</span></footer>
   </section>`).join("")}
   </body></html>`;
-  frame.onload = () => setTimeout(() => frame.contentWindow?.print(), 300);
+  frame.onload = () => {
+    const doc = frame.contentDocument;
+    if (!doc) return; // the frame was replaced by a newer one
+    const print = () => setTimeout(() => frame.contentWindow?.print(), 300);
+    if (!fontCss) return print();
+    // Give the frame the page's font stylesheet, then print once Poppins is in for the words on the
+    // sheets, or after 3 s without it. Added after the frame has loaded, so a slow font server can't hold the load up.
+    const link = doc.createElement("link");
+    link.rel = "stylesheet";
+    link.href = fontCss;
+    const fonts = new Promise((ok, fail) => { link.onload = ok; link.onerror = fail; })
+      .then(() => Promise.all(["400", "500", "600", "700"].map((w) => doc.fonts.load(`${w} 14px Poppins`, doc.body.textContent))));
+    doc.head.append(link);
+    Promise.race([fonts, new Promise((done) => setTimeout(done, 3000))]).then(print, print);
+  };
   document.body.appendChild(frame);
   toast("Choose “Save as PDF” in the print window.");
 }
@@ -2704,32 +3141,168 @@ function download(url, name) {
   a.href = url; a.download = name; a.click();
 }
 let toastTimer;
-// A short message at the bottom. With `action` ({ label, run }) it carries a button and stays longer.
+let toastSeq = 0;     // messages shown so far: a change's offer can tell whether the change said something after it
+let toastOn = null;   // the message on screen when it has a button: { scope, at } (rule 2)
+let toastBack = null; // where the keyboard was before it went into the message: [element, its signature]
+let lastSaid = { msg: "", button: false, turn: 0 }; // the message shown last, whether it had a button (or stays), and in which task
+// Which task the page is running (a click, a typed value): a message shown in the same one as a
+// change was said by that change's handler, even when it said it before commit().
+let turn = 0, turnOn = false;
+const turnNow = () => { if (!turnOn) { turnOn = true; queueMicrotask(() => { turnOn = false; turn++; }); } return turn; };
+// ONE RULE FOR MESSAGES. A short message at the bottom of the picture, one at a time.
+// 1. It never hides controls for long. A message without a button goes after 3.8 s. Every message
+//    is placed over the picture, clear of the controls that stay on screen there (the tool bar of
+//    the 3D view, the drawings' zoom buttons, the options panel), and below the top bar; it moves
+//    when they do (placeToast, messageBand/messageBottom in js/messages.js). On a phone, where it
+//    lies across the page, it keeps clear of the options sheet, and a message that stays gets room
+//    at the end of the page, so that whatever it lies on can be scrolled clear of it. Where there is
+//    no clear place (an options panel that fills the picture), a message that stays waits out of
+//    sight until there is one again; a plain one shows where it covers least, for its 3.8 s.
+// 2. A button belongs to a moment (`scope` in `action`) and never acts on another one:
+//    "change" (an Undo of one change, the text of one request, "Sign out without it") is put away
+//    at the next change to the design or to My designs, when another design opens, or at sign-in
+//    or sign-out; "design" (Keep the original) while that design is open and that person signed
+//    in. A button pressed after its moment changes nothing and says so (overtaken()).
+// 3. News that must not be missed (STAY for `action`: no button of its own, only Close) stays until
+//    it is closed, and is put away when the person changes. Not on a timer that pauses under the
+//    pointer or the keyboard: a screen reader reads it from the live region at once, but someone
+//    reaching its button by keyboard needs 10 to 108 Tab presses from Send (review CD-13), and a
+//    reader in browse mode moves neither the pointer nor the keyboard, so no pause would cover them.
+//    Rule 1 keeps it off the controls instead. Messages with a button stay until closed for the
+//    same reason, within their moment.
+// 4. Escape closes one thing at a time: the message only when nothing in ESCAPE_FIRST is open.
+// 5. After its button or Close is pressed, or Escape, the keyboard goes back to where it was
+//    before it went into the message (or stays where it is, if it was not in the message).
+// 6. Each message is said once, through the live region (announce()); the bar itself is not a
+//    live region, and its words are hidden from screen readers unless it has buttons to reach.
+//    A message that repeats words said a moment ago (a warning the offer begins with) names them
+//    in `action.heard`, and only the rest is read out.
+// What the designer has to say as it opens waits until it can be read (tellOpening, further down).
+const momentNow = () => ({ person: owner, design: `${opened}|${ui.docId}`, change: changes });
+// A change to the design or to My designs, another design, or another person: a message whose
+// moment has passed is put away (rule 2).
+function momentPassed() {
+  changes++;
+  if (toastOn && overtaken(toastOn.scope, toastOn.at, momentNow())) hideToast();
+}
 function toast(msg, action) {
   const t = $("#toast");
-  announce(action ? `${msg} ${action.label}: the button is at the bottom of the screen.` : msg);
+  const inside = t.contains(document.activeElement); // the keyboard is on the message this one replaces
+  toastSeq++;
+  // An offer to keep the original that another message takes the place of, unanswered, is made
+  // again at the next change (as when My designs was full): it is offered once, not lost.
+  if (toastOn?.keep && !action?.keep && toastOn.doc === ui.docId && !kept) kept = toastOn.keep;
+  lastSaid = { msg, button: !!action, turn: turnNow() };
   t.replaceChildren(msg);
+  const scope = action?.scope || null, at = momentNow();
   if (action) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "toast-act";
-    b.textContent = action.label;
-    b.addEventListener("click", () => { t.hidden = true; action.run(); });
-    t.append(" ", b);
+    const button = (label, run) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "toast-act";
+      b.textContent = label;
+      b.addEventListener("click", () => {
+        const over = overtaken(scope, at, momentNow());
+        hideToast();
+        if (over) return run && toast(scope === "design" ? "That design is no longer open, so nothing was changed." : "That was about an earlier step, so nothing was changed.");
+        run?.();
+      });
+      t.append(" ", b);
+      return b;
+    };
+    if (action.label) button(action.label, action.run);
+    button("Close").setAttribute("aria-label", "Close this message");
   }
+  toastOn = action ? { scope, at, keep: action.keep, doc: ui.docId } : null;
   t.toggleAttribute("aria-hidden", !action); // its words are read out by announce(); a button must be reachable
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), action ? 10000 : 3800);
+  if (!action) toastTimer = setTimeout(hideToast, 3800);
+  const where = placeToast();
+  // (`heard`: the start of `msg` that was said a moment ago, in a message this one takes over: not said twice)
+  const say = action?.heard && msg.startsWith(action.heard) ? msg.slice(action.heard.length).trim() : msg;
+  announce(!action?.label ? say : where === "waits" ? `${say} ${action.label}: the button comes on screen when the options are closed.` : `${say} ${action.label}: the button is at the ${where} of the screen.`);
+  if (inside) giveBack();
 }
-// A message with a button stays while the pointer or the keyboard is on it.
-{
+function hideToast() {
   const t = $("#toast");
-  const hold = () => { if (t.querySelector(".toast-act")) clearTimeout(toastTimer); };
-  const later = () => { if (!t.hidden && t.querySelector(".toast-act")) { clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 4000); } };
-  t.addEventListener("pointerenter", hold); t.addEventListener("focusin", hold);
-  t.addEventListener("pointerleave", later); t.addEventListener("focusout", later);
+  const inside = t.contains(document.activeElement);
+  clearTimeout(toastTimer);
+  t.hidden = true;
+  toastOn = null;
+  roomBelow(0);
+  if (inside) giveBack();
+  sayOpening();
 }
+// Rule 5. The control itself, or one drawn again in its place since (a redraw replaces the panels' HTML).
+function giveBack() {
+  const [el, sig] = toastBack || [];
+  toastBack = null;
+  const ok = (x) => x?.isConnected && !x.closest("[inert], [hidden], #toast") && canFocus(x);
+  const to = ok(el) ? el : sig ? [...document.querySelectorAll(el.tagName)].find((x) => ok(x) && focusSig(x) === sig) : null;
+  to?.focus({ preventScroll: true });
+}
+$("#toast").addEventListener("focusin", (e) => {
+  const from = e.relatedTarget;
+  if (!e.currentTarget.contains(from)) toastBack = from ? [from, focusSig(from)] : null;
+});
+// Rule 1. Returns "bottom" or "top" (which half of the screen it is in) or "waits", for the words read out.
+function placeToast() {
+  const t = $("#toast");
+  if (t.hidden) return "bottom";
+  const vw = document.documentElement.clientWidth, vh = innerHeight;
+  const shown = (sel) => [...document.querySelectorAll(sel)].filter((el) => el.getClientRects().length && !el.closest("[hidden]")).map((el) => el.getBoundingClientRect());
+  const stage = shown(".stage")[0] || null, fly = shown("#fly");
+  const band = messageBand(vw, stage, fly);
+  t.style.left = `${band.left}px`;
+  t.style.right = `${vw - band.right}px`;
+  const r = t.getBoundingClientRect();
+  // Over the picture the message keeps to the picture, which stays where it is; in one column the
+  // tool bar scrolls with the page like the rest of it, so there only the options sheet is in the way.
+  const { bottom, clear } = messageBottom({
+    vh, h: r.height, left: r.left, right: r.right,
+    avoid: band.picture ? [...shown("#tools .seg, .stage-tabs, .stage-tools .btn"), ...fly] : fly,
+    ceiling: shown(".top")[0]?.bottom ?? 0,
+    start: band.picture ? Math.max(20, Math.round(vh - Math.min(stage.bottom, vh) + 20)) : 20,
+  });
+  t.style.bottom = `${bottom}px`;
+  // Nowhere clear (an options panel that fills the picture, a phone's tall options sheet): a message
+  // that stays waits out of sight until there is room again (it was read out when it came); one
+  // without a button is shown where it covers least, for its 3.8 s (a refused Add must be seen).
+  const waits = !clear && !!toastOn;
+  if (waits && t.contains(document.activeElement)) giveBack();
+  t.classList.toggle("toast-waits", waits);
+  roomBelow(toastOn && !waits && !band.picture ? bottom + r.height + 8 : 0); // (over the picture it lies on no page content)
+  return waits ? "waits" : vh - bottom - r.height / 2 >= vh / 2 ? "bottom" : "top";
+}
+// Room at the end of a page that scrolls, as tall as the part of the window a message that stays
+// covers, so that the last controls can be scrolled up clear of it (rule 1).
+function roomBelow(px) {
+  let el = $("#toastRoom");
+  if (!px || (!el && document.documentElement.scrollHeight <= innerHeight)) return el?.remove();
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "toastRoom";
+    el.setAttribute("aria-hidden", "true");
+    $("#toast").before(el);
+  }
+  el.style.height = `${px}px`;
+}
+// The things it keeps clear of move, appear and go: it is placed again, once a frame at most.
+let placing = 0;
+const placeAgain = () => { if (!placing && !$("#toast").hidden) placing = requestAnimationFrame(() => { placing = 0; placeToast(); }); };
+addEventListener("resize", placeAgain);
+addEventListener("scroll", placeAgain, { capture: true, passive: true });
+new MutationObserver(placeAgain).observe($("#tools"), { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+new MutationObserver(placeAgain).observe($("#fly"), { childList: true, attributes: true, attributeFilter: ["hidden", "style"] });
+// Escape puts a message with a button away, unless Escape has something else to close first:
+// a window, the cabinet menu, the options panel, a tip, the tour, the account menu or the
+// measuring tool. (Asked on the way down, before the handlers that close those have run.)
+document.addEventListener("keydown", (e) => {
+  const t = $("#toast");
+  if (e.key !== "Escape" || t.hidden || !t.querySelector(".toast-act")) return;
+  if (!ui.measure && !$(ESCAPE_FIRST)) hideToast();
+}, true);
 
 // ---- Standard and Pro, the welcome, the guided start and the tour ------------------------
 function showMode() {
@@ -2745,6 +3318,7 @@ function setMode(mode) {
   if (!pro()) {
     // the Pro-only tools switch off with it
     if (ui.look) { ui.look = false; scene.setLook(false); }
+    if (scene.viewName !== "overview" || scene.flat) scene.setView("overview"); // Standard has no camera buttons to come back with
     if (ui.measure) setMeasure(false);
     scene.clearMeasures(); ui.m2 = {}; ui.m2pend = null; // Standard has no Measure, so nothing to clear them with
     ui.sketch = false;
@@ -2769,8 +3343,12 @@ initOnboard({
     loadDesign(design, null);
     ui.wall = walls()[0];
     setMode("standard");
-    toast(`Here’s a closet to start from. Change anything you like.${keptNote()}`);
-    setTimeout(startTour, 350);
+    // said when the tour closes: the tour covers the bottom of the screen, and this may be the only
+    // word on where the closet they were working on went
+    // (with anything else the designer had to say as it opened, which waits for it: tellOpening)
+    const said = `${lineItems(design).length ? "Here’s a closet to start from. Change anything you like." : "No cabinet fits with the entry door swinging in. Change the door under “Windows and doors”, then add cabinets."}${keptNote()}`;
+    openingHeld = true;
+    setTimeout(() => startTour(() => { openingHeld = false; tellOpening(said); }), 350);
   },
   draw() {
     if (!leaveDesign()) return;
@@ -2782,15 +3360,97 @@ initOnboard({
 });
 showMode();
 
+// What the designer has to say as it opens (no 3D view, a shared design, a damaged link, a kept
+// closet, the guided start's word when its tour closes) is said once it can be read and heard:
+// after the sign-in screen, the welcome and the guided start's windows and the tour, as one
+// message (openingWords in js/messages.js), so that no part of it covers or replaces another.
+// (Under the sign-in screen or a window it would be greyed out or hidden, and a screen reader
+// does not read the page behind an open window either.)
+const opening = [];
+let openingHeld = false; // the guided start has built a closet and its tour is about to start
+let openingReady = false; // greet() has run: the welcome, if it comes, is up first
+function tellOpening(text, stay = false) {
+  opening.push({ text, stay });
+  sayOpening();
+}
+function sayOpening() {
+  if (!opening.length || !openingReady || openingHeld || $(".signin-gate") || $("dialog[open]") || !$("#tour").hidden) return;
+  if (!$("#toast").hidden && !toastOn) return; // what the last step said (a refused guided start, say) is read first: hideToast() comes back here
+  const words = openingWords(opening.splice(0));
+  if (words) toast(words.text, words.stay ? STAY : undefined);
+}
+// A window has closed: what waits is said, unless a tour follows. (The welcome starts its tour 50 ms
+// after it closes; the wait is longer than that.) The tour closing says it too.
+document.addEventListener("close", () => setTimeout(sayOpening, 300), true);
+new MutationObserver(() => sayOpening()).observe($("#tour"), { attributes: true, attributeFilter: ["hidden"] });
+
 lastGood = snap();
 remember();
 render();
-if (openedLink) toast("This is a shared design. Your own is kept: “Back to my own design” is under the price.");
-
-if (openedLink && viaLink && lib.current) saveLib((l) => { l.aside = l.current; }); // the saved design that was open stays in the list
+// A link is on screen. The closet put aside may be one of the saved designs: note which, so that
+// going back opens that one and adds no copy of it (found by what it is, like the design on
+// screen). And a second closet that needed a home (`extra`, at the top) joins My designs now.
+// (Only when there is something to note: a page that merely shows a link leaves the list alone.)
+let filed = null;
+if (fromHash && (keptAside || lib.aside)) saveLib((l) => {
+  if (extra) filed = itemFor(l, extra, true) || addDesign(l, extra, suggestName(l, extra));
+  l.aside = itemFor(l, ownDesign(), true)?.id ?? null;
+});
+// (Not said to nobody: before anyone signs in, switchOwner() works out at sign-in what is kept.)
+if (keptAside && (owner || !SIGN_IN_REQUIRED)) {
+  const also = filed ? filedNote(filed.name) : "";
+  tellOpening(`${viaLink ? "This is a shared design. Your own is kept" : "Your own design is kept"}: “Back to my own design” is under the price.${also}`, !!filed);
+}
+if (filedHere && (owner || !SIGN_IN_REQUIRED) && lib.items.some((it) => it.name === filedHere)) tellOpening(filedNote(filedHere).trim(), true);
+if (noKeep) tellOpening("This browser couldn’t put your own closet aside (its storage is full or switched off), so the shared design was not opened. Your closet is still here. Delete a design to make room, then open the link again.", true);
+if (noRoom) tellOpening(`My designs is full (${MAX_DESIGNS}), so the shared design was not opened: the closet you were working on would have had no place to go. Delete a design to make room, then open the link again.`, true);
+if (scene === NO_SCENE) tellOpening(NO_3D);
 recordVisit(); // statistics: one visit per browser session, nothing about who
 // Sign-in screen (demo), on top of the designer.
 // First visit: the welcome (after signing in, when that is asked for). Not over someone's shared link.
-const greet = () => { if (!welcomed() && !openedLink && !fromHash) showWelcome(); };
-initAuth({ onUser: (u) => { switchOwner(u); if (u) greet(); }, onDesigns: openLib });
+// A link that could not be read says so once the designer is on show, in place of the welcome:
+// otherwise the closet on screen is taken for the one that was sent.
+const greet = () => {
+  if (badLink) tellOpening(BAD_LINK, true);
+  else if (!welcomed() && !link) showWelcome();
+  openingReady = true;
+  sayOpening();
+};
+initAuth({ onUser: (u) => { switchOwner(u); if (u) greet(); }, onDesigns: openLib, beforeSignOut });
+// A design link opened in this very tab (pasted into the address, or the browser's Back button)
+// changes only the part after "#", and the browser does not load the page again by itself. Loading
+// it again is the safe way to open it: the start-up lines at the top then put aside or file
+// whatever is on screen, exactly as for a link opened in a new tab. Every accepted change is
+// already stored by then, so nothing is lost on the way. The one case where that is not true is
+// a browser that isn't keeping anything: there the page is all there is, so it is left alone.
+window.addEventListener("hashchange", () => {
+  const text = location.hash.slice(1);
+  const design = text.length > 1 ? decodeLink(text) : null;
+  if (design) {
+    if (sameWork(design, D())) return; // it is the closet on screen already
+    if (unkept || memLib) return toast("This browser isn’t keeping your work, so opening the link here would lose what is on screen. Open the link in a new tab instead.", STAY);
+    // Another tab may have stored its own closet since this one's last change: then the closet on
+    // screen is nowhere else, and the page that starts would put the other tab's closet aside in
+    // its place. It joins My designs first (as when leaving it for another design), and the page
+    // that starts says where it went; the other tab's closet is left where it is.
+    let stored = null;
+    try { stored = localStorage.getItem(STORE_KEY); } catch { /* checked by unkept above */ }
+    if (unsavedWork() && stored !== encode(D())) {
+      if (!leaveDesign()) return;
+      if (memLib) return toast("This browser isn’t keeping your work, so opening the link here would lose what is on screen. Open the link in a new tab instead.", STAY);
+      try { sessionStorage.setItem(FILED_KEY, keptName); } catch { /* the page that starts can't say it: it is in My designs all the same */ }
+    }
+    return location.reload();
+  }
+  if (location.hash.length > 40) return toast(BAD_LINK, STAY);
+  // A jump within the page ("Skip to the room settings") took the shared link's place in the
+  // address. Until the first change that link is what a reload must show, so it is put back.
+  if (linkIn) history.replaceState(null, "", location.pathname + linkText);
+});
+// Another tab took the closet put aside back (or put one aside): "Back to my own design" is offered
+// only while there is one to go back to. (Drawn again only when the button has to come or go.)
+window.addEventListener("storage", (e) => {
+  if (e.key !== OWN_KEY && e.key !== null) return;
+  if (!ownHere && ownBack() !== !!$("#ownBtn")) render();
+});
 if (!SIGN_IN_REQUIRED || signedIn()) greet();

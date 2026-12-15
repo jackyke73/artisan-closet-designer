@@ -13,9 +13,12 @@
   document.documentElement.classList.add("js");
   setTimeout(function () { if (!window.landingReady) document.documentElement.classList.remove("js"); }, 3000);
 </script>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23141414'/><circle cx='22' cy='21' r='3.2' fill='%23e5322d'/><path d='M8 21V11h6v10' fill='none' stroke='%23fff' stroke-width='2.4'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- The font comes from Google and is loaded on the side (it only counts once it has arrived), so the page shows and starts even while Google does not answer. -->
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
 <link rel="preload" as="image" href="img/closet-walk-in.jpg">
 <link rel="stylesheet" href="css/landing.css">
 </head>
@@ -170,7 +173,7 @@
 
     <div class="rooms rise">
       <a class="room" href="designer.html#eyJ0eXBlIjoicmVhY2giLCJjYWIiOnsibGVmdCI6ZmFsc2UsImJhY2siOnRydWUsInJpZ2h0IjpmYWxzZX0sIndhbGxzIjp7ImJhY2siOnsid2lkdGgiOjEwOCwibW9kdWxlcyI6W3sic3R5bGUiOiIzZ2RyIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiIyaHIiLCJ3IjozNiwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn0seyJzdHlsZSI6IjVzIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiJzaG9lIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9XX0sImxlZnQiOnsid2lkdGgiOjcyLCJtb2R1bGVzIjpbXX0sInJpZ2h0Ijp7IndpZHRoIjo3MiwibW9kdWxlcyI6W119fSwiY29ybmVycyI6eyJsZWZ0IjpudWxsLCJyaWdodCI6bnVsbH0sInJvb20iOnsid2FsbCI6ImdyZWlnZSIsImZsb29yIjoid2FsbnV0IiwiZGVjb3IiOnRydWV9LCJjcm93biI6ImNvdmUiLCJ3YWxsVCI6NC41LCJjZWlsaW5nIjo5Niwic2xvcGUiOm51bGwsIm9wZW5pbmdzIjpbXSwib2JzdGFjbGVzIjpbXX0=">
-        <figure><img src="img/closet-reach-in.jpg" width="1200" height="900" loading="lazy" alt="A reach-in closet with a glass door over drawers, double hanging, shelves and a shoe rack."></figure>
+        <figure><img src="img/closet-reach-in.jpg" width="1200" height="900" loading="lazy" alt="A reach-in closet with glass doors over drawers, double hanging, shelves and a shoe rack."></figure>
         <h3>Reach-in</h3>
         <p>One 9 ft wall &middot; 4 cabinets &middot; flat crown</p>
         <span class="arrow">Open in the designer</span>
@@ -286,8 +289,6 @@
   <div class="wrap">
     <a class="brand" href="https://artisancabinets.co">artisan.</a>
     <span>Closet Designer by Artisan Cabinets &middot; <a href="https://artisancabinets.co">artisancabinets.co</a></span>
-    <!-- DEMO: remove this line when the real price list is in. -->
-    <span>Demo: prices in the designer are samples.</span>
   </div>
 </footer>
 

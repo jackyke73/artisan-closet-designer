@@ -2,7 +2,7 @@
 // totals, a day-by-day line, the funnel from visit to request, what gets added and saved, and
 // the latest requests. Everything is built with DOM calls and textContent, never innerHTML,
 // because event data comes out of storage.
-import { loadEvents, clearEvents, sampleEvents, summarize } from "./stats.js";
+import { loadEvents, clearEvents, sampleEvents, summarize, niceMax } from "./stats.js";
 import { money, PRICES_ARE_SAMPLE } from "./pricing.js";
 import { initAuth } from "./auth.js";
 
@@ -117,12 +117,6 @@ function showTip(x, y, value, label) {
   tip.style.top = `${Math.max(8, y - r.height - 12)}px`;
 }
 const hideTip = () => { tip.hidden = true; };
-// round axis steps: 1, 2, 5 times a power of ten
-function niceMax(v) {
-  if (v <= 4) return 4;
-  const pow = 10 ** Math.floor(Math.log10(v)), lead = v / pow;
-  return (lead <= 1 ? 1 : lead <= 2 ? 2 : lead <= 4 ? 4 : lead <= 5 ? 5 : lead <= 8 ? 8 : 10) * pow;
-}
 function drawTrend() {
   const m = MEASURES[view.measure], rows = sum.days, box = $("#trend");
   const vals = rows.map((d) => d[view.measure]);
@@ -220,14 +214,18 @@ function drawRows() {
 // ---- latest requests ---------------------------------------------------------------------------
 function drawRequests() {
   const box = $("#requests");
-  if (!sum.requests.length) return box.replaceChildren(h("p", { class: "none", text: "No requests in this period." }));
+  // Requests too long for an email link never reached Artisan as an email, so they are not counted
+  // as sent anywhere on this page. How often it happens is told here.
+  const long = sum.totals.tooLong;
+  const note = long ? [h("p", { class: "adm-long", text: `Too long for an email link: ${num(long)} ${long === 1 ? "time" : "times"} in this period. The email app was not opened, so ${long === 1 ? "it is not counted as a request" : "they are not counted as requests"}. The customer was asked to copy the text into an email or send the PDF.` })] : [];
+  if (!sum.requests.length) return box.replaceChildren(h("p", { class: "none", text: "No requests in this period." }), ...note);
   const when = (t) => new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const install = { yes: "Yes", no: "No", unsure: "Not sure" };
   box.replaceChildren(h("div", { class: "scroll-x", tabindex: "0", role: "region", "aria-label": "Latest requests" }, h("table", {},
     h("thead", {}, h("tr", {}, h("th", { scope: "col", text: "Sent" }), h("th", { scope: "col", class: "num", text: "Closets" }), h("th", { scope: "col", class: "num", text: "Cabinets" }),
       h("th", { scope: "col", text: "Installation" }), h("th", { scope: "col", class: "num", text: `Estimated MSRP${PRICES_ARE_SAMPLE ? " (sample)" : ""}` }))),
     h("tbody", {}, sum.requests.map((r) => h("tr", {}, h("td", { text: when(r.t) }), h("td", { class: "num", text: num(r.closets) }), h("td", { class: "num", text: num(r.modules) }),
-      h("td", { text: install[r.install] }), h("td", { class: "num", text: money(r.total) })))))));
+      h("td", { text: install[r.install] }), h("td", { class: "num", text: money(r.total) })))))), ...note);
 }
 
 function render() {

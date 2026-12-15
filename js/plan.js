@@ -1,8 +1,10 @@
 // Floor plan (top view) as SVG, with closet codes and dimensions.
 // Plan coordinates match the 3D view: x runs along the back wall, y (the 3D z)
 // comes out from the back wall into the room.
-import { DEPTHS, HEIGHT, cornerByCode } from "./catalog.js";
+import { DEPTHS, HEIGHT, cornerByCode, doorLeaves } from "./catalog.js";
+import { fitText } from "./units.js";
 import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, roomDepth, isWalk, wallLength, WALL_NAMES, clashSet, isCustom, shapeWalls, shapeBox, insideCornerAt, cabinetTop, cornerFree, picked } from "./design.js";
+import { obstaclePart } from "./design.js";
 
 let WALL = 4.5;     // drawn wall thickness, set from the design
 const REACH_DEPTH = 30; // drawn depth of a reach-in closet
@@ -21,6 +23,15 @@ function dimV(y0, y1, x, label, cls = "") {
     `<text x="${x - 1.6}" y="${ym}" transform="rotate(-90 ${x - 1.6} ${ym})">${label}</text></g>`;
 }
 
+// A column or soffit from above: only the part that is there, as the clash test and the 3D view (obstaclePart).
+function obstacleSvg(design, b) {
+  const p = obstaclePart(design, b);
+  if (!p) return [];
+  const [x0, x1] = p.x, [z0, z1] = p.z;
+  return [`<rect x="${n(x0)}" y="${n(z0)}" width="${n(x1 - x0)}" height="${n(z1 - z0)}" class="${b.kind === "column" ? "column" : "soffit"}"/>`,
+    `<text x="${n((x0 + x1) / 2)}" y="${n((z0 + z1) / 2 + 1)}" class="note">${b.kind === "column" ? "Column" : `Soffit ${b.bottom}"`}</text>`];
+}
+
 // One module in its own coordinates: x along the wall (0..w), y out from the wall (0..d).
 function moduleShape(m, info, selected, upright = "") {
   const d = DEPTHS[m.depth].inches;
@@ -31,7 +42,7 @@ function moduleShape(m, info, selected, upright = "") {
   const s = [`<rect x="0" y="0" width="${w}" height="${d}" class="box${selected ? " sel" : ""}"/>`];
   if (look.rods?.length) s.push(`<line x1="1" x2="${w - 1}" y1="${Math.min(d / 2, 11)}" y2="${Math.min(d / 2, 11)}" class="rod"/>`);
   if (look.doors) {
-    const leaves = w <= 24 ? [m.hinge === "R" ? "R" : "L"] : ["L", "R"];
+    const leaves = doorLeaves(w, look.drawers) === 1 ? [m.hinge === "R" ? "R" : "L"] : ["L", "R"];
     const lw = w / leaves.length;
     leaves.forEach((side, i) => {
       const hx = side === "L" ? i * lw : (i + 1) * lw;
@@ -42,8 +53,9 @@ function moduleShape(m, info, selected, upright = "") {
   }
   if (look.drawers) s.push(`<line x1="0.6" x2="${w - 0.6}" y1="${d - 1.6}" y2="${d - 1.6}" class="thin"/>`);
   // upright: a transform that keeps the labels readable on walls drawn upside down
-  s.push(`<g${upright}><text x="${w / 2}" y="${d / 2 - 0.6}" class="code">${info.code}</text>`);
-  s.push(`<text x="${w / 2}" y="${d / 2 + 3.6}" class="size">${w}" × ${d}"</text></g>`);
+  const size = `${w}" × ${d}"`;
+  s.push(`<g${upright}><text x="${w / 2}" y="${d / 2 - 0.6}" class="code"${fitText(info.code, w - 1, 2.8)}>${info.code}</text>`);
+  s.push(`<text x="${w / 2}" y="${d / 2 + 3.6}" class="size"${fitText(size, w - 1, 2.4)}>${size}</text></g>`);
   return s.join("");
 }
 
@@ -207,16 +219,17 @@ function customPlan(design, selected, { grid = false, drag = null } = {}) {
       off += 9;
     }
     dims.push(dimAt(P(f, 0, off), P(f, f.len, off), `${WALL_NAMES[f.k]} · ${n(f.len)}"`, "strong wlen"));
-    // wall name inside the room
-    const tName = [0.5, 0.25, 0.75, 0.15, 0.85].map((q) => f.len * q).find((t) => !ops.some((o) => t > o.at - 10 && t < o.at + o.w + 10)) ?? f.len / 2;
-    const [lx, ly] = P(f, tName, -6);
-    if (!cabs.length && f.len >= 30) over.push(`<text x="${n(lx)}" y="${n(ly)}" class="note wname">${WALL_NAMES[f.k]}</text>`);
+    // wall name inside the room, clear of the wall's windows and doors; with no clear spot it is left out
+    // (the name is also on the wall's length outside)
+    const tName = [0.5, 0.25, 0.75, 0.15, 0.85].map((q) => f.len * q).find((t) => !ops.some((o) => t > o.at - 10 && t < o.at + o.w + 10));
+    if (tName != null && !cabs.length && f.len >= 30) {
+      const [lx, ly] = P(f, tName, -6);
+      over.push(`<text x="${n(lx)}" y="${n(ly)}" class="note wname">${WALL_NAMES[f.k]}</text>`);
+    }
   });
-  for (const b of design.obstacles) {
-    over.push(`<rect x="${b.x}" y="${b.z}" width="${b.w}" height="${b.d}" class="${b.kind === "column" ? "column" : "soffit"}"/>`);
-    over.push(`<text x="${b.x + b.w / 2}" y="${b.z + b.d / 2 + 1}" class="note">${b.kind === "column" ? "Column" : `Soffit ${b.bottom}"`}</text>`);
-  }
-  const pad = WALL + 30;
+  for (const b of design.obstacles) over.push(...obstacleSvg(design, b));
+  // an out-swinging door reaches its own width beyond the wall: the frame grows to show the whole swing
+  const pad = WALL + Math.max(30, ...design.openings.filter((o) => o.kind === "door" && o.swing === "out").map((o) => o.w + 2));
   const x0 = box.x0 - pad, y0 = box.z0 - pad, x1 = box.x0 + box.W + pad, y1 = box.z0 + box.D + pad;
   const poly = design.shape.pts.map((p) => p.join(",")).join(" ");
   let gridLines = "";
@@ -274,10 +287,7 @@ export function planHtml(design, selected, { grid = false, clear = true, drag = 
   }
   // columns and soffits (drawn over the cabinets, see below)
   const over = [];
-  for (const b of design.obstacles) {
-    over.push(`<rect x="${b.x}" y="${b.z}" width="${b.w}" height="${b.d}" class="${b.kind === "column" ? "column" : "soffit"}"/>`);
-    over.push(`<text x="${b.x + b.w / 2}" y="${b.z + b.d / 2 + 1}" class="note">${b.kind === "column" ? "Column" : `Soffit ${b.bottom}"`}</text>`);
-  }
+  for (const b of design.obstacles) over.push(...obstacleSvg(design, b));
 
   // corners (L-shaped, back-left drawn first, right mirrored)
   for (const side of ["left", "right"]) {
@@ -320,8 +330,10 @@ export function planHtml(design, selected, { grid = false, clear = true, drag = 
     out.push(dimV(0, RD, -WALL - 20, `Room depth ${n(RD)}"`, "strong"));
   }
 
-  const x0 = -WALL - 34, y0 = -WALL - 30;
-  const x1 = W + WALL + (reach ? 40 : 34), y1 = RD + WALL + 16;
+  // an out-swinging door reaches its own width beyond the wall: the frame grows to show the whole swing
+  const swingOut = (k) => Math.max(0, ...design.openings.filter((o) => o.wall === k && o.kind === "door" && o.swing === "out" && (walk || k === "back")).map((o) => o.w + 2));
+  const x0 = -WALL - Math.max(34, swingOut("left")), y0 = -WALL - Math.max(30, swingOut("back"));
+  const x1 = W + WALL + Math.max(reach ? 40 : 34, swingOut("right")), y1 = RD + WALL + Math.max(16, swingOut("front"));
   let gridLines = "";
   if (grid) {
     const g = [];

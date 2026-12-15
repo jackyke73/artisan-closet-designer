@@ -131,6 +131,21 @@ function shared(key, make) {
 }
 const q = (v, step = 0.5) => Math.round(v / step) * step;
 
+// Forget the shared shapes that nothing under `root` uses any more, and free their graphics
+// memory. The 3D view calls this after each rebuild, so trying many layouts (or drawing the
+// My designs pictures) holds only what is on screen instead of every shape ever made.
+export function trimShared(root) {
+  const used = new Set();
+  root.traverse((o) => { if (o.geometry) used.add(o.geometry); });
+  for (const key of Object.keys(GEO)) {
+    const g = GEO[key];
+    if (used.has(g)) continue;
+    g.userData.edges?.dispose(); // its sketch-mode outline (scene.js _sketchify)
+    g.dispose();
+    delete GEO[key];
+  }
+}
+
 // A garment seen face on: x across the shoulders, y up (0 at the hem), extruded `thick`.
 // Centered on x and z, so it can be turned to hang along either rod direction.
 function garmentGeo(kind, len, span, thick) {
@@ -190,7 +205,7 @@ function hangerGeo(span) {
     const stem = new THREE.CylinderGeometry(0.08, 0.08, 1.5, 6);
     stem.translate(0.0, -1.3, 0);
     [bar, hook, stem].forEach((x) => { x.deleteAttribute("uv"); });
-    return mergeGeometries([bar.toNonIndexed(), hook.toNonIndexed(), stem.toNonIndexed()]);
+    return mergeGeometries([bar, hook.toNonIndexed(), stem.toNonIndexed()]); // an extruded shape has no index already
   });
 }
 

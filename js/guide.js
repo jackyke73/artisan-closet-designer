@@ -1,8 +1,8 @@
 // Guided start: turns a few plain answers (closet shape, size, what is kept in it, doors) into a
 // finished closet that the customer can then change. Plain data in, a design out, so it is tested
 // on its own (test/guide.test.js).
-import { HEIGHT, CROWNS, allowedWidths } from "./catalog.js";
-import { defaultDesign, applyPreset, activeWalls, wallGeometry, addFillers, clashSet, isWalk, PRESETS } from "./design.js";
+import { HEIGHT, CROWNS, allowedWidths, styleById } from "./catalog.js";
+import { defaultDesign, applyPreset, activeWalls, wallGeometry, addFillers, clashSet, isWalk, PRESETS, fixPlaces, fitOpenings } from "./design.js";
 
 // What people keep, in the order the cabinets go along a wall.
 export const KEEP = [
@@ -43,13 +43,15 @@ export const crownFits = (ceiling, crown) => !crown || (CROWNS[crown] && ceiling
 
 // Fill one wall: each kind of storage gets about its share of the whole closet (`left` carries
 // what is still owed across walls), biggest shortfall first, in the widths the catalog makes.
+// A kind with no cabinet anywhere yet (`got` lists the ones that have) goes before the others, so
+// a second cabinet of one kind never takes the room for the first of another.
 // `spare` (shelves) takes a space too narrow for anything asked for.
-function fillWall(space, needs, left, spare) {
+function fillWall(space, needs, left, spare, got) {
   const pieces = [];
   let rem = space;
   const fits = (n) => n.widths.filter((w) => w <= rem + 1e-6);
   for (;;) {
-    const owed = needs.filter((n) => left[n.id] > 0 && fits(n).length).sort((a, b) => left[b.id] - left[a.id]);
+    const owed = needs.filter((n) => left[n.id] > 0 && fits(n).length).sort((a, b) => got.has(a.id) - got.has(b.id) || left[b.id] - left[a.id]);
     const n = owed[0] || needs.filter((x) => fits(x).length).sort((a, b) => b.weight - a.weight)[0] || (fits(spare).length ? spare : null);
     if (!n) break;
     const ws = fits(n);
@@ -57,6 +59,7 @@ function fillWall(space, needs, left, spare) {
     const w = ws.filter((x) => x <= want + 1e-6).pop() ?? ws[0];
     pieces.push({ need: n, w });
     if (n.id in left) left[n.id] -= w;
+    got.add(n.id);
     rem -= w;
   }
   const grow = () => { // make cabinets one size wider, where the catalog has that size
@@ -89,20 +92,31 @@ function fillWall(space, needs, left, spare) {
   return pieces.sort((a, b) => order.indexOf(a.need.id) - order.indexOf(b.need.id));
 }
 
-export function buildFromAnswers(a) {
+// The sizes the questions accept. The builder holds its answers to them too, whoever calls it:
+// a size that is no number becomes the starting answer, one out of range the nearest limit.
+export const SIZES = { width: [24, 400], depth: [36, 400], ceiling: [MIN_CEILING, 144] };
+function sized(v, [lo, hi], def) {
+  const n = typeof v === "string" ? parseFloat(v) : v;
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def;
+}
+
+export function buildFromAnswers(answers) {
+  const a = { ...answers }, start = defaultAnswers();
+  for (const [key, lim] of Object.entries(SIZES)) a[key] = sized(a[key], lim, start[key]);
   const d = defaultDesign();
   for (const k of Object.keys(d.walls)) d.walls[k].modules = [];
   // sizes first: a walk-in's entry door is centred on the back wall's width when the preset is applied
   d.walls.back.width = a.width;
   d.walls.left.width = d.walls.right.width = a.depth;
-  applyPreset(d, PRESETS[a.layout] ? a.layout : "reach");
+  applyPreset(d, Object.hasOwn(PRESETS, a.layout) ? a.layout : "reach");
+  fitOpenings(d); // a walk-in narrower than its entry door: the door is cut to its wall now, as a reload would
   if (!isWalk(d)) d.walls.left.width = d.walls.right.width = 72;
   d.ceiling = a.ceiling;
   d.crown = crownFits(a.ceiling, a.crown) ? a.crown : null;
   const depth = a.deep ? "D" : "S";
   const keep = KEEP.map((k) => ({ id: k.id, weight: Math.max(0, Math.min(3, +a.keep?.[k.id] || 0)) })).filter((k) => k.weight > 0);
   if (!keep.length) keep.push({ id: "folded", weight: 1 });
-  const doors = a.doors in DOORS ? a.doors : "open";
+  const doors = Object.hasOwn(DOORS, a.doors) ? a.doors : "open";
   const kind = (id, weight) => {
     const style = styleFor(id, doors, depth);
     return { id, weight, style, depth: depthFor(style, depth), widths: allowedWidths(style, depthFor(style, depth)) };
@@ -117,16 +131,31 @@ export function buildFromAnswers(a) {
   const total = walls.reduce((s, k) => s + geo[k].end - geo[k].start, 0);
   const weight = needs.reduce((s, n) => s + n.weight, 0);
   const left = Object.fromEntries(needs.map((n) => [n.id, (total * n.weight) / weight]));
+  const got = new Set();
   for (const k of [...walls].sort((x, y) => (geo[y].end - geo[y].start) - (geo[x].end - geo[x].start))) {
-    const pieces = fillWall(geo[k].end - geo[k].start, needs, left, spare);
+    const pieces = fillWall(geo[k].end - geo[k].start, needs, left, spare, got);
     d.walls[k].modules = pieces.map((p, i) => ({ style: p.need.style, w: p.w, depth: p.need.depth, hinge: i < pieces.length / 2 ? "L" : "R" }));
   }
-  // A cabinet in the way of something (the entry door's swing, another run) comes out, last one first.
+  // A cabinet in the way of something (the entry door's swing, another run) is made narrower, or
+  // becomes the spare shelf unit, until it stands clear; it comes out only when no size does. Last
+  // one first, the back wall before the sides (their runs start in front of its cabinets). Every
+  // cabinet keeps its place meanwhile, so the next one never slides into the same spot.
   const clear = () => {
-    for (let guard = 0; guard < 80; guard++) {
-      const hit = [...clashSet(d)].filter((key) => !key.startsWith("corner:")).map((key) => key.split(":")).sort((x, y) => y[1] - x[1])[0];
+    fixPlaces(d);
+    for (let guard = 0; guard < 400; guard++) {
+      const hit = [...clashSet(d)].filter((key) => !key.startsWith("corner:")).map((key) => key.split(":"))
+        .sort((x, y) => (y[0] === "back") - (x[0] === "back") || y[1] - x[1])[0];
       if (!hit) return;
-      d.walls[hit[0]].modules.splice(+hit[1], 1);
+      const k = hit[0], i = +hit[1], m = d.walls[k].modules[i];
+      const was = { ...m, pos: m.pos || 0 };
+      const sizes = styleById[was.style].filler ? [] : [
+        ...allowedWidths(was.style, was.depth).filter((w) => w < was.w).reverse().map((w) => ({ w })),
+        ...spare.widths.filter((w) => w <= was.w).reverse().map((w) => ({ style: spare.style, depth: spare.depth, w })),
+      ];
+      // each size against the neighbour before it, then against the one after it
+      const fits = sizes.flatMap((size) => [{ ...size, pos: was.pos }, { ...size, pos: was.pos + was.w - size.w }])
+        .some((size) => { Object.assign(m, was, size); return !clashSet(d).has(`${k}:${i}`); });
+      if (!fits) d.walls[k].modules.splice(i, 1);
     }
   };
   clear();

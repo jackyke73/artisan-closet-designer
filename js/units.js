@@ -8,8 +8,14 @@ function frac(x) {
   return whole ? `${whole} ${rest}/${den}` : `${rest}/${den}`;
 }
 
+// A drawing label that would be wider than `room` (drawing inches) is squeezed to fit: the letters get
+// narrower, their height stays. `size` is the label's font size from css/app.css. The closet codes in
+// Poppins average 0.62 em a letter (measured in the page); 0.64 leaves a little slack.
+export const fitText = (text, room, size) =>
+  (String(text).length * size * 0.64 > room ? ` textLength="${+Math.max(1, room).toFixed(2)}" lengthAdjust="spacingAndGlyphs"` : "");
+
 export function fmtIn(inches, { feet = true } = {}) {
-  const n = Math.abs(inches);
+  const n = Math.round(Math.abs(inches) * 16) / 16; // to the sixteenth first, so 95.98" is 8', not 7' 12"
   const main = `${frac(n)}"`;
   if (!feet || n < 12) return main;
   const ft = Math.floor(n / 12), rem = n - ft * 12;

@@ -44,8 +44,9 @@ html:has(.adm-body) { height: auto; }
 .acard-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 10px 16px; margin-bottom: 14px; }
 .acard h2 { font-size: 16px; font-weight: 600; }
 .acard-head p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
-.acard-head .segs { margin-top: 0; }
+.acard-head .segs { margin-top: 0; flex-wrap: wrap; max-width: 100%; } /* "what to plot" wraps on a phone instead of widening the page */
 .acard-head .seg { padding: 5px 12px; white-space: nowrap; }
+.adm-long { margin: 12px 0 0; font-size: 12px; color: var(--muted); }
 .none { margin: 0; padding: 22px 12px; text-align: center; color: var(--muted); font-size: 13px; border: 1.5px dashed var(--line); border-radius: var(--radius); }
 
 /* line chart */

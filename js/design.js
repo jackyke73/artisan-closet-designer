@@ -2,6 +2,8 @@
 import { T, DEPTHS, HEIGHT, styleById, cornerByCode, cornerParts, cornerCode, CORNER_INTERIORS, FILLER_MAX, FILLER_MIN, clampFiller, customLook, customOrder, customCode, customName, normalizeCustom, customFromLook, customProblems, STYLES, CROWNS, CROWN_STICK, WIDTHS } from "./catalog.js";
 import { priceOf, sumPrices } from "./pricing.js";
 import { fmtIn } from "./units.js";
+import { allowedWidths, fillWidths, doorLeaves, INSIDE_FLOOR } from "./catalog.js";
+import { namedShelves } from "./catalog.js";
 
 // A reach-in has cabinets on its back wall only. A walk-in can have cabinets
 // on any mix of its left, back and right walls; the front wall has the entry.
@@ -102,13 +104,30 @@ export function presetKey(design) {
   const cab = activeWalls(design).join();
   return Object.keys(PRESETS).find((k) => PRESETS[k].type === design.type && PRESETS[k].cab.join() === cab) || null;
 }
+// Returns how many cabinets of a custom room this layout leaves out (0 from any other room).
 export function applyPreset(design, key) {
   const p = PRESETS[key];
+  let left = 0;
   if (isCustom(design)) {
     // back to a box room: drop the custom walls' cabinets and openings
+    // The box room still has the cabinets it had before it became a custom room. They come back
+    // only if the custom room still holds the cabinets it started with: the same ones (Custom room)
+    // or none at all (a start shape or a drawn room). Otherwise cabinets the customer has since
+    // taken out or changed would return, so the box room starts without them.
+    const bag = (keys) => keys.flatMap((k) => design.walls[k].modules.map(({ pos, ...m }) => JSON.stringify(m))).sort().join();
+    const kept = SIDES.filter((k) => design.cab[k]);
+    if (bag(design.shape.ids) !== (design.shape.blank ? "" : bag(kept))) {
+      left = design.shape.ids.reduce((n, k) => n + design.walls[k].modules.length, 0);
+      for (const k of kept) design.walls[k].modules = [];
+      design.corners = { left: null, right: null };
+    }
+    // its sloped ceiling, windows and doors (and the columns and soffits a start shape cleared) come back as they were
+    const box = design.shape.box;
     for (const k of Object.keys(design.walls)) if (isShapeWall(k)) delete design.walls[k];
     for (const k of Object.keys(design.cab)) if (isShapeWall(k)) delete design.cab[k];
-    design.openings = design.openings.filter((o) => !isShapeWall(o.wall));
+    design.openings = box ? box.openings : design.openings.filter((o) => !isShapeWall(o.wall));
+    if (box?.obstacles) design.obstacles = box.obstacles;
+    if (box?.slope) design.slope = { ...box.slope, knee: Math.min(box.slope.knee, design.ceiling) };
     delete design.shape;
   }
   design.type = p.type;
@@ -118,6 +137,7 @@ export function applyPreset(design, key) {
     const W = design.walls.back.width;
     design.openings.push({ wall: "front", kind: "door", ...OPENING_DEFAULTS.door, at: +Math.max(0, (W - 32) / 2).toFixed(2) });
   }
+  return left;
 }
 
 // Inside depth of the room, from the back wall to the front wall or closet opening.
@@ -209,7 +229,8 @@ function normalizeShape(design) {
   const { x0, z0 } = shapeBox(design);
   if (!x0 && !z0) return;
   design.shape.pts = design.shape.pts.map(([x, z]) => [+(x - x0).toFixed(3), +(z - z0).toFixed(3)]);
-  for (const b of design.obstacles) { b.x = +(b.x - x0).toFixed(3); b.z = +(b.z - z0).toFixed(3); }
+  // a column or soffit left outside by a wall that moved in stays against that wall, as a link reads it (tidyObstacle)
+  for (const b of design.obstacles) { b.x = Math.max(0, +(b.x - x0).toFixed(3)); b.z = Math.max(0, +(b.z - z0).toFixed(3)); }
 }
 // Keep each wall's stored length in step with the outline.
 function syncShapeWalls(design) {
@@ -246,6 +267,7 @@ export function setShapeWallLength(design, i, len) {
 // Split wall i in the middle and set the second half back by `step` inches (a jog).
 export function splitShapeWall(design, i, step = 12) {
   const w = shapeWalls(design)[i];
+  if (design.shape.pts.length + 2 > LIMITS.shapeWalls) return false; // a jog adds two walls; decode() refuses a room with more
   if (w.len < 2 * MIN_WALL) return false;
   const mid = Math.round((w.len / 2) * 2) / 2;
   const M = [+(w.A[0] + w.u[0] * mid).toFixed(3), +(w.A[1] + w.u[1] * mid).toFixed(3)];
@@ -261,7 +283,7 @@ export function splitShapeWall(design, i, step = 12) {
   let cut = mods.length;
   for (let j = 0; j < mods.length; j++) if (xs[j] + mods[j].w > mid + 0.01) { cut = j; break; }
   const moved = mods.splice(cut);
-  for (const m of moved) delete m.pos; // they start the second half's run
+  moved.forEach((m, j) => { m.pos = Math.max(0, +(xs[cut + j] - mid).toFixed(2)); }); // each stays where it stands along the wall
   trial.walls[b] = { width: w.len - mid, modules: moved };
   trial.walls[a] = { width: 0, modules: [] };
   trial.cab[b] = !!trial.cab[w.k]; trial.cab[a] = false;
@@ -299,6 +321,10 @@ function renumberShape(design) {
   return design;
 }
 
+// What a box room has that a custom room can't keep: set aside in the custom room (shape.box),
+// so that picking a layout again brings it back (applyPreset).
+const boxAside = (design) => JSON.parse(JSON.stringify({ openings: design.openings, ...(design.slope ? { slope: design.slope } : {}) }));
+
 // Start a custom room from one of ROOM_SHAPES. Cabinets are cleared; windows and doors too,
 // except an entry door.
 export function applyShape(design, key) {
@@ -308,8 +334,14 @@ export function applyShape(design, key) {
 // Make `pts` the room: wall `cab` gets cabinets, wall `door` (if any) gets the entry door.
 function startShape(design, pts, cab, door) {
   const ids = pts.map((_, i) => `w${i + 1}`);
+  // the box room stays set aside; a room that starts empty gives its cabinets back if it is left empty
+  const box = isCustom(design) ? design.shape?.box : boxAside(design);
+  if (box && !box.obstacles) box.obstacles = JSON.parse(JSON.stringify(design.obstacles || []));
+  // a custom room whose cabinets the customer changed never gives the box room's back (R05), whatever shape follows
+  const bag = (keys) => keys.flatMap((k) => design.walls[k].modules.map(({ pos, ...m }) => JSON.stringify(m))).sort().join();
+  const blank = !isCustom(design) || !!design.shape.blank || bag(design.shape.ids) === bag(SIDES.filter((k) => design.cab[k]));
   design.type = "custom";
-  design.shape = { pts: pts.map((p) => [...p]), ids, next: ids.length + 1 };
+  design.shape = { pts: pts.map((p) => [...p]), ids, next: ids.length + 1, ...(blank ? { blank } : {}), ...(box ? { box } : {}) };
   design.cab = Object.fromEntries(SIDES.map((k) => [k, !!design.cab?.[k]]));
   for (const k of Object.keys(design.walls)) if (isShapeWall(k)) delete design.walls[k];
   design.corners = design.corners || { left: null, right: null };
@@ -414,7 +446,7 @@ export function toCustom(design) {
   for (const k of Object.keys(design.walls)) if (isShapeWall(k)) delete design.walls[k];
   design.type = "custom";
   // the back wall goes into both corners, as in the box rooms; the left wall's cabinets stay at the back
-  design.shape = { pts: [[0, 0], [W, 0], [W, RD], [0, RD]], ids, next: 5, lead: ["w1"] };
+  design.shape = { pts: [[0, 0], [W, 0], [W, RD], [0, RD]], ids, next: 5, lead: ["w1"], box: boxAside(old) };
   syncShapeWalls(design);
   const was = walk ? activeWalls(old) : ["back"];
   keys.forEach((k, i) => {
@@ -466,6 +498,24 @@ export function ceilingAt(design, x, z) {
   const dist = s.wall === "back" ? z : s.wall === "left" ? x : W - x;
   if (dist >= s.run) return c;
   return +(s.knee + ((c - s.knee) * Math.max(0, dist)) / s.run).toFixed(2);
+}
+// The part of a column or soffit that is really there: { x, z, y0 } on the floor and its bottom, or
+// null. A soffit is there wherever its bottom is more than 1/2" below the ceiling. Under a sloped
+// ceiling that can be only the part farther from the low wall. The clash test, the 3D view, the front
+// drawing and the floor plan all use this part.
+export function obstaclePart(design, b) {
+  const x = [b.x, b.x + b.w], z = [b.z, b.z + b.d];
+  if (b.kind !== "soffit") return { x, z, y0: 0 };
+  const c = design.ceiling || CEILING.def, s = design.slope, y0 = b.bottom;
+  if (c - y0 <= 0.5) return null;
+  if (s && s.knee - y0 <= 0.5) {
+    const cut = (s.run * (y0 + 0.5 - s.knee)) / (c - s.knee); // how far from the low wall the ceiling is 1/2" above the bottom
+    if (s.wall === "back") z[0] = Math.max(z[0], cut);
+    else if (s.wall === "left") x[0] = Math.max(x[0], cut);
+    else x[1] = Math.min(x[1], design.walls.back.width - cut);
+    if (x[1] - x[0] < 0.01 || z[1] - z[0] < 0.01) return null;
+  }
+  return { x, z, y0 };
 }
 const lowestCeiling = (design, b) => Math.min(...[b.x[0], b.x[1]].flatMap((x) => [b.z[0], b.z[1]].map((z) => ceilingAt(design, x, z))));
 
@@ -614,13 +664,23 @@ function customGeometry(design) {
 // Styles that only come in one depth swap to their nearest match.
 const DEPTH_SWAP = { door2hr: "door", glasshr: "glass", "3gdrhr": "3gdr", shoe: "5s" };
 
-// Change one module's depth. Returns the old style name if the style had to change.
+// Change one module's depth. Returns the old style name if the style had to change, or
+// DOORS_OFF when a custom interior lost its doors (doors over a rod only come 23.75" deep).
+export const DOORS_OFF = "Custom doors over hanging";
 export function setModuleDepth(m, depth) {
   if (m.depth === depth) return null;
   if (m.custom) {
-    m.depth = depth;
-    if (depth === "S" && m.custom.doors && m.custom.rods.length) { m.custom.doors = null; return "Custom doors over hanging"; }
-    return null;
+    const off = depth === "S" && m.custom.doors && m.custom.rods.length;
+    // An interior that is exactly a catalog cabinet is shown and sold as that cabinet, so where
+    // its doors would have to come off it changes the way that cabinet does and keeps them.
+    const same = off && !styleById[m.style]?.filler ? matchStyle(m.w, m.depth, m.custom) : null;
+    if (!same) {
+      m.depth = depth;
+      if (off) { m.custom.doors = null; return DOORS_OFF; }
+      return null;
+    }
+    m.style = same.id;
+    delete m.custom;
   }
   let s = styleById[m.style];
   let swapped = null;
@@ -670,6 +730,25 @@ export function fixPlaces(design) {
   }
   return design;
 }
+// A side wall's run starts in front of the back wall's cabinets, so a change there (one taken off
+// or made deeper, a corner unit) moves that start. The cabinets on the walls the change did not
+// touch stay where they stand: their places are measured again from the new start. One that
+// stands where the run can no longer go is pushed along just far enough, like any overlap.
+// `before` is the design as it was last accepted. Doing this twice changes nothing more: a wall
+// that was measured again no longer matches `before` and is left alone.
+export function keepPlaces(before, design) {
+  if (!before || isCustom(before) !== isCustom(design)) return design;
+  if (isCustom(design) && JSON.stringify(before.shape.pts) !== JSON.stringify(design.shape.pts)) return design; // the walls themselves changed
+  const was = wallGeometry(before), now = wallGeometry(design);
+  for (const [k, g] of Object.entries(now)) {
+    const shift = was[k] ? +(was[k].runStart - g.runStart).toFixed(2) : 0;
+    if (!shift) continue;
+    const placed = design.walls[k].modules.filter((m) => typeof m.pos === "number"); // one just put on this wall has no place yet
+    if (JSON.stringify(placed) !== JSON.stringify(before.walls[k].modules)) continue;
+    for (const m of placed) m.pos = Math.max(0, +(m.pos + shift).toFixed(2));
+  }
+  return design;
+}
 // Swap cabinets i and i + 1: the pair keeps the stretch of wall it had and the gap between them.
 export function swapPlaces(design, k, i) {
   const mods = design.walls[k]?.modules, g = wallGeometry(design)[k];
@@ -699,10 +778,12 @@ export function moveCorner(design, from, to) {
   return true;
 }
 // The square where the back wall meets a side wall: the corner unit's size, or else the deeper
-// of the two runs that meet there.
+// of the two runs that meet there, and FRONT_REACH more: a cabinet held by its door or drawer
+// fronts (3/4" proud of the box, the handles about 1" more) is held just outside its box.
+const FRONT_REACH = 3;
 function cornerSquare(design, side) {
   if (cornerOn(design, side)) return cornerByCode[design.corners[side].code].size;
-  return Math.max(maxDepth(design.walls.back.modules), maxDepth(design.walls[side].modules));
+  return Math.max(maxDepth(design.walls.back.modules), maxDepth(design.walls[side].modules)) + FRONT_REACH;
 }
 // How far along wall k the floor point (x, z) is.
 export function alongWall(design, k, x, z) {
@@ -768,14 +849,21 @@ export function dragPreview(base, sel, x, z, grab = 0) {
   const d = JSON.parse(JSON.stringify(base));
   setPlaces(d, from, g0.xs);
   d.walls[from].modules = d.walls[from].modules.filter((_, i) => !idx.includes(i));
+  // so do the cabinets on the other walls, though the block may be what their run starts in front
+  // of: now that it is off its wall, and again once it has landed
+  const geo0 = wallGeometry(base);
+  const stay = (but) => { for (const k of Object.keys(wallGeometry(d))) if (k !== but && geo0[k]) setPlaces(d, k, k === from ? g0.xs.filter((_, i) => !idx.includes(i)) : geo0[k].xs); };
+  stay();
   const wall = dropWall(d, from, x, z);
   const g = wallGeometry(d)[wall];
   const mods = d.walls[wall].modules, xs = g.xs.slice();
   const want = alongWall(d, wall, x, z) - grab;
   const ghost = { wall, at: +want.toFixed(2), xs: block.map((b) => +(want + b.off).toFixed(2)) };
   let bx = Math.max(g.runStart, Math.min(want, g.end - B));
-  // where it goes in the order: after every cabinet whose middle is before the block's middle
-  const n = mods.filter((m, i) => xs[i] + m.w / 2 < bx + B / 2).length;
+  // where it goes in the order: after every cabinet whose middle is before the block's middle. The
+  // middle where it is held, not where the wall stops it: carried past the end of the wall, it
+  // also passes a narrower cabinet standing there.
+  const n = mods.filter((m, i) => xs[i] + m.w / 2 < want + B / 2).length;
   const leftW = mods.slice(0, n).reduce((a, m) => a + m.w, 0), rightW = mods.slice(n).reduce((a, m) => a + m.w, 0);
   const lo = g.runStart + leftW, hi = g.end - B - rightW;
   const fail = (why) => ({ design: base, ok: false, why, landing: { wall: from, indices: idx }, ghost }); // let go, it goes back
@@ -793,6 +881,7 @@ export function dragPreview(base, sel, x, z, grab = 0) {
   for (let i = n; i < mods.length; i++) { xs[i] = Math.max(xs[i], lim); lim = xs[i] + mods[i].w; }
   d.walls[wall].modules = [...mods.slice(0, n), ...block.map((b) => b.m), ...mods.slice(n)];
   setPlaces(d, wall, [...xs.slice(0, n), ...block.map((b) => bx + b.off), ...xs.slice(n)]);
+  stay(wall);
   const landing = { wall, indices: block.map((_, j) => n + j) };
   const fresh = newProblems(collisions(base), collisions(d));
   return { design: d, ok: !fresh.length, why: fresh[0] || "", landing, ghost };
@@ -807,6 +896,9 @@ export function fillerPlan(free) {
   if (f <= 2 * FILLER_MAX) { const a = Math.floor((f / 2) * 4) / 4; return [a, +(f - a).toFixed(2)]; }
   return null;
 }
+// The one filler to offer for a gap: fillers are cut in quarter inches, so a gap between two
+// quarters takes the quarter below it (the nearest quarter can be wider than the gap).
+export const fitFiller = (free) => clampFiller(Math.floor(free * 4) / 4);
 // The fillers that would close the open stretches on wall k: [{ at, w }], each `at` inches along
 // the wall. Stretches too wide for fillers are left out. Fillers sit against the cabinets (the
 // stretch before the first cabinet fills from its far side).
@@ -835,6 +927,127 @@ export function addFillers(design, k) {
   return list.map((f) => f.w);
 }
 
+// The open stretches of wall k, cut down to where a cabinet `depth` deep can stand: clear of
+// windows, doors, columns, a low ceiling and the other walls' cabinets. [[from, length]] along the
+// wall. `clean(t)` tells whether design `t` has no new problem. Found by standing a slice of
+// cabinet on the wall: wider and wider slices while the wall is clear, inch by inch where
+// something is in the way, and by quarter inches at the edges of that.
+function clearStretches(design, k, depth, clean) {
+  const g = wallGeometry(design)[k];
+  const out = [];
+  for (const [a, len] of g.opens) {
+    const i = g.xs.filter((x) => x < a).length;
+    const ok = (x0, x1) => {
+      const t = JSON.parse(JSON.stringify(design));
+      t.walls[k].modules.splice(i, 0, { style: "filler", w: +(x1 - x0).toFixed(2), depth, hinge: "L", pos: +(x0 - g.runStart).toFixed(2) });
+      return clean(t);
+    };
+    const end = a + len;
+    let from = null, blocked = false, step = 1; // `blocked`: the inch before x had something in the way
+    for (let x = a; x < end - 0.01;) {
+      const x1 = Math.min(x + step, end);
+      if (ok(x, x1)) {
+        if (from === null) from = blocked ? x - ([0.75, 0.5, 0.25].find((q) => ok(x - q, x)) || 0) : x;
+        blocked = false;
+        x = x1; step *= 2;
+        continue;
+      }
+      if (step > 1) { step = 1; continue; } // somewhere in this slice: look again an inch at a time
+      if (from !== null) {
+        const to = x + ([0.75, 0.5, 0.25].find((q) => x + q < x1 && ok(x, x + q)) || 0);
+        out.push([+from.toFixed(2), +(to - from).toFixed(2)]);
+      }
+      from = null; blocked = true;
+      x = x1;
+    }
+    if (from !== null) out.push([+from.toFixed(2), +(end - from).toFixed(2)]);
+  }
+  return out;
+}
+// What commit() in app.js does with a change before it looks for problems.
+const settled = (before, design) => fixPlaces(keepPlaces(before, design));
+
+// Put new cabinet `m` on wall k, right after cabinet number `after` (by default the last one), as
+// Add and Duplicate always did. Where that spot brings a problem (a window, a door, a column, a
+// low ceiling), it goes to the first clear stretch past it that is wide enough instead, or else
+// to the first one before it. Returns the cabinet's number on the wall. With no clear spot at
+// all it is left right after `after`, for the caller's own check to refuse. Call it on a design
+// with no other change pending.
+export function placeNew(design, k, m, after = design.walls[k].modules.length - 1) {
+  fixPlaces(design);
+  const mods = design.walls[k].modules;
+  const was = JSON.parse(JSON.stringify(design)), before = collisions(was);
+  const clean = (t) => !newProblems(before, collisions(t)).length;
+  const trial = (i, pos) => {
+    const t = JSON.parse(JSON.stringify(was));
+    t.walls[k].modules.splice(i, 0, { ...m, ...(pos == null ? {} : { pos }) });
+    return clean(settled(was, t));
+  };
+  delete m.pos;
+  const g = wallGeometry(was)[k];
+  if (g && !trial(after + 1)) {
+    const edge = after >= 0 ? g.xs[after] + mods[after].w : g.runStart;
+    const clear = clearStretches(was, k, m.depth, (t) => clean(keepPlaces(was, t))).filter(([, len]) => len >= m.w - 0.001);
+    for (const [a] of [...clear.filter(([x]) => x >= edge - 0.01), ...clear.filter(([x]) => x < edge - 0.01)]) {
+      const i = g.xs.filter((x) => x < a).length, pos = +(a - g.runStart).toFixed(2);
+      if (!trial(i, pos)) continue;
+      m.pos = pos;
+      mods.splice(i, 0, m);
+      return i;
+    }
+  }
+  mods.splice(after + 1, 0, m);
+  return after + 1;
+}
+
+// "Fill the rest" of wall k with cabinets of one style: the fewest that use the most of the
+// open wall, plus fillers for what is left over, as far as fillers go. Where something is in the
+// way (a window, a column, a low ceiling), each clear stretch is filled on its own instead, with
+// cabinets only. Returns { design, widths, fillers }: the design with them in (the one passed in
+// is not changed), and the cabinet and filler widths that were added. null when nothing fits.
+export function fillRest(design, k, style, depth) {
+  const widths = allowedWidths(style, depth);
+  const was = fixPlaces(JSON.parse(JSON.stringify(design)));
+  const g = wallGeometry(was)[k];
+  if (!g || !widths.length) return null;
+  const before = collisions(was);
+  const clean = (t) => !newProblems(before, collisions(t)).length;
+  const cab = (w) => ({ style, w, depth, hinge: "L" });
+  // the whole open length as one run, the cabinets already there closing up to make room
+  const all = fillWidths(Math.max(0, g.free), widths);
+  if (!all.length) return null;
+  let t = JSON.parse(JSON.stringify(was));
+  for (const w of all) t.walls[k].modules.push(cab(w));
+  const fillers = addFillers(t, k);
+  if (clean(settled(was, t))) return { design: t, widths: all, fillers };
+  // something is in the way: nothing moves, and each clear stretch takes what fits in it
+  t = JSON.parse(JSON.stringify(was));
+  const items = t.walls[k].modules.map((m, i) => ({ m, x: g.xs[i] }));
+  const put = [];
+  for (const [a, len] of clearStretches(was, k, depth, (x) => clean(keepPlaces(was, x)))) {
+    let x = a;
+    for (const w of fillWidths(len, widths)) { items.push({ m: cab(w), x }); put.push(w); x += w; }
+  }
+  if (!put.length) return null;
+  items.sort((p, q) => p.x - q.x);
+  t.walls[k].modules = items.map((it) => it.m);
+  setPlaces(t, k, items.map((it) => it.x));
+  return clean(settled(was, t)) ? { design: t, widths: put.sort((p, q) => q - p), fillers: [] } : null;
+}
+
+// fillRest() for the side panel, which is drawn again after every change and on every step of a
+// drag: in the largest rooms the plan takes up to a tenth of a second, so it is kept for the design
+// state it was made for. During a drag (`dragging`) the plan last made for this wall is shown as it
+// was, since the button can't be pressed until the cabinet is dropped. The Fill button itself still
+// calls fillRest().
+let restKept = null;
+export function keptFillRest(design, k, style, depth, dragging = false) {
+  const key = JSON.stringify([design, k, style, depth]);
+  const same = restKept && (restKept.key === key || (dragging && restKept.at === JSON.stringify([k, style, depth])));
+  if (!same) restKept = { key, at: JSON.stringify([k, style, depth]), rest: fillRest(design, k, style, depth) };
+  return restKept.rest;
+}
+
 // Move a cabinet to another spot in the order (another wall too). It goes in right after the
 // cabinet before it; everything else stays where it stands.
 export function moveModule(design, from, to) {
@@ -857,7 +1070,7 @@ export function moduleInfo(m) {
     if (same) return moduleInfo({ ...m, custom: undefined, style: same.id });
     const c = m.custom;
     const parts = customOrder(m.w, m.depth, c, m.style);
-    return { code: customCode(m.w, m.depth), name: customName(c), parts, look: customLook(c), price: sumParts(parts), custom: true };
+    return { code: customCode(m.w, m.depth), name: customName(c, m.w), parts, look: customLook(c), price: sumParts(parts), custom: true };
   }
   const s = styleById[m.style];
   const parts = s.parts(m.w, m.depth);
@@ -975,8 +1188,11 @@ export function crownPlan(design) {
         return a > 0 ? Math.max(0, a + 0.75 - back) : 0;
       };
       const cutLo = trim(0, 1), cutHi = trim(m.w, -1);
-      // an end tucked behind the next wall's cabinets can't be seen, so it gets no return
-      return { d, w: m.w, lo: cutLo ? 0 : open(-0.5), hi: cutHi ? 0 : open(m.w + 0.5), cutLo, cutHi };
+      // an end tucked behind the next wall's cabinets can't be seen, so it gets no return. Where
+      // those cabinets hide the whole front, neither end is tucked for that reason: look beside both.
+      // Look 3/8" past the end, so not on the far edge of a 1/2" filler or on the face of the wall.
+      const hidden = cutLo >= m.w || cutHi >= m.w;
+      return { d, w: m.w, lo: cutLo && !hidden ? 0 : open(-0.375), hi: cutHi && !hidden ? 0 : open(m.w + 0.375), cutLo, cutHi };
     });
   }
   // corner units: the two ends of the L are open unless a cabinet stands beside them
@@ -994,7 +1210,7 @@ export function crownPlan(design) {
       return d;
     };
     // a: the end facing along the back wall; b: the end facing along the side wall
-    plan.corners[side] = { size: S, d, a: open((out) => [mx(S + 0.5), out]), b: open((out) => [mx(out), S + 0.5]) };
+    plan.corners[side] = { size: S, d, a: open((out) => [mx(S + 0.375), out]), b: open((out) => [mx(out), S + 0.375]) };
   }
   return plan;
 }
@@ -1045,7 +1261,10 @@ function roomBlocks(design) {
   });
   design.obstacles.forEach((b, i) => {
     if (b.kind === "soffit" && b.bottom >= top) return;
-    out.push({ label: b.kind === "column" ? "the column" : `the soffit (${b.bottom}" high)`, wall: `b${i}`, x: [b.x, b.x + b.w], z: [b.z, b.z + b.d] });
+    // only where a soffit is under the ceiling: the pictures show that part too
+    const part = obstaclePart(design, b);
+    if (!part) return;
+    out.push({ label: b.kind === "column" ? "the column" : `the soffit (${b.bottom}" high)`, wall: `b${i}`, x: part.x, z: part.z });
   });
   return out;
 }
@@ -1057,7 +1276,9 @@ export function collisions(design) {
   const out = [];
   const geo = wallGeometry(design);
   for (const [k, g] of Object.entries(geo)) {
-    if (g.free < -0.001) out.push(`${wallRef(k).replace(/^./, (c) => c.toUpperCase())} would be over by ${+(-g.free).toFixed(2)}".`);
+    // a wall with nothing on it is not too full, however short it is; a corner unit that is too big for it is
+    const corner = !isCustom(design) && (k === "back" ? cornerOn(design, "left") || cornerOn(design, "right") : cornerOn(design, k));
+    if (g.free < -0.001 && (design.walls[k].modules.length || corner)) out.push(`${wallRef(k).replace(/^./, (c) => c.toUpperCase())} would be over by ${+(-g.free).toFixed(2)}".`);
   }
   const boxes = footprints(design);
   const hasCab = boxes.length > 0;
@@ -1113,6 +1334,28 @@ export function newProblems(before, now) {
   });
 }
 
+// True when `now` is `before` with cabinets (or corner units) taken off and nothing else changed but
+// where the rest stand. Taking something away is never refused: on a wall that is too full the
+// cabinets left close up, and one may land on a window; that is said, and the customer goes on.
+export function onlyTakenAway(before, now) {
+  const rest = (d) => JSON.stringify({ ...d, walls: Object.fromEntries(Object.entries(d.walls).map(([k, w]) => [k, { ...w, modules: [] }])), corners: null });
+  if (rest(before) !== rest(now) || Object.keys(before.walls).join() !== Object.keys(now.walls).join()) return false;
+  let fewer = false;
+  for (const side of ["left", "right"]) {
+    if (JSON.stringify(now.corners?.[side] || null) === JSON.stringify(before.corners?.[side] || null)) continue;
+    if (now.corners?.[side]) return false;
+    fewer = true;
+  }
+  const look = ({ pos, ...m }) => JSON.stringify(m);
+  for (const k of Object.keys(now.walls)) {
+    const was = before.walls[k].modules.map(look), is = now.walls[k].modules.map(look);
+    let i = 0; // the cabinets left, in the same order: each one found further along the old list
+    for (const m of is) { while (i < was.length && was[i] !== m) i++; if (i++ >= was.length) return false; }
+    if (is.length < was.length) fewer = true;
+  }
+  return fewer;
+}
+
 // Which cabinets are in trouble, for drawing them red: "back:2", "corner:left".
 export function clashSet(design) {
   const out = new Set();
@@ -1155,8 +1398,10 @@ export function problemText(m) {
 export const problems = (design) => collisions(design).map(problemText);
 
 // --- share links ---------------------------------------------------------------
+// The link leaves out what decode() fills in by itself (the values a new design starts with), so
+// it stays short enough to send in an email. decode() reads both the long and the short form.
 export function encode(design) {
-  return btoa(unescape(encodeURIComponent(JSON.stringify(design))));
+  return btoa(unescape(encodeURIComponent(JSON.stringify(slim(design)))));
 }
 
 // A link or saved design comes from outside the app, so nothing in it is trusted: decode()
@@ -1168,6 +1413,37 @@ const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 const num = (v, lo, hi, def) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def);
 const nearest = (list, v) => list.reduce((a, w) => (Math.abs(w - v) < Math.abs(a - v) ? w : a));
 export const LIMITS = { wall: [15, 400], modules: 60, openings: 40, obstacles: 40, shapeWalls: 40, coord: 2400 };
+// A copy of the design without the values decode() puts back: each test here is the other side
+// of the line in decode(), cleanModule() or normalizeCustom() that fills that value in.
+function slim(design) {
+  if (!isObj(design)) return design;
+  const d = { ...design };
+  const slimModule = (m) => {
+    if (!isObj(m)) return m;
+    const out = { ...m };
+    if (out.depth === "S") delete out.depth;
+    if (out.hinge !== "R") delete out.hinge;
+    if (isObj(out.custom)) {
+      const c = out.custom = { ...out.custom };
+      if (c.doors !== "solid" && c.doors !== "glass") delete c.doors;
+      if (!c.drawers) delete c.drawers;
+      if (!c.shoe) delete c.shoe;
+    }
+    return out;
+  };
+  if (isObj(d.walls)) d.walls = Object.fromEntries(Object.entries(d.walls).map(([k, w]) => [k, isObj(w) && Array.isArray(w.modules) ? { ...w, modules: w.modules.map(slimModule) } : w]));
+  if (isObj(d.cab)) d.cab = Object.fromEntries(Object.entries(d.cab).filter(([, on]) => on === true));
+  if (!isObj(d.corners) || (!d.corners.left && !d.corners.right)) delete d.corners;
+  if (isObj(d.room) && d.room.wall === "white" && d.room.floor === "oak" && d.room.decor !== false) delete d.room;
+  if (d.crown == null) delete d.crown;
+  if (d.finish === "oak") delete d.finish;
+  if (d.wallT === WALL_T.def) delete d.wallT;
+  if (d.ceiling === CEILING.def) delete d.ceiling;
+  if (d.slope == null) delete d.slope;
+  if (Array.isArray(d.openings) && !d.openings.length) delete d.openings;
+  if (Array.isArray(d.obstacles) && !d.obstacles.length) delete d.obstacles;
+  return d;
+}
 
 function cleanModule(m) {
   if (!isObj(m)) return null;
@@ -1207,6 +1483,25 @@ function cleanShape(sh) {
   if (!sh.ids.every((k) => isShapeWall(k) && k.length <= 7) || new Set(sh.ids).size !== N || !shapeOk(pts)) return null;
   const out = { pts, ids: [...sh.ids], next: Math.max(num(sh.next, 0, 1e6, 0) | 0, ...sh.ids.map((k) => +k.slice(1) + 1)) };
   if (Array.isArray(sh.lead)) out.lead = sh.lead.filter((k) => out.ids.includes(k));
+  if (sh.blank === true) out.blank = true;
+  return out;
+}
+// The parts of a room a link can carry, each made safe the same way for the room and for a box room set aside.
+const cleanSlope = (sl, ceiling) => (isObj(sl) && SIDES.includes(sl.wall) && typeof sl.run === "number" && sl.run > 0 && typeof sl.knee === "number" && Number.isFinite(sl.knee)
+  ? { wall: sl.wall, knee: num(sl.knee, 0, ceiling, 48), run: num(sl.run, 1, LIMITS.wall[1], 36) } : null);
+const cleanOpenings = (d, list, onRoom) => (Array.isArray(list) ? list : []).slice(0, LIMITS.openings)
+  .filter((o) => isObj(o) && own(OPENING_DEFAULTS, o.kind) && onRoom(o.wall))
+  .map((o) => tidyOpening(d, { wall: o.wall, kind: o.kind, w: o.w, h: o.h, sill: o.sill, swing: o.swing, at: o.at }));
+const cleanObstacles = (list) => (Array.isArray(list) ? list : []).slice(0, LIMITS.obstacles)
+  .filter((b) => isObj(b) && own(OBSTACLE_DEFAULTS, b.kind))
+  .map((b) => tidyObstacle({ kind: b.kind, x: b.x, z: b.z, w: b.w, d: b.d, bottom: b.bottom }));
+// The box room a custom room keeps for going back (boxAside): its walls are the box walls of the design.
+function cleanBox(d, bx) {
+  const room = { ...d, type: "walk" }; // back and front as wide as the back wall, the sides as long as the side walls
+  const out = { openings: cleanOpenings(room, bx.openings, (k) => own(BASE_NAMES, k)) };
+  const slope = cleanSlope(bx.slope, d.ceiling);
+  if (slope) out.slope = slope;
+  if (Array.isArray(bx.obstacles)) out.obstacles = cleanObstacles(bx.obstacles);
   return out;
 }
 function cleanCorner(c) {
@@ -1266,17 +1561,22 @@ export function decode(text) {
   if (own(FINISHES, raw.finish) && raw.finish !== "oak") d.finish = raw.finish;
   d.wallT = num(raw.wallT, WALL_T.min, WALL_T.max, WALL_T.def);
   d.ceiling = typeof raw.ceiling === "number" && raw.ceiling >= CEILING.min && raw.ceiling <= CEILING.max ? raw.ceiling : CEILING.def;
-  const sl = raw.slope;
-  d.slope = !shape && isObj(sl) && SIDES.includes(sl.wall) && typeof sl.run === "number" && sl.run > 0 && typeof sl.knee === "number" && Number.isFinite(sl.knee)
-    ? { wall: sl.wall, knee: num(sl.knee, 0, CEILING.max, 48), run: num(sl.run, 1, LIMITS.wall[1], 36) } : null;
+  d.slope = shape ? null : cleanSlope(raw.slope, d.ceiling);
   const onRoom = (k) => (shape ? shape.ids.includes(k) : own(BASE_NAMES, k));
-  d.openings = (Array.isArray(raw.openings) ? raw.openings : []).slice(0, LIMITS.openings)
-    .filter((o) => isObj(o) && own(OPENING_DEFAULTS, o.kind) && onRoom(o.wall))
-    .map((o) => tidyOpening(d, { wall: o.wall, kind: o.kind, w: o.w, h: o.h, sill: o.sill, swing: o.swing, at: o.at }));
-  d.obstacles = (Array.isArray(raw.obstacles) ? raw.obstacles : []).slice(0, LIMITS.obstacles)
-    .filter((b) => isObj(b) && own(OBSTACLE_DEFAULTS, b.kind))
-    .map((b) => tidyObstacle({ kind: b.kind, x: b.x, z: b.z, w: b.w, d: b.d, bottom: b.bottom }));
+  d.openings = cleanOpenings(d, raw.openings, onRoom);
+  d.obstacles = cleanObstacles(raw.obstacles);
+  if (shape && isObj(raw.shape.box)) shape.box = cleanBox(d, raw.shape.box);
   return d;
+}
+
+// A link as it arrives in the address. Email and chat apps sometimes write "=" as "%3D" or break
+// a long link over two lines: those are read as they were meant. A link that is cut short or
+// otherwise unreadable gives null, like decode().
+export function decodeLink(text) {
+  const read = (t) => { try { return decode(t) || decode(decodeURIComponent(t)); } catch { return null; } };
+  // A link pasted in brackets or at the end of a sentence can bring a ")" "." or ">" from around it.
+  // None of those is ever part of a link (encode writes base64), so they are taken off and it is read again.
+  return read(text) || read(text.replace(/(?:[)\].,;:!?'"&>]|%2[2679]|%3[EB]|%5D)+$/i, ""));
 }
 
 // ---- the design in words ------------------------------------------------------------------
@@ -1297,6 +1597,11 @@ export function describeDesign(design) {
       ? `${layoutName(d)}. The room is ${inches(d.walls.back.width)} wide and ${inches(roomDepth(d))} deep`
       : `${layoutName(d)} closet, ${inches(d.walls.back.width)} wide`;
   lines.push(`${room}, with a ${inches(d.ceiling)} ceiling.`);
+  if (custom) {
+    // the outline, as the floor plan draws it: each wall's length and which way it runs
+    const way = (u) => (u[0] > 0.5 ? "to the right" : u[0] < -0.5 ? "to the left" : u[1] > 0 ? "down" : "up");
+    lines.push(`On the floor plan, going clockwise: ${shapeWalls(d).map((w) => `${wallRef(w.k)} runs ${inches(w.len)} ${way(w.u)}`).join(", ")}.`);
+  }
   lines.push(`Cabinet color: ${finishText(d)}.`);
 
   let count = 0;
@@ -1322,11 +1627,30 @@ export function describeDesign(design) {
       : free < 0 ? ` The cabinets are ${inches(-free)} too wide for the wall.` : " The wall is full.";
     if (!mods.length) { lines.push(`${WALL_NAMES[k]}: no cabinets yet.`); continue; }
     count += mods.filter((m) => !styleById[m.style].filler).length;
-    const list = mods.map((m) => {
+    // what the pictures show and the part code does not say in words: the depth (once for the wall
+    // when every cabinet has the same), which side a single door is hinged on, the heights inside a
+    // custom interior, and where the gaps are
+    const cabs = mods.filter((m) => !styleById[m.style].filler);
+    const mixed = new Set(cabs.map((m) => m.depth)).size > 1;
+    const and = (l) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}` : l[0]);
+    const at = (ys, one, many) => (ys.length ? `${ys.length > 1 ? many : one} at ${and(ys.map((y) => inches(y - INSIDE_FLOOR)))}` : "");
+    const list = [];
+    mods.forEach((m, i) => {
+      const gap = i ? g.xs[i] - (g.xs[i - 1] + mods[i - 1].w) : 0;
+      if (gap > 0.01) list.push(`then a ${inches(gap)} gap`);
+      if (styleById[m.style].filler) return list.push(`a ${inches(m.w)} filler strip`);
       const info = moduleInfo(m);
-      return styleById[m.style].filler ? `a ${inches(m.w)} filler strip` : `${info.name}, ${inches(m.w)} wide, part ${info.code}`;
+      const doors = m.custom ? m.custom.doors : styleById[m.style].hinged;
+      const inside = info.custom ? [at(namedShelves(info.look), "shelf", "shelves"), at(info.look.rods, "rod", "rods")].filter(Boolean) : [];
+      list.push([
+        `${info.name}, ${inches(m.w)} wide, part ${info.code}`,
+        mixed ? DEPTHS[m.depth].label : "",
+        doors && doorLeaves(m.w, info.look.drawers) === 1 ? `door hinged on the ${m.hinge === "R" ? "right" : "left"}` : "",
+        inside.length ? `${inside.join(", ")} (heights up from the cabinet floor)` : "",
+      ].filter(Boolean).join(", "));
     });
-    lines.push(`${WALL_NAMES[k]}, ${order}: ${list.join("; ")}.${room}`);
+    const deep = cabs.length && !mixed ? ` ${cabs.length > 1 ? "All are" : "It is"} ${DEPTHS[cabs[0].depth].label}.` : "";
+    lines.push(`${WALL_NAMES[k]}, ${order}: ${list.join("; ")}.${deep}${room}`);
   }
 
   const crown = crownItem(d);

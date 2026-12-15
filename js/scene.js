@@ -5,9 +5,10 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { fmtIn } from "./units.js";
-import { hangClothes, shelfItems, shoePair, rug as decorRug, ottoman as decorOttoman } from "./decor.js";
-import { HEIGHT as H, TOE, T, DRAWER_ZONE, DEPTHS, cornerByCode, CROWNS } from "./catalog.js";
+import { hangClothes, shelfItems, shoePair, rug as decorRug, ottoman as decorOttoman, trimShared } from "./decor.js";
+import { HEIGHT as H, TOE, T, DRAWER_ZONE, DEPTHS, cornerByCode, CROWNS, doorLeaves } from "./catalog.js";
 import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, roomDepth, isWalk, ceilingAt, wallLength, ROOM_WALLS, ROOM_FLOORS, FINISHES, clashSet, crownPlan, isCustom, shapeWalls, shapeBox, insideCornerAt, insideShape, boxInShape, wallFrame, WALL_NAMES, picked } from "./design.js";
+import { obstaclePart } from "./design.js";
 
 // Dimension marks for one wall's run: every cabinet's two ends (gaps between them show as unlabelled
 // stretches), a width label over each cabinet, and the deepest cabinet.
@@ -42,6 +43,10 @@ function crownGeo(id, L, mA, mB) {
   return (CROWN_GEO[key] = g);
 }
 
+// A drag is read on a level plane when the line of sight meets that plane at more than about 6 degrees
+// (the sine of the angle); flatter than that, a pixel up or down is worth feet, so the wall's plane is used.
+const GRAB_LEVEL = 0.1;
+
 // Turn a group built along +x (out of the wall along +z) onto a wall frame, `t` along it.
 function onFrame(o, f, t) {
   o.rotation.y = Math.atan2(-f.u[1], f.u[0]);
@@ -52,6 +57,7 @@ const CALM = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-mot
 const OPEN_ANGLE = 1.75; // about 100 degrees
 const EYE = 63;           // standing eye height for the look-around view, inches
 const ORBIT_FOV = 38, LOOK_FOV = 74;
+const ORBIT_FAR = 900;    // how far the camera can be pulled back from the room, inches (more where the opening view needs it)
 const SNAP_R = 2.5;       // measuring snaps to a corner this close, inches
 // Camera views. dir points from the room toward the camera; flat views start without perspective.
 export const VIEWS = {
@@ -142,8 +148,11 @@ export class ClosetScene {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color("#ece8e1");
-    const pmrem = new THREE.PMREMGenerator(r);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    // The room light is a texture drawn once on the graphics card. If the browser drops the graphics
+    // context and brings it back (three.js restores the rest), it has to be drawn again or the view stays dark.
+    const light = () => { this.scene.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture; };
+    light();
+    r.domElement.addEventListener("webglcontextrestored", light);
     this.scene.environmentIntensity = 0.55;
 
     this.persp = this.camera = new THREE.PerspectiveCamera(38, 1, 1, 3000);
@@ -158,7 +167,7 @@ export class ClosetScene {
     css.domElement.className = "labels3d";
     container.appendChild(css.domElement);
     this.controls.minDistance = 30;
-    this.controls.maxDistance = 900;
+    this.controls.maxDistance = ORBIT_FAR;
 
     this.scene.add(new THREE.HemisphereLight("#fffaf2", "#b8a993", 0.55));
     const sun = (this.sun = new THREE.DirectionalLight("#fff3e0", 2.1));
@@ -221,6 +230,12 @@ export class ClosetScene {
     this._bindPicking();
     new ResizeObserver(() => this._resize()).observe(container);
     this._resize();
+    // the browser's zoom, or the window moving to a sharper screen, changes the pixel ratio without a resize
+    const watchRatio = () => {
+      this._ratioQuery = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`); // kept, so its listener stays alive
+      this._ratioQuery.addEventListener("change", () => { this._resize(); watchRatio(); }, { once: true });
+    };
+    watchRatio();
     const loop = () => {
       if (this.motion && this._orient) this._applyOrientation();
       else {
@@ -228,9 +243,12 @@ export class ClosetScene {
         this.controls.update();
       }
       if (this._moving?.size) this._stepSlides();
-      this._cutaway();
-      r.render(this.scene, this.camera);
-      this.labels.render(this.scene, this.camera);
+      if (container.clientWidth) { // hidden behind the drawings: nothing to draw (pictures for the PDF draw themselves)
+        this._cutaway();
+        r.render(this.scene, this.camera);
+        this.labels.render(this.scene, this.camera);
+        this._labelsClear();
+      }
       requestAnimationFrame(loop);
     };
     loop();
@@ -239,12 +257,18 @@ export class ClosetScene {
   _resize() {
     const { clientWidth: w, clientHeight: h } = this.container;
     if (!w || !h) return;
+    const ratio = Math.min(window.devicePixelRatio, 2);
+    if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h);
     this.labels.setSize(w, h);
     this.persp.aspect = w / h;
     if (this.look) this.persp.fov = this._lookFov();
     this.persp.updateProjectionMatrix();
     this._orthoFrustum();
+    // A view that is still as it was fitted is fitted to the new shape (a window made narrower, a
+    // tablet turned), or the ends of the closet would be cut off until a view button is clicked.
+    // One the customer has turned or zoomed is theirs and is left alone.
+    if (!this.look && this._asFitted()) this._applyView(true, this._fit);
   }
 
   _ray(cx, cy) {
@@ -255,20 +279,34 @@ export class ClosetScene {
     return ray;
   }
 
-  _pickAt(cx, cy) {
-    for (const hit of this._ray(cx, cy).intersectObjects(this.root.children, true)) {
+  // The first shown cabinet under the pointer: { pick, point, group, ray }.
+  _hitAt(cx, cy) {
+    const rc = this._ray(cx, cy);
+    for (const hit of rc.intersectObjects(this.root.children, true)) {
       if (!shown(hit.object)) continue;
       let o = hit.object;
       while (o && !o.userData.pick) o = o.parent;
-      if (o) return o.userData.pick;
+      if (o) return { pick: o.userData.pick, point: hit.point, group: o, ray: rc.ray };
     }
     return null;
   }
 
-  // Point on a plane at cabinet mid-height, as floor-plan x/z.
-  _planePoint(cx, cy) {
+  // The plane a drag is read on. It goes through the point where the cabinet was grabbed, so that
+  // point stays under the pointer: level (the cabinet slides over the floor, to any wall) when the
+  // view looks down or up at it steeply enough, else upright along the cabinet's own wall (it slides
+  // along that wall). null when neither can be read from here (a side wall in the Front view): no drag.
+  _grabPlane(hit) {
+    if (!hit) return null;
+    const out = new THREE.Vector3(0, 0, 1).transformDirection(hit.group.matrixWorld); // out of the cabinet's wall
+    const dir = hit.ray.direction;
+    const normal = Math.abs(dir.y) > GRAB_LEVEL ? new THREE.Vector3(0, 1, 0) : Math.abs(dir.dot(out)) > GRAB_LEVEL ? out : null;
+    return normal && new THREE.Plane().setFromNormalAndCoplanarPoint(normal, hit.point);
+  }
+
+  // Where the pointer is on that plane, as floor-plan x/z.
+  _planePoint(cx, cy, plane) {
     const p = new THREE.Vector3();
-    return this._ray(cx, cy).ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -40), p) ? p : null;
+    return plane && this._ray(cx, cy).ray.intersectPlane(plane, p) ? p : null;
   }
 
   // Mouse: drag a module to move it, right-click for its settings.
@@ -294,8 +332,9 @@ export class ClosetScene {
     box.addEventListener("pointerdown", (e) => {
       if (e.target !== el) return;
       this.onMenu?.(null);
-      const pick = this._pickAt(e.clientX, e.clientY);
-      down = { x: e.clientX, y: e.clientY, button: e.button, pick, touch: e.pointerType === "touch" };
+      const hit = this._hitAt(e.clientX, e.clientY);
+      const pick = hit?.pick || null;
+      down = { x: e.clientX, y: e.clientY, button: e.button, pick, plane: this._grabPlane(hit), touch: e.pointerType === "touch" };
       if (down.touch) {
         if (!canDrag(pick)) return;
         holdTimer = setTimeout(() => {
@@ -306,21 +345,24 @@ export class ClosetScene {
         }, 450);
       } else if (e.button === 0 && canDrag(pick)) {
         this.controls.enabled = false; // the press is on a module: move it, don't turn the view
+        // Keep the pointer until the button comes up: let go over a side panel, or outside the window, the
+        // release still arrives here and ends the drag. (OrbitControls does the same for a press that turns the view.)
+        try { el.setPointerCapture(e.pointerId); } catch { /* an event made up by a script has no live pointer to keep */ }
       }
     }, true);
     box.addEventListener("pointermove", (e) => {
       if (!down) {
         if (this.measuring) { el.style.cursor = "crosshair"; if (e.pointerType === "mouse") this._tapeHover(e.clientX, e.clientY, e.shiftKey); return; }
-        if (e.pointerType === "mouse" && !this.look) el.style.cursor = canDrag(this._pickAt(e.clientX, e.clientY)) ? "grab" : "";
+        if (e.pointerType === "mouse" && !this.look) { const hit = this._hitAt(e.clientX, e.clientY); el.style.cursor = canDrag(hit?.pick) && this._grabPlane(hit) ? "grab" : ""; }
         return;
       }
       const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
       if (down.touch && !armed) { if (moved > 8) clearTimeout(holdTimer); return; }
       const ok = down.touch ? armed : down.button === 0 && canDrag(down.pick);
       if (!ok) return;
-      if (!drag && moved > 5) { drag = { ...down.pick }; el.style.cursor = "grabbing"; }
+      if (!drag && moved > 5 && down.plane) { drag = { ...down.pick }; el.style.cursor = "grabbing"; }
       if (!drag) return;
-      const p = this._planePoint(e.clientX, e.clientY);
+      const p = this._planePoint(e.clientX, e.clientY, down.plane);
       if (p) {
         const to = this.onDrag?.(drag, p.x, p.z);
         if (to) drag = to;
@@ -359,23 +401,34 @@ export class ClosetScene {
     box.addEventListener("pointercancel", () => { down = null; endDrag(); }, true);
   }
 
-  snapshot() {
-    this.renderer.render(this.scene, this.camera);
+  // A picture is the WebGL canvas only. The figures of Sizes and Measure are HTML labels on top
+  // of it, so their lines are left out of a picture rather than drawn without their numbers.
+  _shoot(cam = this.camera) {
+    const marks = [this.dimGroup, this.tapeGroup], was = marks.map((g) => g.visible);
+    for (const g of marks) g.visible = false;
+    this.renderer.render(this.scene, cam);
+    marks.forEach((g, i) => { g.visible = was[i]; });
     return this.renderer.domElement.toDataURL("image/png");
+  }
+
+  snapshot() {
+    this._cutaway(); // the caller has just rebuilt the room, so every wall is showing again
+    return this._shoot();
   }
 
   // The camera as it is now, so the same picture can be taken again after the design changes.
   getPose() {
     const c = this.camera;
-    return { look: this.look, flat: c === this.ortho, pos: c.position.toArray(), q: c.quaternion.toArray(), zoom: this.ortho.zoom, halfH: this.halfH, fov: this.persp.fov };
+    return { look: this.look, flat: c === this.ortho, view: this.viewName, pos: c.position.toArray(), q: c.quaternion.toArray(), zoom: this.ortho.zoom, halfH: this.halfH, fov: this.persp.fov };
   }
   // A picture of `design` from a saved pose. The camera goes back to where it was; the caller
   // rebuilds the scene afterwards (update), since a pose from inside the room builds it closed.
   renderPose(design, opts, p) {
     const keep = { cam: this.camera, pos: this.camera.position.clone(), q: this.camera.quaternion.clone(), target: this.controls.target.clone(),
-      halfH: this.halfH, zoom: this.ortho.zoom, fov: this.persp.fov, look: this.look };
+      halfH: this.halfH, zoom: this.ortho.zoom, fov: this.persp.fov, look: this.look, view: this.viewName };
     this.tween = null;
     this.look = !!p.look;
+    this.viewName = p.view || "overview"; // what is left out of the picture goes by the view it was saved in (_cutaway)
     this._holdFrame = true; // build the room without moving the camera
     this.update(design, opts);
     const cam = p.flat ? this.ortho : this.persp;
@@ -387,10 +440,10 @@ export class ClosetScene {
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
     this._cutaway();
-    this.renderer.render(this.scene, cam);
-    const url = this.renderer.domElement.toDataURL("image/png");
+    const url = this._shoot(cam);
     // put everything back
     this.look = keep.look;
+    this.viewName = keep.view;
     this.halfH = keep.halfH;
     this.camera = keep.cam;
     if (keep.cam === this.ortho) this._orthoFrustum();
@@ -420,13 +473,10 @@ export class ClosetScene {
   // where they would land (red where they can't). Cabinets pushed aside slide to their new places.
   // `drag` = { landing: { wall, indices }, ghost: { wall, xs }, ok, mods } (see dragPreview).
   setGhost(design, drag) {
-    if (!drag?.ghost || !drag.mods?.length) {
-      if (this.ghost) { this.scene.remove(this.ghost.group); this.ghost = null; }
-      return;
-    }
+    if (!drag?.ghost || !drag.mods?.length) return this._dropGhost();
     const key = drag.mods.map((m) => JSON.stringify({ ...m, pos: 0 })).join("|");
     if (!this.ghost || this.ghost.key !== key) {
-      if (this.ghost) this.scene.remove(this.ghost.group);
+      this._dropGhost();
       const group = new THREE.Group();
       const seeThrough = new Map();
       drag.mods.forEach((m, j) => {
@@ -446,13 +496,22 @@ export class ClosetScene {
       });
       group.renderOrder = 5;
       this.scene.add(group);
-      this.ghost = { key, group };
+      this.ghost = { key, group, mats: [...seeThrough.values()] };
     }
     drag.mods.forEach((m, j) => {
       const g = this.ghost.group.children[j];
       this._onWall(g, design, drag.ghost.wall, m.w, drag.ghost.xs[j]);
       g.position.y = 1.5; // just off the floor: picked up
     });
+  }
+  // Take the floating copy away and free what was made for it: its own boxes and its see-through
+  // materials (_clear() only looks under this.root, and shared shapes belong to decor.js).
+  _dropGhost() {
+    if (!this.ghost) return;
+    this.scene.remove(this.ghost.group);
+    this.ghost.group.traverse((o) => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); });
+    for (const m of this.ghost.mats) m.dispose();
+    this.ghost = null;
   }
   // The pad on the floor where dragged cabinets would land.
   _spot(m, ok) {
@@ -560,6 +619,7 @@ export class ClosetScene {
     this._light(W, sideLen);
     if (sketch) this._sketchify();
     this.scene.background.set(sketch ? "#ffffff" : "#ece8e1");
+    trimShared(this.scene); // the whole scene, so a cabinet being dragged (the ghost) keeps its shapes
   }
 
   _clear() {
@@ -568,7 +628,8 @@ export class ClosetScene {
   }
 
   // ---- look-around view -------------------------------------------------------
-  setLook(on) {
+  // forPicture: stepping out only to take a picture, and straight back in, so phone motion stays on
+  setLook(on, { forPicture = false } = {}) {
     if (this.look === on) return;
     this.look = on;
     const c = this.controls;
@@ -579,11 +640,11 @@ export class ClosetScene {
     this.persp.updateProjectionMatrix();
     c.enableZoom = c.enablePan = !on;
     c.minDistance = on ? 0 : 30;
-    c.maxDistance = on ? Infinity : 900;
+    c.maxDistance = on ? Infinity : ORBIT_FAR;
     c.rotateSpeed = on ? -0.35 : 1;
     c.minPolarAngle = on ? 0.15 : 0;
     c.maxPolarAngle = on ? Math.PI - 0.15 : Math.PI / 2;
-    if (!on) this.setMotion(false);
+    if (!on && !forPicture) this.setMotion(false);
     this.frameKey = ""; // re-place the camera on the next update
   }
 
@@ -629,7 +690,7 @@ export class ClosetScene {
     this.controls.update();
   }
 
-  // Phone motion: returns false if the browser does not allow it.
+  // Phone motion: returns false if the browser does not allow it or the phone has no working sensor.
   async setMotion(on) {
     if (!on) {
       if (this._onOrient) window.removeEventListener("deviceorientation", this._onOrient);
@@ -638,13 +699,27 @@ export class ClosetScene {
       if (this.look) this._placeEye();
       return false;
     }
+    // tapped again while the sensor is still starting: the same wait answers both taps (two waits
+    // would each take the other's listener away)
+    if (!this._motionWait) this._motionWait = this._startMotion().finally(() => { this._motionWait = null; });
+    return this._motionWait;
+  }
+
+  async _startMotion() {
     try {
       const D = window.DeviceOrientationEvent;
       if (!D) return false;
       if (typeof D.requestPermission === "function" && (await D.requestPermission()) !== "granted") return false;
     } catch { return false; }
-    this._onOrient = (e) => { if (e.alpha != null) this._orient = e; };
-    window.addEventListener("deviceorientation", this._onOrient);
+    // Dragging stays on until the phone really reports which way it points: a device with no
+    // sensor (or a browser that keeps it from the page) sends nothing, or one empty reading.
+    if (this._onOrient) window.removeEventListener("deviceorientation", this._onOrient);
+    const heard = await new Promise((done) => {
+      const giveUp = setTimeout(() => done(false), 1200);
+      this._onOrient = (e) => { if (e.alpha == null) return; this._orient = e; clearTimeout(giveUp); done(true); };
+      window.addEventListener("deviceorientation", this._onOrient);
+    });
+    if (!heard || !this.look) { window.removeEventListener("deviceorientation", this._onOrient); this._orient = null; return false; }
     this.motion = true;
     this.controls.enabled = false;
     return true;
@@ -719,10 +794,16 @@ export class ClosetScene {
     this.controls.update();
   }
 
+  // The shape of the picture, width over height. Read from the canvas, not from the box around it:
+  // while another tab is showing that box has no size, and the pictures for the PDF and for My
+  // designs are still drawn, at the size the canvas last had.
+  _aspect() {
+    const c = this.renderer.domElement;
+    return c.width && c.height ? c.width / c.height : 1.5;
+  }
+
   _orthoFrustum() {
-    const { clientWidth: w, clientHeight: h } = this.container;
-    if (!w || !h) return;
-    const a = w / h, half = this.halfH || 80;
+    const a = this._aspect(), half = this.halfH || 80;
     Object.assign(this.ortho, { left: -half * a, right: half * a, top: half, bottom: -half });
     this.ortho.updateProjectionMatrix();
   }
@@ -732,6 +813,7 @@ export class ClosetScene {
     const b = this.bounds;
     if (!b) return;
     if (this.look) { this._placeEye(); return; }
+    this._fit = { keepDir }; // how to fit it again if the picture changes shape (_resize); _moveTo adds where it put the camera
     const reach = !b.walk;
     const depth = reach ? 24 : b.D;
     let target, dir;
@@ -745,7 +827,20 @@ export class ClosetScene {
       const dist = span * 1.3 + 70 + (reach ? 0 : depth * 0.7);
       const pos = new THREE.Vector3(b.W / 2 + span * 0.35, 70, target.z + dist);
       dir = pos.clone().sub(target).normalize();
-      if (!this.flat) return this._moveTo(pos, target, instant, Math.max(80, dist * 0.18));
+      if (!this.flat) {
+        // That distance goes by the size of the room alone. In an upright picture (a tablet, a narrow
+        // window) or for a very wide room it leaves the ends of the closet outside the picture: then
+        // stand further back on the same line, as far as it takes to have both ends in.
+        const side = new THREE.Vector3(dir.z, 0, -dir.x).normalize(); // across the picture
+        const tan = Math.tan(THREE.MathUtils.degToRad(this.persp.fov / 2)) * this._aspect() * 0.94; // 0.94: a little air at the edges
+        let far = pos.distanceTo(target);
+        for (const x of [0, b.W]) for (const y of [0, H]) for (const z of [0, depth]) {
+          const p = new THREE.Vector3(x, y, z).sub(target);
+          far = Math.max(far, Math.abs(p.dot(side)) / tan + p.dot(dir));
+        }
+        this.controls.maxDistance = Math.max(ORBIT_FAR, far + 60); // or the controls would pull the camera back in to their limit
+        return this._moveTo(target.clone().addScaledVector(dir, far), target, instant, Math.max(80, dist * 0.18));
+      }
     } else {
       const v = VIEWS[this.viewName];
       target = new THREE.Vector3(b.W / 2, this.viewName === "top" ? 0 : b.H / 2, (reach ? b.D : b.D) / 2);
@@ -763,8 +858,7 @@ export class ClosetScene {
       h = Math.max(h, Math.abs(p.dot(up2)));
       dz = Math.max(dz, Math.abs(p.dot(f)));
     }
-    const { clientWidth: cw, clientHeight: ch } = this.container;
-    const aspect = cw && ch ? cw / ch : 1.5;
+    const aspect = this._aspect();
     const margin = this.fitMargin || 1.38; // room for the tool bars over the view
     if (this.flat) {
       this.halfH = Math.max(h, w / aspect) * margin + 6;
@@ -774,10 +868,12 @@ export class ClosetScene {
     }
     const tan = Math.tan(THREE.MathUtils.degToRad(this.persp.fov / 2));
     const dist = Math.max(h / tan, w / (tan * aspect)) * margin + dz;
+    this.controls.maxDistance = Math.max(ORBIT_FAR, dist + 60); // as in the opening view: a very large room is seen from further off
     this._moveTo(target.clone().addScaledVector(dir, dist), target, instant, 0);
   }
 
   _moveTo(pos, target, instant) {
+    if (this._fit) { this._fit.pos = pos.clone(); this._fit.target = target.clone(); }
     if (instant || CALM.matches) { // no camera swing for people who asked their device for less motion
       this.tween = null;
       this.camera.position.copy(pos);
@@ -786,6 +882,18 @@ export class ClosetScene {
       return;
     }
     this.tween = { p0: this.camera.position.clone(), t0: this.controls.target.clone(), p1: pos, t1: target, start: performance.now(), ms: 450 };
+  }
+
+  // Is the camera still where the last fit put it (or on its way there)? A click on the floor
+  // leaves it there; turning, sliding or zooming the view does not.
+  _asFitted() {
+    const f = this._fit, c = this.camera, t = this.controls.target;
+    if (!f?.pos) return false;
+    if (this.tween) return true;
+    if (t.distanceTo(f.target) > 0.05) return false;
+    // the flat camera's distance means nothing (the controls pull it in to their limit): it is the direction and the zoom that count
+    if (c === this.ortho) return c.zoom === 1 && c.position.clone().sub(t).normalize().distanceTo(f.pos.clone().sub(f.target).normalize()) < 0.001;
+    return c.position.distanceTo(f.pos) < 0.05;
   }
 
   _stepTween() {
@@ -803,11 +911,27 @@ export class ClosetScene {
     if (k >= 1) this.tween = null;
   }
 
+  // Look around: where the customer stands and which way they face, so that a picture can be taken
+  // from outside and the customer put back there (setLook(true) alone starts again at the starting spot).
+  _standing() {
+    return { pos: this.camera.position.clone(), q: this.camera.quaternion.clone(), target: this.controls.target.clone(), stepOff: this.stepOff.clone(), frameKey: this.frameKey };
+  }
+  _standAt(s) {
+    this.setLook(true);
+    this.frameKey = s.frameKey; // the room is the same one, so the next update() must not re-place the camera
+    this.stepOff.copy(s.stepOff);
+    this.camera.position.copy(s.pos);
+    this.camera.quaternion.copy(s.q);
+    this.controls.target.copy(s.target);
+    this.controls.update();
+  }
+
   // Render one named view to a picture without moving the customer's camera.
   renderView(name) {
+    const stood = this.look ? this._standing() : null;
     const keep = { cam: this.camera, pos: this.camera.position.clone(), q: this.camera.quaternion.clone(), target: this.controls.target.clone(),
-      view: this.viewName, flat: this.flat, halfH: this.halfH, zoom: this.ortho.zoom, look: this.look };
-    if (this.look) this.setLook(false);
+      view: this.viewName, flat: this.flat, halfH: this.halfH, zoom: this.ortho.zoom, fit: this._fit, reach: this.controls.maxDistance };
+    if (stood) this.setLook(false, { forPicture: true });
     this.tween = null;
     this.viewName = name;
     this.flat = !!VIEWS[name]?.flat;
@@ -816,29 +940,29 @@ export class ClosetScene {
     this._applyView(true);
     this.fitMargin = null;
     this._cutaway();
-    this.renderer.render(this.scene, this.camera);
-    const url = this.renderer.domElement.toDataURL("image/png");
+    const url = this._shoot();
     // restore
     this.viewName = keep.view; this.flat = keep.flat; this.halfH = keep.halfH;
+    this._fit = keep.fit; this.controls.maxDistance = keep.reach; // the fit was for the picture; the customer's camera is as it was
     this._useCamera(keep.cam);
     this.ortho.zoom = keep.zoom; this.ortho.updateProjectionMatrix();
     this.camera.position.copy(keep.pos); this.camera.quaternion.copy(keep.q);
     this.controls.target.copy(keep.target);
     this.controls.update();
-    if (keep.look) this.setLook(true), this._placeEye();
+    if (stood) this._standAt(stood);
     return url;
   }
 
   // A picture of any design, not only the one on screen, from a named view. The customer's
   // camera stays where it is; the caller rebuilds the scene afterwards (update).
-  renderDesign(design, name = "overview") {
-    const look = this.look;
-    if (look) this.setLook(false); // a room built for standing inside has no cut-away walls
+  renderDesign(design, name = "overview", opts) {
+    const stood = this.look ? this._standing() : null;
+    if (stood) this.setLook(false, { forPicture: true }); // a room built for standing inside has no cut-away walls
     this._holdFrame = true;
-    this.update(design);
+    this.update(design, opts);
     const url = this.renderView(name);
     this._holdFrame = false;
-    if (look) this.setLook(true);
+    if (stood) this._standAt(stood);
     return url;
   }
   // The same, as a small picture for a list.
@@ -868,8 +992,10 @@ export class ClosetScene {
       const k = o.userData.side;
       const f = o.userData.frame;
       if (f) {
-        // custom room: walls the camera is behind are always left out, like the front of a box room
-        const behind = (p.x - f.A[0]) * f.n[0] + (p.z - f.A[1]) * f.n[1] < -1;
+        // custom room: walls the camera is behind are always left out, like the front of a box room.
+        // From above no wall is in the way (over an L, U or T room the Top camera can hang outside it),
+        // unless the Top view has been turned by hand to look across the room.
+        const behind = (p.x - f.A[0]) * f.n[0] + (p.z - f.A[1]) * f.n[1] < -1 && (this.look || !this._downward());
         o.visible = !behind; // looking around from inside, no wall is behind you; step out and that one goes
         continue;
       }
@@ -878,15 +1004,68 @@ export class ClosetScene {
       // front wall stays: you are meant to be standing in the room in front of it.)
       o.visible = !(behind && (this.look ? b.walk : this.cut));
     }
+    // Straight at a wall (Front, Left wall, Right wall): the cabinets standing on a wall that is left
+    // out go with it. Left standing, their plain backs would be all the picture shows of that side.
+    // Not from above (no cabinet shows its back there), and not while the camera is still swinging
+    // round: the view's name changes at the click, but the camera is still where it was.
+    const gone = new Set();
+    if (!this.look && !this.tween && !this._downward() && VIEWS[this.viewName]?.flat) {
+      for (const o of this.cutters) if (!o.visible) gone.add(o.userData.side);
+    }
+    for (const o of this.root.children) {
+      const k = o.userData.pick?.wall;
+      if (k) o.visible = !gone.has(k);
+    }
+    for (const o of this.dimGroup.children) if (o.userData.wall) o.visible = !gone.has(o.userData.wall);
+  }
+
+  // The Top view still looking down (more than about 45 degrees), not turned by hand to look across.
+  _downward() {
+    if (this.viewName !== "top") return false;
+    if (this.tween) return true; // still swinging up to it: no wall pops in and out on the way
+    const q = this.camera.quaternion; // which way the camera looks: its -z axis turned by q
+    return 2 * (q.w * q.x - q.y * q.z) < -0.7;
+  }
+
+  // Sizes and "Overlaps" tags are laid over the picture by the browser, and so are the picture's own
+  // buttons along its top: a tag that would land on a button is put just below it instead, and below
+  // any tag already there, so that they do not pile up on one line. The camera stays where it is (a
+  // picture moved down for the tags would leave less room for the closet).
+  _labelsClear() {
+    const layer = this.labels.domElement;
+    if (!layer.childElementCount) return;
+    const bar = this.container.parentElement?.querySelector(".stage-bar");
+    const keep = bar ? [...bar.querySelectorAll("button")].map((b) => b.getBoundingClientRect()).filter((r) => r.width) : [];
+    if (!keep.length) return;
+    const box = layer.getBoundingClientRect();
+    const AT = /translate\(([-\d.e]+)px, ?([-\d.e]+)px\)$/;
+    const tags = [];
+    for (const el of layer.children) {
+      const m = el.style.display === "none" ? null : AT.exec(el.style.transform);
+      if (!m) continue;
+      if (el._text !== el.textContent) { el._text = el.textContent; el._w = el.offsetWidth; el._h = el.offsetHeight; } // size kept: no layout each frame
+      tags.push({ el, mx: m[1], x: box.left + +m[1], y: box.top + +m[2], w: el._w, h: el._h });
+    }
+    const hit = (t, r) => t.x + t.w / 2 > r.left && t.x - t.w / 2 < r.right && t.y + t.h / 2 > r.top && t.y - t.h / 2 < r.bottom;
+    const rect = (t) => ({ left: t.x - t.w / 2, right: t.x + t.w / 2, top: t.y - t.h / 2, bottom: t.y + t.h / 2 });
+    const move = tags.filter((t) => keep.some((r) => hit(t, r))).sort((a, b) => a.y - b.y);
+    const stay = new Set(move);
+    keep.push(...tags.filter((t) => !stay.has(t)).map(rect)); // the tags that stay put are in the way too
+    for (const t of move) {
+      for (let n = 0, r; n < 40 && (r = keep.find((k) => hit(t, k))); n++) t.y = r.bottom + 2 + t.h / 2;
+      keep.push(rect(t));
+      t.el.style.transform = t.el.style.transform.replace(AT, `translate(${t.mx}px,${t.y - box.top}px)`);
+    }
   }
 
   // ---- dimensions in 3D -------------------------------------------------------------
-  _label(text, pos, cls = "") {
+  _label(text, pos, cls = "", wall = "") {
     const div = document.createElement("div");
     div.className = `dim3d ${cls}`;
     div.textContent = text;
     const o = new CSS2DObject(div);
     o.position.copy(pos);
+    if (wall) o.userData.wall = wall; // goes with the wall's cabinets (_cutaway)
     return o;
   }
 
@@ -902,14 +1081,15 @@ export class ClosetScene {
     if (isCustom(design)) return this._buildDimsCustom(design, geo, walls);
     const W = design.walls.back.width, RD = roomDepth(design);
     const walk = isWalk(design);
-    const pts = [];
+    const pts = [], byWall = {}; // a wall's own lines go with its cabinets when they are left out (_cutaway)
     // wall k: u along the wall, y up, v out from the wall -> world
     const P = (k, u, y, v) => (k === "back" ? new THREE.Vector3(u, y, v) : k === "left" ? new THREE.Vector3(v, y, u) : new THREE.Vector3(W - v, y, u));
     const seg = (a, b) => pts.push(a, b);
     const chain = (k, marks, y, v, labels, cls) => {
-      seg(P(k, marks[0], y, v), P(k, marks[marks.length - 1], y, v));
-      for (const u of marks) seg(P(k, u, y - 1.6, v), P(k, u, y + 1.6, v));
-      labels.forEach(([u, text]) => g.add(this._label(text, P(k, u, y + 2.2, v), cls)));
+      const on = (byWall[k] ||= []);
+      on.push(P(k, marks[0], y, v), P(k, marks[marks.length - 1], y, v));
+      for (const u of marks) on.push(P(k, u, y - 1.6, v), P(k, u, y + 1.6, v));
+      labels.forEach(([u, text]) => g.add(this._label(text, P(k, u, y + 2.2, v), cls, k)));
     };
     for (const k of walls) {
       const mods = design.walls[k].modules;
@@ -931,21 +1111,29 @@ export class ClosetScene {
     for (const y of [0, H, ceil]) seg(new THREE.Vector3(hx - 1.6, y, hz), new THREE.Vector3(hx + 1.6, y, hz));
     g.add(this._label(`Ceiling ${fmtIn(ceil)}`, new THREE.Vector3(hx, ceil - 4, hz), "strong"));
     g.add(this._label(`Cabinets ${H}"`, new THREE.Vector3(hx, H / 2, hz), ""));
-    const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), this.mat.dimLine);
-    lines.renderOrder = 10;
-    g.add(lines);
+    this._dimLines(pts, byWall);
+  }
+  // The sizes' lines: one shape for those of no wall (the heights), one for each wall's own.
+  _dimLines(pts, byWall) {
+    for (const [k, on] of [["", pts], ...Object.entries(byWall)]) {
+      const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(on), this.mat.dimLine);
+      lines.renderOrder = 10;
+      if (k) lines.userData.wall = k;
+      this.dimGroup.add(lines);
+    }
   }
 
   // Custom room: module chains and each wall's length along the top of the walls.
   _buildDimsCustom(design, geo, walls) {
     const g = this.dimGroup;
-    const pts = [];
+    const pts = [], byWall = {};
     const seg = (a, b) => pts.push(a, b);
     const P = (f, t, y, v) => new THREE.Vector3(f.A[0] + f.u[0] * t + f.n[0] * v, y, f.A[1] + f.u[1] * t + f.n[1] * v);
     const chain = (f, marks, y, v, labels, cls) => {
-      seg(P(f, marks[0], y, v), P(f, marks[marks.length - 1], y, v));
-      for (const t of marks) seg(P(f, t, y - 1.6, v), P(f, t, y + 1.6, v));
-      labels.forEach(([t, text]) => g.add(this._label(text, P(f, t, y + 2.2, v), cls)));
+      const on = (byWall[f.k] ||= []);
+      on.push(P(f, marks[0], y, v), P(f, marks[marks.length - 1], y, v));
+      for (const t of marks) on.push(P(f, t, y - 1.6, v), P(f, t, y + 1.6, v));
+      labels.forEach(([t, text]) => g.add(this._label(text, P(f, t, y + 2.2, v), cls, f.k)));
     };
     for (const f of shapeWalls(design)) {
       const mods = design.walls[f.k].modules;
@@ -961,9 +1149,7 @@ export class ClosetScene {
     for (const y of [0, H, ceil]) seg(new THREE.Vector3(hx - 1.6, y, hz), new THREE.Vector3(hx + 1.6, y, hz));
     g.add(this._label(`Ceiling ${fmtIn(ceil)}`, new THREE.Vector3(hx, ceil - 4, hz), "strong"));
     g.add(this._label(`Cabinets ${H}"`, new THREE.Vector3(hx, H / 2, hz), ""));
-    const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), this.mat.dimLine);
-    lines.renderOrder = 10;
-    g.add(lines);
+    this._dimLines(pts, byWall);
   }
 
   // A floor point well inside a custom room: the middle of its outline box if that is inside,
@@ -1188,11 +1374,19 @@ export class ClosetScene {
       g.add(front);
     }
     for (const o of openings) this._openingFill(g, design, o, W, roomD, t);
+    // Columns and soffits: only the part under the ceiling (obstaclePart, as the clash test), cut where a
+    // slope meets the flat ceiling so that the top of each piece can follow the ceiling over it.
+    const s = design.slope, line = s ? (s.wall === "right" ? W - s.run : s.run) : null;
+    const cut = (r, v) => (v != null && v > r[0] + 0.01 && v < r[1] - 0.01 ? [[r[0], v], [v, r[1]]] : [r]);
     for (const b of design.obstacles || []) {
-      const top = b.kind === "soffit" ? ceilingAt(design, b.x + b.w / 2, b.z + b.d / 2) : ceilingAt(design, b.x + b.w / 2, b.z + b.d / 2);
-      const y0 = b.kind === "soffit" ? b.bottom : 0;
-      if (top - y0 > 0.5) {
-        const m = this._box(g, this.mat.wall, [b.x, b.x + b.w], [y0, top], [b.z, b.z + b.d]);
+      const p = obstaclePart(design, b);
+      if (!p) continue;
+      for (const x of cut(p.x, s && s.wall !== "back" ? line : null)) for (const z of cut(p.z, s?.wall === "back" ? line : null)) {
+        const m = this._box(g, this.mat.wall, x, [p.y0, Math.max(...x.flatMap((u) => z.map((v) => ceilingAt(design, u, v))))], z);
+        const pos = m.geometry.getAttribute("position");
+        for (let i = 0; i < pos.count; i++) if (pos.getY(i) > 0) pos.setY(i, ceilingAt(design, m.position.x + pos.getX(i), m.position.z + pos.getZ(i)) - m.position.y);
+        m.geometry.computeVertexNormals();
+        m.geometry.computeBoundingSphere();
         m.userData.obstacle = true;
       }
     }
@@ -1491,7 +1685,7 @@ export class ClosetScene {
     }
 
     if (look.doors) {
-      const leaves = w <= 24 ? [hinge === "R" ? "R" : "L"] : ["L", "R"];
+      const leaves = doorLeaves(w, look.drawers) === 1 ? [hinge === "R" ? "R" : "L"] : ["L", "R"];
       const lw = w / leaves.length;
       leaves.forEach((side, i) => {
         const sign = side === "L" ? 1 : -1;

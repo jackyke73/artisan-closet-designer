@@ -18,7 +18,8 @@ export const KINDS = {
   visit: [],                                   // the designer was opened (once per browser session)
   add: ["style", "w", "depth"],                // a cabinet, corner unit or filler was added
   save: ["layout", "total", "modules"],        // a design was saved to My designs
-  send: ["closets", "total", "modules", "install"], // a request went to Artisan
+  send: ["closets", "total", "modules", "install"], // a request went to Artisan (the email app was opened with it)
+  long: ["closets", "total", "modules"],       // a request too long for an email link: not sent, the customer was asked to copy it or email the PDF
   pdf: ["closets"],                            // a PDF was made
   share: [],                                   // a share link was copied
   draw: ["walls"],                             // a room was drawn by hand
@@ -87,9 +88,10 @@ export function clearEvents(store = pick(() => globalThis.localStorage)) {
 }
 
 // ---- counting (on the statistics page) --------------------------------------------------------
-// Days are the viewer's own calendar days; `offset` is their distance from UTC in minutes
-// (what Date.getTimezoneOffset() gives).
-const dayIndex = (t, offset) => Math.floor((t - offset * 60000) / DAY);
+// Days are the viewer's own calendar days. `offset` is their distance from UTC in minutes (what
+// Date.getTimezoneOffset() gives); with none given, each moment uses the offset the viewer's clock
+// had then, so days stay right across a daylight-saving change.
+const dayIndex = (t, offset) => Math.floor((t - (offset ?? new Date(t).getTimezoneOffset()) * 60000) / DAY);
 export const dayLabel = (index) => new Date(index * DAY).toISOString().slice(0, 10);
 
 function totals(list) {
@@ -104,6 +106,7 @@ function totals(list) {
     requests: sends.length,
     value,
     average: sends.length ? Math.round(value / sends.length) : 0,
+    tooLong: of("long").length,
     pdfs: of("pdf").length,
     shares: of("share").length,
     draws: of("draw").length,
@@ -117,7 +120,7 @@ const ranked = (list, key, names) => {
 };
 
 // Everything the page shows for the `days` days ending today (`now`).
-export function summarize(events, { days = 30, now = Date.now(), offset = new Date().getTimezoneOffset() } = {}) {
+export function summarize(events, { days = 30, now = Date.now(), offset = null } = {}) {
   const last = dayIndex(now, offset), first = last - days + 1;
   const inRange = events.filter((e) => { const d = dayIndex(e.t, offset); return d >= first && d <= last; });
   const before = events.filter((e) => { const d = dayIndex(e.t, offset); return d >= first - days && d < first; });
@@ -149,6 +152,16 @@ export function summarize(events, { days = 30, now = Date.now(), offset = new Da
     requests: [...sends].sort((a, b) => b.t - a.t).slice(0, 12),
     empty: inRange.length === 0,
   };
+}
+
+// The top of the day-by-day chart's scale, at or above the busiest day `v`. The chart marks it in
+// four equal steps, so every top here splits into four whole numbers: 4, 8, 12, 20, then 1, 2, 4,
+// 8 or 10 times a power of ten. (Visits, designs and requests are whole things: a step of 1.25
+// visits reads as nonsense.)
+export function niceMax(v) {
+  for (const top of [4, 8, 12, 20]) if (v <= top) return top;
+  const pow = 10 ** Math.floor(Math.log10(v)), lead = v / pow;
+  return (lead <= 1 ? 1 : lead <= 2 ? 2 : lead <= 4 ? 4 : lead <= 8 ? 8 : 10) * pow;
 }
 
 // ---- sample data (for looking at the page before real numbers exist) ---------------------------
