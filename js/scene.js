@@ -8,7 +8,8 @@ import { fmtIn } from "./units.js";
 import { hangClothes, shelfItems, shoePair, rug as decorRug, ottoman as decorOttoman, trimShared } from "./decor.js";
 import { HEIGHT as H, TOE, T, DRAWER_ZONE, DEPTHS, cornerByCode, CROWNS, doorLeaves } from "./catalog.js";
 import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, roomDepth, isWalk, ceilingAt, wallLength, ROOM_WALLS, ROOM_FLOORS, FINISHES, clashSet, crownPlan, isCustom, shapeWalls, shapeBox, insideCornerAt, insideShape, boxInShape, wallFrame, WALL_NAMES, picked } from "./design.js";
-import { obstaclePart } from "./design.js";
+import { obstaclePart, stackTop, islandOn, islandBox } from "./design.js";
+import { stackerOf, islandStyle, islandDoors, islandLength, islandDepth, ISLAND_H, ISLAND_TOP } from "./kitchen.js";
 
 // Dimension marks for one wall's run: every cabinet's two ends (gaps between them show as unlabelled
 // stretches), a width label over each cabinet, and the deepest cabinet.
@@ -188,6 +189,7 @@ export class ClosetScene {
       glass: new THREE.MeshPhysicalMaterial({ color: "#cfd8d6", transparent: true, opacity: 0.22, roughness: 0.04, metalness: 0, depthWrite: false }),
       chrome: new THREE.MeshStandardMaterial({ color: "#d8d8d8", roughness: 0.22, metalness: 0.95 }),
       shoeShelf: new THREE.MeshStandardMaterial({ color: "#3b3b3d", roughness: 0.5, metalness: 0.2 }),
+      counter: new THREE.MeshStandardMaterial({ color: "#efece6", roughness: 0.3 }), // the island's countertop: a plain light slab, not something Artisan's list sells
       wall: new THREE.MeshStandardMaterial({ color: "#f3efe8", roughness: 0.95 }),
       ceiling: new THREE.MeshStandardMaterial({ color: "#fbfaf7", roughness: 1 }),
       select: new THREE.LineBasicMaterial({ color: "#e5322d" }),
@@ -580,6 +582,8 @@ export class ClosetScene {
       const info = moduleInfo(m);
       const d = DEPTHS[m.depth].inches;
       const g = this._module(info.look, m.w, d, { hinge: m.hinge, doorsOpen, seed: i * 31 + k.length });
+      const up = stackerOf(m);
+      if (up) this._stacker(g, m.w, up, doorsOpen);
       if (crowns) this._crown(g, design.crown, crowns[k][i]);
       g.userData.pick = { wall: k, index: i };
       this._onWall(g, design, k, m.w, s);
@@ -590,6 +594,13 @@ export class ClosetScene {
     };
     for (const k of walls) {
       design.walls[k].modules.forEach((m, i) => place(k, m, i, geo[k].xs[i]));
+    }
+    if (islandOn(design)) {
+      const g = this._island(design, doorsOpen);
+      g.userData.pick = { island: true };
+      this.root.add(g);
+      if (selected?.island) this._outline(g);
+      if (clash.has("island")) this._clashMark(g);
     }
     for (const side of ["left", "right"]) {
       const c = cornerOn(design, side);
@@ -611,6 +622,10 @@ export class ClosetScene {
       // stand near the middle of the room, or in front of the longest wall if that is outside an L
       const [ex, ez] = this._insidePoint(design);
       this.eye.set(ex, this.eye.y, ez);
+      if (islandOn(design)) { // not standing in the island: in the walkway in front of it
+        const b = islandBox(design);
+        if (ex > b.x[0] - 6 && ex < b.x[1] + 6 && ez > b.z[0] - 6 && ez < b.z[1] + 6) this.eye.z = b.z[1] + 15;
+      }
     }
     if (key !== this.frameKey && !this._holdFrame) {
       this.frameKey = key;
@@ -1095,22 +1110,24 @@ export class ClosetScene {
       const mods = design.walls[k].modules;
       if (!mods.length) continue;
       const { marks, labels, deep } = runMarks(mods, geo[k].xs);
-      chain(k, marks, H + 3, deep + 1.5, labels, "");
+      chain(k, marks, H + stackTop(design) + 3, deep + 1.5, labels, "");
     }
     // overall wall lengths along the top of each wall
     const sides = walk ? ["back", "left", "right"] : ["back"];
     for (const k of sides) {
       const len = k === "back" ? W : RD;
-      chain(k, [0, len], H + 11, 1.5, [[len / 2, `${k === "back" ? "Back" : k === "left" ? "Left" : "Right"} wall ${fmtIn(len)}`]], "strong");
+      chain(k, [0, len], H + stackTop(design) + 11, 1.5, [[len / 2, `${k === "back" ? "Back" : k === "left" ? "Left" : "Right"} wall ${fmtIn(len)}`]], "strong");
     }
     // heights: cabinets and ceiling
     const ceil = design.ceiling || 96;
     // at the front right corner of a walk-in, the back right corner of a reach-in
     const hx = Math.max(2, W - 3), hz = walk ? Math.max(2, RD - 3) : 2;
     seg(new THREE.Vector3(hx, 0, hz), new THREE.Vector3(hx, ceil, hz));
-    for (const y of [0, H, ceil]) seg(new THREE.Vector3(hx - 1.6, y, hz), new THREE.Vector3(hx + 1.6, y, hz));
+    const up = stackTop(design), tops = up ? [0, H, H + up, ceil] : [0, H, ceil];
+    for (const y of tops) seg(new THREE.Vector3(hx - 1.6, y, hz), new THREE.Vector3(hx + 1.6, y, hz));
     g.add(this._label(`Ceiling ${fmtIn(ceil)}`, new THREE.Vector3(hx, ceil - 4, hz), "strong"));
     g.add(this._label(`Cabinets ${H}"`, new THREE.Vector3(hx, H / 2, hz), ""));
+    if (up) g.add(this._label(`With stackers ${H + up}"`, new THREE.Vector3(hx, H + up / 2 - 2, hz), ""));
     this._dimLines(pts, byWall);
   }
   // The sizes' lines: one shape for those of no wall (the heights), one for each wall's own.
@@ -1139,16 +1156,19 @@ export class ClosetScene {
       const mods = design.walls[f.k].modules;
       if (walls.includes(f.k) && mods.length) {
         const { marks, labels, deep } = runMarks(mods, geo[f.k].xs);
-        chain(f, marks, H + 3, deep + 1.5, labels, "");
+        chain(f, marks, H + stackTop(design) + 3, deep + 1.5, labels, "");
       }
-      chain(f, [0, f.len], H + 11, 1.5, [[f.len / 2, `${WALL_NAMES[f.k]} ${fmtIn(f.len)}`]], "strong");
+      chain(f, [0, f.len], H + stackTop(design) + 11, 1.5, [[f.len / 2, `${WALL_NAMES[f.k]} ${fmtIn(f.len)}`]], "strong");
     }
     const ceil = design.ceiling || 96;
-    const [hx, hz] = this._insidePoint(design);
+    let [hx, hz] = this._insidePoint(design);
+    if (islandOn(design)) { const b = islandBox(design); [hx, hz] = [b.x[1] + 12, b.z[1] + 12]; } // the heights stand beside the island, not through it
     seg(new THREE.Vector3(hx, 0, hz), new THREE.Vector3(hx, ceil, hz));
-    for (const y of [0, H, ceil]) seg(new THREE.Vector3(hx - 1.6, y, hz), new THREE.Vector3(hx + 1.6, y, hz));
+    const up = stackTop(design), tops = up ? [0, H, H + up, ceil] : [0, H, ceil];
+    for (const y of tops) seg(new THREE.Vector3(hx - 1.6, y, hz), new THREE.Vector3(hx + 1.6, y, hz));
     g.add(this._label(`Ceiling ${fmtIn(ceil)}`, new THREE.Vector3(hx, ceil - 4, hz), "strong"));
     g.add(this._label(`Cabinets ${H}"`, new THREE.Vector3(hx, H / 2, hz), ""));
+    if (up) g.add(this._label(`With stackers ${H + up}"`, new THREE.Vector3(hx, H + up / 2 - 2, hz), ""));
     this._dimLines(pts, byWall);
   }
 
@@ -1392,7 +1412,7 @@ export class ClosetScene {
     }
     if (design.slope) this._slopeCeiling(g, design, W, roomD, walk);
     if (this.look) this._enclose(g, walk, W, roomD, floorW, floorD, ceil, plane, design);
-    if (this.decor) this._roomDecor(g, walk ? "walk" : "reach", W, roomD);
+    if (this.decor) this._roomDecor(g, walk ? "walk" : "reach", W, roomD, !islandOn(design));
     this.root.add(g);
   }
 
@@ -1560,7 +1580,7 @@ export class ClosetScene {
   }
 
   // Rug and, in a walk-in, an ottoman.
-  _roomDecor(g, layout, W, roomD) {
+  _roomDecor(g, layout, W, roomD, ottoman) {
     const d = new THREE.Group();
     d.userData.soft = true;
     const rug = (cx, cz, w, l) => decorRug(d, cx, cz, w, l);
@@ -1572,7 +1592,7 @@ export class ClosetScene {
       if (clear >= 30 && len >= 30) {
         const cz = 24 + 6 + len / 2;
         rug(W / 2, cz, Math.min(clear, 72), Math.min(len, 96));
-        if (clear >= 44 && len >= 44) {
+        if (ottoman && clear >= 44 && len >= 44) { // an island stands where it would
           decorOttoman(d, W / 2, cz);
         }
       }
@@ -1716,12 +1736,91 @@ export class ClosetScene {
     return g;
   }
 
+  // A door (or a pair) across x0..x0 + w, y0..y1, its back on the plane z, with its handle near the top or the bottom.
+  _doors(g, { x0, w, y0, y1, z, count, open, low }) {
+    const lw = w / count;
+    for (let i = 0; i < count; i++) {
+      const right = count === 2 && i === 1, sign = right ? -1 : 1;
+      const pivot = new THREE.Group();
+      pivot.position.set(right ? x0 + w : x0, 0, z);
+      const span = (a, b) => (right ? [-b, -a] : [a, b]);
+      this._box(pivot, this.mat.oakV, span(0.06, lw - 0.06), [y0 + 0.06, y1 - 0.06], [0, T]);
+      const hy = low ? [y0 + 1.8, y0 + 6.8] : [y1 - 8, y1 - 2], hx = span(lw - 2.2, lw - 1.7);
+      this._box(pivot, this.mat.black, hx, hy, [T + 0.35, T + 0.85]);
+      for (const y of [hy[0] + 0.4, hy[1] - 0.9]) this._box(pivot, this.mat.black, hx, [y, y + 0.5], [T, T + 0.4]);
+      pivot.rotation.y = open ? -sign * OPEN_ANGLE : 0;
+      g.add(pivot);
+    }
+  }
+
+  // A stacker on top of a cabinet (its group `g`), against the wall.
+  _stacker(g, w, s, doorsOpen) {
+    const { oakV, oakH } = this.mat, y0 = H, y1 = H + s.h;
+    this._box(g, oakV, [0, T], [y0, y1], [0, s.d]);
+    this._box(g, oakV, [w - T, w], [y0, y1], [0, s.d]);
+    this._box(g, oakH, [T, w - T], [y0, y0 + T], [0, s.d]);
+    this._box(g, oakH, [T, w - T], [y1 - T, y1], [0, s.d]);
+    this._box(g, oakV, [T, w - T], [y0 + T, y1 - T], [0, T]);
+    this._doors(g, { x0: 0, w, y0, y1, z: s.d, count: s.doors, open: doorsOpen, low: true });
+  }
+
+  // The island, built along +x with its front facing +z, then turned about its middle.
+  _island(design, doorsOpen) {
+    const { units, two, rot } = design.island, { oakV, oakH, black, counter } = this.mat;
+    const L = islandLength(units), D = islandDepth(two), b = islandBox(design);
+    const g = new THREE.Group(), body = new THREE.Group();
+    body.position.set(-L / 2, 0, -D / 2);
+    g.add(body);
+    for (const x of [0, L - T]) this._box(body, oakV, [x, x + T], [0, ISLAND_H], [0, D]);
+    if (!two) this._box(body, oakH, [T, L - T], [0, ISLAND_H], [0, T]);
+    const top = this._box(body, counter, [-1, L + 1], [ISLAND_H, ISLAND_TOP], [-1, D + 1]);
+    top.userData.soft = true;
+    // one row of cabinets, its back at z = 0 and its boxes 23.75" deep
+    const row = (key) => {
+      const r = new THREE.Group(), d = two ? D / 2 - T : D - 2 * T;
+      let x = T;
+      for (const u of key === "back" ? [...units].reverse() : units) {
+        const st = islandStyle[u[key]], w = u.w;
+        this._box(r, oakV, [x, x + T], [TOE, ISLAND_H], [0, d]);
+        this._box(r, oakV, [x + w - T, x + w], [TOE, ISLAND_H], [0, d]);
+        this._box(r, oakH, [x + T, x + w - T], [TOE, TOE + T], [0, d]);
+        this._box(r, oakH, [x + T, x + w - T], [ISLAND_H - T, ISLAND_H], [0, d]);
+        this._box(r, oakV, [x + T, x + w - T], [TOE + T, ISLAND_H - T], [0, T]);
+        this._box(r, oakH, [x, x + w], [0, TOE], [d - 3 - T, d - 3]);
+        if (st.shelves) this._box(r, oakH, [x + T, x + w - T], [TOE + 12, TOE + 12 + T], [T, d - 1]);
+        let y = ISLAND_H;
+        for (const h of st.fronts) {
+          this._box(r, oakH, [x + 0.06, x + w - 0.06], [y - h + 0.06, y - 0.06], [d, d + T]);
+          const l = Math.min(12, w * 0.45), yc = y - h / 2, mid = x + w / 2;
+          this._box(r, black, [mid - l / 2, mid + l / 2], [yc - 0.25, yc + 0.25], [d + T + 0.35, d + T + 0.85]);
+          for (const e of [mid - l / 2 + 0.5, mid + l / 2 - 1]) this._box(r, black, [e, e + 0.5], [yc - 0.25, yc + 0.25], [d + T, d + T + 0.4]);
+          y -= h;
+        }
+        if (st.door) this._doors(r, { x0: x, w, y0: TOE, y1: y, z: d, count: islandDoors(w), open: doorsOpen, low: false });
+        x += w;
+      }
+      return r;
+    };
+    const front = row("front");
+    front.position.z = two ? D / 2 : T;
+    body.add(front);
+    if (two) {
+      const back = row("back");
+      back.rotation.y = Math.PI;
+      back.position.set(L, 0, D / 2);
+      body.add(back);
+    }
+    g.rotation.y = (rot * Math.PI) / 2;
+    g.position.set((b.x[0] + b.x[1]) / 2, 0, (b.z[0] + b.z[1]) / 2);
+    return g;
+  }
+
   // L-shaped easy-reach corner. Built for the back-left corner; `mirrorAt` mirrors it to x = mirrorAt - x.
   // Crown along a module's front, turning back along any open side. `p` is from crownPlan.
-  _crown(g, id, { w, d, lo, hi, cutLo = 0, cutHi = 0 }) {
+  _crown(g, id, { y = H, w, d, lo, hi, cutLo = 0, cutHi = 0 }) {
     const add = (geo, x, z, ry) => {
       const m = new THREE.Mesh(geo, this.mat.oakH);
-      m.position.set(x, H, z);
+      m.position.set(x, y, z);
       m.rotation.y = ry;
       m.castShadow = m.receiveShadow = true;
       g.add(m);

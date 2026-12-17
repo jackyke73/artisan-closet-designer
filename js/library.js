@@ -2,7 +2,7 @@
 // DEMO: the list is kept in this browser, one list per signed-in email. At launch the two
 // storage functions at the bottom call Artisan's website instead; nothing else changes.
 // Everything above them is plain data, so it runs (and is tested) without a browser.
-import { decode, encode, totalPrice, lineItems, partsList, layoutName, isWalk, isCustom, defaultDesign, fixPlaces } from "./design.js";
+import { decode, encode, totalPrice, lineItems, partsList, layoutName, isWalk, isCustom, defaultDesign, fixPlaces, isModuleLine } from "./design.js";
 
 export const MAX_DESIGNS = 24; // enough for a whole house, small enough to stay inside browser storage
 export const MAX_NAME = 40;
@@ -249,7 +249,7 @@ export function cardOf(item) {
     updated: item.updated,
     design,
     layout: layoutName(design),
-    modules: items.filter((it) => !it.crown && it.module?.style !== "filler").length, // cabinets: not the crown, not filler strips
+    modules: items.filter(isModuleLine).length,
     total: totalPrice(design),
   };
 }

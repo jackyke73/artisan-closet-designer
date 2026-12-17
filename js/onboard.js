@@ -182,7 +182,7 @@ const TOUR = [
   { at: "#panel .cards", title: "Add more", text: "Pick a cabinet type and a width, then add it to the wall you are on. The tabs above switch walls." },
   { at: "#summary .total-card", title: "The price", text: "The estimated price updates as you go. The full parts list is underneath." },
   { at: "#sendBtn", title: "Send it to Artisan", text: "When you like it, send the design to Artisan for a quote. Save it under My designs to come back later." },
-  { at: ".mode-switch", title: "Standard or Pro", text: "Pro mode adds every tool: exact positions, filler strips, sloped ceilings, columns, measuring and cabinet colors. Switch back any time." },
+  { at: ".mode-switch", title: "Standard or Pro", text: "Pro mode adds every tool: exact positions, stacker cabinets up to the ceiling, an island, filler strips, sloped ceilings, columns, measuring and cabinet colors. Switch back any time." },
 ];
 let tourAt = -1, stops = [], laidOut = 0; // laidOut: the window width the target was last scrolled into view at
 const visible = (el) => el && el.getClientRects().length > 0;

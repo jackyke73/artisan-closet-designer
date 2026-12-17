@@ -1,7 +1,8 @@
 // Front elevation of each wall as SVG, with closet codes and dimensions.
 import { HEIGHT as H, TOE, DRAWER_ZONE, cornerByCode, CROWNS, doorLeaves } from "./catalog.js";
 import { fitText } from "./units.js";
-import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, ceilingAt, roomDepth, isWalk, WALL_NAMES, clashSet, isCustom, wallFrame, wallLength, crownPlan, picked, obstaclePart } from "./design.js";
+import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, ceilingAt, roomDepth, isWalk, WALL_NAMES, clashSet, isCustom, wallFrame, wallLength, crownPlan, picked, obstaclePart, stackTop, islandOn } from "./design.js";
+import { stackerOf, islandStyle, islandDoors, islandLength, ISLAND_H, ISLAND_TOP } from "./kitchen.js";
 
 const PAD = { l: 34, r: 14, t: 34, b: 52 };
 
@@ -60,6 +61,59 @@ export function drawModule(x, w, look, code, selected, lift = 0) {
   return s.join("");
 }
 
+// A stacker cabinet seen from the front, on top of the cabinet drawn at the same x (whose top is y = 0).
+function stackSvg(x, w, s) {
+  const lw = w / s.doors, out = [`<rect x="${x}" y="${-s.h}" width="${w}" height="${s.h}" class="carcass"/>`];
+  for (let i = 0; i < s.doors; i++) {
+    const hx = s.doors === 2 ? (i ? x + lw + 2 : x + lw - 2) : x + w - 2;
+    out.push(`<rect x="${x + i * lw + 0.3}" y="${-s.h + 0.3}" width="${lw - 0.6}" height="${s.h - 0.6}" class="front"/>`,
+      `<line x1="${hx}" x2="${hx}" y1="${-1.8}" y2="${-6.3}" class="handle"/>`);
+  }
+  out.push(`<text x="${x + w / 2}" y="${-s.h / 2 - 1}" class="code seam"${fitText(s.code, w - 4, 3.1)}>${s.code}</text>`);
+  return out.join("");
+}
+
+// One side of the island from the front: its cabinets between the two end panels, and where a
+// countertop would be (dashed: Artisan's list has none, so it is not part of the price).
+export function islandSvg(design, key, selected) {
+  const { units, two } = design.island, L = islandLength(units), top = ISLAND_H, y = (v) => top - v;
+  const side = Math.max(0, (180 - L - 48) / 2); // a short island is not blown up far beyond the scale of the walls
+  const out = [], bad = clashSet(design).has("island");
+  for (const x of [0, L - 0.75]) out.push(`<rect x="${x}" y="0" width="0.75" height="${top}" class="carcass"/>`);
+  // side 2 is seen from behind side 1, so its cabinets come in the other order
+  const row = key === "back" ? [...units].reverse() : units;
+  let x = 0.75;
+  for (const u of row) {
+    const st = islandStyle[u[key]], w = u.w;
+    out.push(`<rect x="${x}" y="0" width="${w}" height="${top}" class="carcass${selected?.island ? " sel" : ""}"/>`, `<line x1="${x}" x2="${x + w}" y1="${y(TOE)}" y2="${y(TOE)}" class="thin"/>`);
+    let at = top;
+    for (const h of st.fronts) {
+      const L2 = Math.min(12, w * 0.45);
+      out.push(`<rect x="${x + 0.3}" y="${y(at) + 0.15}" width="${w - 0.6}" height="${h - 0.3}" class="front"/>`,
+        `<line x1="${x + w / 2 - L2 / 2}" x2="${x + w / 2 + L2 / 2}" y1="${y(at - h / 2)}" y2="${y(at - h / 2)}" class="handle"/>`);
+      at -= h;
+    }
+    if (st.door) {
+      const n = islandDoors(w), lw = w / n;
+      for (let i = 0; i < n; i++) {
+        const hx = n === 2 ? (i ? x + lw + 2 : x + lw - 2) : x + w - 2;
+        out.push(`<rect x="${x + i * lw + 0.3}" y="${y(at) + 0.15}" width="${lw - 0.6}" height="${st.door - 0.3}" class="front"/>`, `<line x1="${hx}" x2="${hx}" y1="${y(at) + 2.5}" y2="${y(at) + 8.5}" class="handle"/>`);
+      }
+    }
+    const code = st.code(w);
+    out.push(`<text x="${x + w / 2}" y="-4" class="code"${fitText(code, w - 1, 3.1)}>${code}</text>`, dim(x, x + w, top + 10, `${w}"`));
+    x += w;
+  }
+  out.push(`<rect x="-1" y="${top - ISLAND_TOP}" width="${L + 2}" height="${ISLAND_TOP - top}" class="counter"/>`, dim(0, L, top + 22, `Island ${fmt(L)}`, "strong"));
+  out.push(`<g class="dim"><line x1="-8" x2="-8" y1="0" y2="${top}"/><line x1="-10.5" x2="-5.5" y1="0" y2="0"/><line x1="-10.5" x2="-5.5" y1="${top}" y2="${top}"/><text x="-10" y="${top / 2}" transform="rotate(-90 -10 ${top / 2})">${top}"</text></g>`);
+  return `<figure class="elev" data-key="elev-island-${key}"><figcaption>Island${two ? `, side ${key === "back" ? 2 : 1}` : ""} · kitchen cabinets, countertop not included</figcaption>
+  <svg viewBox="${-34 - side} -22 ${L + 48 + 2 * side} ${top + 60}" preserveAspectRatio="xMidYMid meet">
+    <line x1="${-34 - side}" x2="${L + 14 + side}" y1="${top}" y2="${top}" class="floor"/>
+    <g class="isl${bad ? " clash" : ""}" data-island="1">${out.join("")}</g>
+  </svg></figure>`;
+}
+export const islandViews = (design) => (islandOn(design) ? (design.island.two ? ["front", "back"] : ["front"]) : []);
+
 // Crown moulding seen from the front: a band on top of the cabinets, sticking out past an
 // open end by its projection (where it turns back along the side).
 function crownSvg(cr, x0, x1, outLo, outHi) {
@@ -98,9 +152,10 @@ export function wallSvg(design, k, selected) {
   // A code is written 4" above its cabinet (or the crown). Where the ceiling line would run through it
   // there (the 96" ceiling over 90" cabinets does), it sits just under the line instead.
   const codes = []; // where each cabinet's code is written: [left, right, lift], for the ceiling label
-  const codeLift = (u0, u1) => {
-    const gap = Math.min(ceilingAt(design, ...pt(u0)), ceilingAt(design, ...pt(u1))) - (H + lift);
-    const up = gap >= 3.5 && gap < 6.9 ? lift + Math.max(0.6, gap - 3.1) - 4 : lift;
+  const codeLift = (u0, u1, stack = 0) => {
+    const over = lift + stack; // what stands on the cabinet: its stacker and the crown
+    const gap = Math.min(ceilingAt(design, ...pt(u0)), ceilingAt(design, ...pt(u1))) - (H + over);
+    const up = gap >= 3.5 && gap < 6.9 ? over + Math.max(0.6, gap - 3.1) - 4 : over;
     codes.push([X(u0, u1 - u0), X(u0, u1 - u0) + u1 - u0, up]);
     return up;
   };
@@ -133,10 +188,11 @@ export function wallSvg(design, k, selected) {
   wall.modules.forEach((m, i) => {
     const info = moduleInfo(m);
     const sel = picked(selected, k, i);
+    const up = stackerOf(m);
     const x = X(geo.xs[i], m.w);
-    parts.push(`<g data-wall="${k}" data-index="${i}" class="mod${clash.has(`${k}:${i}`) ? " clash" : ""}">${drawModule(x, m.w, { ...info.look, hinge: m.hinge }, info.code, sel, codeLift(geo.xs[i], geo.xs[i] + m.w))}</g>`);
+    parts.push(`<g data-wall="${k}" data-index="${i}" class="mod${clash.has(`${k}:${i}`) ? " clash" : ""}">${drawModule(x, m.w, { ...info.look, hinge: m.hinge }, info.code, sel, codeLift(geo.xs[i], geo.xs[i] + m.w, up?.h))}${up ? stackSvg(x, m.w, up) : ""}</g>`);
     // lo is the end at the start of the wall's frame, which is the left end as drawn
-    if (plan) parts.push(crownSvg(cr, x, x + m.w, plan[i].lo > 0, plan[i].hi > 0));
+    if (plan) parts.push(`<g transform="translate(0 ${H - plan[i].y})">${crownSvg(cr, x, x + m.w, plan[i].lo > 0, plan[i].hi > 0)}</g>`);
     parts.push(dim(x, x + m.w, H + 10, `${m.w}"`));
   });
   for (const [a, len] of geo.opens) {
@@ -203,10 +259,13 @@ export function wallSvg(design, k, selected) {
   const L = rev ? Math.min(0, W - runEnd) : 0; // left edge of what is drawn: a run too long for a reversed wall runs off its left end
   parts.push(`<g class="dim"><line x1="${L - 12}" x2="${L - 12}" y1="0" y2="${H}"/><line x1="${L - 14.5}" x2="${L - 9.5}" y1="0" y2="0"/><line x1="${L - 14.5}" x2="${L - 9.5}" y1="${H}" y2="${H}"/>` +
     `<text x="${L - 14}" y="${H / 2}" transform="rotate(-90 ${L - 14} ${H / 2})">90"</text></g>`);
-  if (cr && wall.modules.length) parts.push(`<g class="dim"><line x1="${L - 12}" x2="${L - 12}" y1="${-cr.h}" y2="0"/><line x1="${L - 14.5}" x2="${L - 9.5}" y1="${-cr.h}" y2="${-cr.h}"/>` +
-    `<text x="${L - 15}" y="${-cr.h / 2 + 1}" text-anchor="end">crown ${H + cr.h}"</text></g>`);
+  // what is on top of the cabinets: the tallest stacker here, then the crown, each marked with its height from the floor
+  const stack = Math.max(0, ...wall.modules.map((m) => stackerOf(m)?.h || 0));
+  const above = [[0, stack, "stackers"], [stack, stack + lift, "crown"]].filter(([a, b]) => b > a);
+  if (wall.modules.length) for (const [a, b, name] of above) parts.push(`<g class="dim"><line x1="${L - 12}" x2="${L - 12}" y1="${-b}" y2="${-a}"/><line x1="${L - 14.5}" x2="${L - 9.5}" y1="${-b}" y2="${-b}"/>` +
+    `<text x="${L - 15}" y="${-(a + b) / 2 + 1}" style="text-anchor: end"${name === "stackers" ? ` textLength="18" lengthAdjust="spacingAndGlyphs"` : ""}>${name} ${H + b}"</text></g>`);
   const vbW = Math.max(W, runEnd) + PAD.l + PAD.r;
-  const extra = Math.max(0, C - H);
+  const extra = Math.max(0, C - H, stackTop(design) + lift); // every wall to the same scale, also where the ceiling is too low
   // a box room's side wall says which end is the back corner, as the plan says "back wall at top"
   const backAt = !custom && k !== "back" ? ` · back corner on the ${rev ? "right" : "left"}` : "";
   return `<figure class="elev" data-key="elev-${k}"><figcaption>${WALL_NAMES[k]}${backAt}</figcaption>
@@ -218,5 +277,5 @@ export function wallSvg(design, k, selected) {
 }
 
 export function elevationsHtml(design, selected, opts) {
-  return activeWalls(design).map((k) => wallSvg(design, k, selected, opts)).join("");
+  return activeWalls(design).map((k) => wallSvg(design, k, selected, opts)).join("") + islandViews(design).map((key) => islandSvg(design, key, selected)).join("");
 }

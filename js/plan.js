@@ -4,7 +4,8 @@
 import { DEPTHS, HEIGHT, cornerByCode, doorLeaves } from "./catalog.js";
 import { fitText } from "./units.js";
 import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, roomDepth, isWalk, wallLength, WALL_NAMES, clashSet, isCustom, shapeWalls, shapeBox, insideCornerAt, cabinetTop, cornerFree, picked } from "./design.js";
-import { obstaclePart } from "./design.js";
+import { obstaclePart, islandOn, islandBox, islandGaps } from "./design.js";
+import { stackerOf, islandStyle, islandDoors, islandLength, islandDepth, WALKWAY } from "./kitchen.js";
 
 let WALL = 4.5;     // drawn wall thickness, set from the design
 const REACH_DEPTH = 30; // drawn depth of a reach-in closet
@@ -52,11 +53,53 @@ function moduleShape(m, info, selected, upright = "") {
     });
   }
   if (look.drawers) s.push(`<line x1="0.6" x2="${w - 0.6}" y1="${d - 1.6}" y2="${d - 1.6}" class="thin"/>`);
+  const up = stackerOf(m);
+  if (up && up.d < d - 2) s.push(`<line x1="0" x2="${w}" y1="${up.d}" y2="${up.d}" class="stackline"/>`); // a stacker set back from the front
   // upright: a transform that keeps the labels readable on walls drawn upside down
   const size = `${w}" × ${d}"`;
   s.push(`<g${upright}><text x="${w / 2}" y="${d / 2 - 0.6}" class="code"${fitText(info.code, w - 1, 2.8)}>${info.code}</text>`);
-  s.push(`<text x="${w / 2}" y="${d / 2 + 3.6}" class="size"${fitText(size, w - 1, 2.4)}>${size}</text></g>`);
+  s.push(`<text x="${w / 2}" y="${d / 2 + 3.6}" class="size"${fitText(size, w - 1, 2.4)}>${size}</text>${up ? `<text x="${w / 2}" y="${d / 2 - 4}" class="size"${fitText(`+ ${up.code} on top`, w - 1, 2.4)}>+ ${up.code} on top</text>` : ""}</g>`);
   return s.join("");
+}
+
+// The island from above, with its cabinets' codes and the room to walk on each side of it.
+function islandPlan(design, selected, clash) {
+  if (!islandOn(design)) return "";
+  const il = design.island, b = islandBox(design), L = islandLength(il.units), D = islandDepth(il.two);
+  const cx = (b.x[0] + b.x[1]) / 2, cz = (b.z[0] + b.z[1]) / 2;
+  // a floor point of the island from its own along (0..L) and out (0..D, the front at D); the 3D view turns it the same way
+  const cos = [1, 0, -1, 0][il.rot], sin = [0, 1, 0, -1][il.rot];
+  const P = (a, o) => [n(cx + (a - L / 2) * cos + (o - D / 2) * sin), n(cz - (a - L / 2) * sin + (o - D / 2) * cos)];
+  const quad = (a0, a1, o0, o1, cls) => `<polygon points="${[P(a0, o0), P(a1, o0), P(a1, o1), P(a0, o1)].map((p) => p.join(",")).join(" ")}" class="${cls}"/>`;
+  const out = [quad(0, L, 0, D, `box${selected?.island ? " sel" : ""}`)], half = D / 2;
+  if (il.two) out.push(quad(0, L, half, half, "thin"));
+  for (const [key, o0, o1] of il.two ? [["front", half, D], ["back", half, 0]] : [["front", 0.75, D]]) {
+    let a = 0.75;
+    for (const u of il.units) {
+      const st = islandStyle[u[key]], dir = Math.sign(o1 - o0);
+      out.push(quad(a, a + u.w, o0, o1, "thin"), quad(a + 0.5, a + u.w - 0.5, o1 - dir * 0.75, o1 - dir * 0.75, "thin"));
+      if (st.door) for (let i = 0, k = islandDoors(u.w); i < k; i++) {
+        const lw = u.w / k, h = k === 2 && i ? a + u.w : a + i * lw, f = h === a + u.w ? h - lw : h + lw; // hinge, and the door's free edge when shut
+        const [hx, hy] = P(h, o1), [ox, oy] = P(h, o1 + dir * lw), [fx, fy] = P(f, o1);
+        const turn = (ox - hx) * (fy - hy) - (oy - hy) * (fx - hx) > 0 ? 1 : 0;
+        out.push(`<path d="M${hx} ${hy} L${ox} ${oy} A${n(lw)} ${n(lw)} 0 0 ${turn} ${fx} ${fy}" class="swing"/>`);
+      }
+      const [tx, ty] = P(a + u.w / 2, (o0 + o1) / 2), room = il.rot % 2 ? Math.abs(o1 - o0) - 2 : u.w - 1, code = st.code(u.w);
+      out.push(`<text x="${tx}" y="${n(ty + 0.4)}" class="code"${fitText(code, room, 2.8)}>${code}</text>`);
+      a += u.w;
+    }
+  }
+  return `<g class="isl${clash.has("island") ? " clash" : ""}" data-island="1">${out.join("")}</g>`;
+}
+function islandWalk(design) {
+  if (!islandOn(design)) return [];
+  const b = islandBox(design), g = islandGaps(design), mx = (b.x[0] + b.x[1]) / 2, mz = (b.z[0] + b.z[1]) / 2, out = [];
+  const tight = (v) => `clear${v < WALKWAY ? " tight" : ""}`;
+  if (g.left) out.push(dimH(b.x[0] - g.left, b.x[0], mz, `${n(g.left)}"`, tight(g.left)));
+  if (g.right) out.push(dimH(b.x[1], b.x[1] + g.right, mz, `${n(g.right)}"`, tight(g.right)));
+  if (g.back) out.push(dimV(b.z[0] - g.back, b.z[0], mx, `${n(g.back)}"`, tight(g.back)));
+  if (g.front) out.push(dimV(b.z[1], b.z[1] + g.front, mx, `${n(g.front)}"`, tight(g.front)));
+  return out;
 }
 
 // One cabinet on the plan, drawn with transform t. While cabinets are dragged (`drag`), the spot
@@ -207,7 +250,7 @@ function customPlan(design, selected, { grid = false, drag = null } = {}) {
     const cabs = design.cab[f.k] ? design.walls[f.k].modules : [];
     cabs.forEach((m, j) => {
       const d = DEPTHS[m.depth].inches;
-      const flip = upright ? ` transform="rotate(180 ${m.w / 2} ${d / 2 + 1.5})"` : "";
+      const flip = upright ? ` transform="rotate(180 ${m.w / 2} ${d / 2 + (stackerOf(m) ? 0 : 1.5)})"` : "";
       out.push(cabinet(m, f.k, j, tf(f.k, xs[j]), { selected, clash, drag, flip }));
     });
     // dimensions outside the wall: module widths, then the wall's length
@@ -228,6 +271,7 @@ function customPlan(design, selected, { grid = false, drag = null } = {}) {
     }
   });
   for (const b of design.obstacles) over.push(...obstacleSvg(design, b));
+  out.push(islandPlan(design, selected, clash), ...islandWalk(design));
   // an out-swinging door reaches its own width beyond the wall: the frame grows to show the whole swing
   const pad = WALL + Math.max(30, ...design.openings.filter((o) => o.kind === "door" && o.swing === "out").map((o) => o.w + 2));
   const x0 = box.x0 - pad, y0 = box.z0 - pad, x1 = box.x0 + box.W + pad, y1 = box.z0 + box.D + pad;
@@ -323,7 +367,8 @@ export function planHtml(design, selected, { grid = false, clear = true, drag = 
   }
 
   out.push(...over);
-  if (clear) out.push(...clearances(design, W, RD));
+  out.push(islandPlan(design, selected, clash));
+  if (clear) out.push(...(islandOn(design) ? islandWalk(design) : clearances(design, W, RD)));
   // overall dimensions
   out.push(dimH(0, W, -WALL - 20, `Back wall ${n(W)}"`, "strong"));
   if (!reach) {

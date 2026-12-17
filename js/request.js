@@ -10,7 +10,7 @@
 //   sending,  null for the closet on screen, or the closets ticked in My designs (cartOf in library.js)
 //   base,     the designer's address, to which each design's link is added
 // }
-import { WALL_NAMES, wallGeometry, layoutName, finishText, isCustom, isWalk, shapeWalls, shapeBox, roomDepth, wallRef, activeWalls, problems, lineItems, partsList, totalPrice, encode } from "./design.js";
+import { WALL_NAMES, wallGeometry, layoutName, finishText, isCustom, isWalk, shapeWalls, shapeBox, roomDepth, wallRef, activeWalls, problems, lineItems, partsList, totalPrice, encode, isModuleLine, islandOn, islandBox } from "./design.js";
 import { money, PRICES_ARE_SAMPLE } from "./pricing.js";
 import { fmtIn } from "./units.js";
 import { fitMailto } from "./mail.js";
@@ -19,8 +19,14 @@ export const roomText = (d) => (isCustom(d)
   ? `Custom room, ${d.shape.ids.length} walls, ${fmtIn(shapeBox(d).W)} × ${fmtIn(shapeBox(d).D)} overall`
   : `${fmtIn(d.walls.back.width)} wide${isWalk(d) ? ` × ${fmtIn(roomDepth(d))} deep` : ""}`);
 
-// A line of the order that is a cabinet (not the crown, not a filler strip).
-export function isModuleLine(it) { return !it.crown && it.module?.style !== "filler"; }
+export { isModuleLine };
+
+// Where the island stands and which way it faces (a quarter turn at a time, as the Turn button does it).
+const FACES = ["away from the back wall", "to the right", "toward the back wall", "to the left"];
+export function islandLine(d) {
+  const b = islandBox(d), n = (v) => +v.toFixed(2);
+  return `Island (kitchen cabinets, no countertop): ${n(b.x[1] - b.x[0])}" x ${n(b.z[1] - b.z[0])}" at ${n(b.x[0])}" from the left, ${n(b.z[0])}" from the back, ${d.island.two ? "side 1" : "fronts"} facing ${FACES[d.island.rot]}`;
+}
 
 // The address that opens a design in the designer.
 export const designLink = (base, d) => `${base}#${encode(d)}`;
@@ -54,6 +60,7 @@ export function designLines(d, { parts = true, modules = true } = {}) {
     ...(isCustom(d) ? shapeWalls(d).map((w) => `${WALL_NAMES[w.k]}: ${+w.len.toFixed(2)}"`) : []),
     ...d.openings.filter((o) => isWalk(d) || isCustom(d) || o.wall === "back").map((o) => `${o.kind === "window" ? "Window" : "Door"} on ${wallRef(o.wall)}: ${o.w}" x ${o.h}", ${o.at}" from ${isCustom(d) ? "its start" : `the ${o.wall === "left" || o.wall === "right" ? "back" : "left"}`}${o.kind === "window" ? `, sill ${o.sill}"` : ""}`),
     ...d.obstacles.map((b) => `${b.kind === "column" ? "Column" : `Soffit (bottom ${b.bottom}")`}: ${b.w}" x ${b.d}" at ${b.x}" from the left, ${b.z}" from the back`),
+    ...(islandOn(d) ? [islandLine(d)] : []),
     ...activeWalls(d).map((k) => `${WALL_NAMES[k]} cabinets: ${+geo[k].space.toFixed(2)}" of wall (${geo[k].free}" left open)`),
     ...(problems(d).length ? [``, `PROBLEMS TO SORT OUT`, ...problems(d).map((p) => `- ${p}`)] : []),
     ...(modules ? [``, `MODULES`, ...lineItems(d).map((it) => `- ${it.code}  (${it.wall}, ${it.name})  ${money(it.price)}`)] : []),

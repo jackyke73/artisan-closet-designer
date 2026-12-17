@@ -4,6 +4,7 @@ import { priceOf, sumPrices } from "./pricing.js";
 import { fmtIn } from "./units.js";
 import { allowedWidths, fillWidths, doorLeaves, INSIDE_FLOOR } from "./catalog.js";
 import { namedShelves } from "./catalog.js";
+import { STACK_HEIGHTS, stackerOf, islandStyle, islandDepth, islandLength, islandPanels, ISLAND_WIDTHS, ISLAND_MAX, ISLAND_TOP, ISLAND_H, WALKWAY } from "./kitchen.js";
 
 // A reach-in has cabinets on its back wall only. A walk-in can have cabinets
 // on any mix of its left, back and right walls; the front wall has the entry.
@@ -126,7 +127,12 @@ export function applyPreset(design, key) {
     for (const k of Object.keys(design.walls)) if (isShapeWall(k)) delete design.walls[k];
     for (const k of Object.keys(design.cab)) if (isShapeWall(k)) delete design.cab[k];
     design.openings = box ? box.openings : design.openings.filter((o) => !isShapeWall(o.wall));
-    if (box?.obstacles) design.obstacles = box.obstacles;
+    if (box?.obstacles) {
+      design.obstacles = box.obstacles;
+      // the island went aside with them; one built since in the custom room is left out like its cabinets
+      if (design.island) left += design.island.units.length;
+      if (box.island) design.island = box.island; else delete design.island;
+    }
     if (box?.slope) design.slope = { ...box.slope, knee: Math.min(box.slope.knee, design.ceiling) };
     delete design.shape;
   }
@@ -230,7 +236,7 @@ function normalizeShape(design) {
   if (!x0 && !z0) return;
   design.shape.pts = design.shape.pts.map(([x, z]) => [+(x - x0).toFixed(3), +(z - z0).toFixed(3)]);
   // a column or soffit left outside by a wall that moved in stays against that wall, as a link reads it (tidyObstacle)
-  for (const b of design.obstacles) { b.x = Math.max(0, +(b.x - x0).toFixed(3)); b.z = Math.max(0, +(b.z - z0).toFixed(3)); }
+  for (const b of [...design.obstacles, design.island].filter(Boolean)) { b.x = Math.max(0, +(b.x - x0).toFixed(3)); b.z = Math.max(0, +(b.z - z0).toFixed(3)); }
 }
 // Keep each wall's stored length in step with the outline.
 function syncShapeWalls(design) {
@@ -336,7 +342,10 @@ function startShape(design, pts, cab, door) {
   const ids = pts.map((_, i) => `w${i + 1}`);
   // the box room stays set aside; a room that starts empty gives its cabinets back if it is left empty
   const box = isCustom(design) ? design.shape?.box : boxAside(design);
-  if (box && !box.obstacles) box.obstacles = JSON.parse(JSON.stringify(design.obstacles || []));
+  if (box && !box.obstacles) {
+    box.obstacles = JSON.parse(JSON.stringify(design.obstacles || []));
+    if (design.island) box.island = JSON.parse(JSON.stringify(design.island));
+  }
   // a custom room whose cabinets the customer changed never gives the box room's back (R05), whatever shape follows
   const bag = (keys) => keys.flatMap((k) => design.walls[k].modules.map(({ pos, ...m }) => JSON.stringify(m))).sort().join();
   const blank = !isCustom(design) || !!design.shape.blank || bag(design.shape.ids) === bag(SIDES.filter((k) => design.cab[k]));
@@ -347,6 +356,7 @@ function startShape(design, pts, cab, door) {
   design.corners = design.corners || { left: null, right: null };
   design.slope = null;
   design.obstacles = [];
+  delete design.island;
   normalizeShape(design);
   syncShapeWalls(design);
   design.cab[ids[cab]] = true;
@@ -486,8 +496,14 @@ export const cornerOn = (design, side) => isWalk(design) && design.cab.back && d
 // Crown moulding on top of the cabinets, if any, and the height to the top of it.
 const RETIRED_CROWNS = ["cove", "classic"];
 export const crownOf = (design) => CROWNS[design.crown] || null;
-export const cabinetTop = (design) => HEIGHT + (crownOf(design)?.h || 0);
-const topLabel = (design) => (crownOf(design) ? `${cabinetTop(design)}" cabinets with crown moulding` : `${HEIGHT}" cabinets`);
+// The tallest stacker on any cabinet shown, or 0.
+export const stackTop = (design) => Math.max(0, ...activeWalls(design).flatMap((k) => design.walls[k].modules.map((m) => stackerOf(m)?.h || 0)));
+// The height of the closet at its tallest: the cabinets, a stacker on top of them, and the crown.
+export const cabinetTop = (design) => HEIGHT + stackTop(design) + (crownOf(design)?.h || 0);
+export const topLabel = (design) => {
+  const extras = [stackTop(design) && "stackers", crownOf(design) && "crown moulding"].filter(Boolean).join(" and ");
+  return `${cabinetTop(design)}" cabinets${extras ? ` with ${extras}` : ""}`;
+};
 
 // Ceiling height at a floor point (x across, z out from the back wall).
 export function ceilingAt(design, x, z) {
@@ -1088,6 +1104,13 @@ function sumParts(parts) {
 }
 
 // Every line of the order, wall by wall.
+// A stacker cabinet on a module, ready to price, or null.
+export function stackInfo(m) {
+  const s = stackerOf(m);
+  return s && { ...s, price: sumParts(s.parts) };
+}
+
+// `extra` marks a line that is not a cabinet of its own standing on the floor: a stacker, the island's panels.
 export function lineItems(design) {
   const items = [];
   const walls = activeWalls(design);
@@ -1097,12 +1120,19 @@ export function lineItems(design) {
     }
   }
   for (const k of walls) {
-    design.walls[k].modules.forEach((m, i) => items.push({ wall: WALL_NAMES[k], index: i, module: m, ...moduleInfo(m) }));
+    design.walls[k].modules.forEach((m, i) => {
+      items.push({ wall: WALL_NAMES[k], index: i, module: m, ...moduleInfo(m) });
+      const s = stackInfo(m);
+      if (s) items.push({ wall: WALL_NAMES[k], extra: true, stack: true, code: s.code, name: `${s.name}, on top of ${moduleInfo(m).code}`, parts: s.parts, price: s.price });
+    });
   }
   const crown = crownItem(design);
   if (crown) items.push(crown);
+  items.push(...islandItems(design));
   return items;
 }
+// A line of the order that is a cabinet (not the crown, a filler strip, a stacker or the island's panels).
+export const isModuleLine = (it) => !it.crown && !it.extra && it.module?.style !== "filler";
 
 export function partsList(design) {
   const map = new Map();
@@ -1128,8 +1158,8 @@ export function footprints(design) {
     const cc = cornerByCode[c.code], dd = DEPTHS[cc.depth].inches, s = cc.size;
     const label = `the ${side === "left" ? "back-left" : "back-right"} corner`;
     const x0 = side === "left" ? 0 : W - s;
-    boxes.push({ label, wall: `c${side}`, cab: true, x: [x0, x0 + s], z: [0, dd] });
-    boxes.push({ label, wall: `c${side}`, cab: true, x: side === "left" ? [0, dd] : [W - dd, W], z: [0, s] });
+    boxes.push({ label, wall: `c${side}`, cab: true, top: HEIGHT, x: [x0, x0 + s], z: [0, dd] });
+    boxes.push({ label, wall: `c${side}`, cab: true, top: HEIGHT, x: side === "left" ? [0, dd] : [W - dd, W], z: [0, s] });
   }
   for (const k of walls) {
     const f = isCustom(design) ? wallFrame(design, k) : null;
@@ -1137,51 +1167,195 @@ export function footprints(design) {
       const s = geo[k].xs[i];
       const d = DEPTHS[m.depth].inches;
       const label = `${moduleInfo(m).code} on ${wallRef(k)}`;
-      const b = { label, wall: k, cab: true, index: i };
+      const b = { label, wall: k, cab: true, index: i, top: HEIGHT };
       if (f) Object.assign(b, wallBox(f, s, m.w, d));
       else if (k === "back") Object.assign(b, { x: [s, s + m.w], z: [0, d] });
       if (k === "left") Object.assign(b, { x: [0, d], z: [s, s + m.w] });
       if (k === "right") Object.assign(b, { x: [W - d, W], z: [s, s + m.w] });
+      const up = stackerOf(m);
+      if (up) {
+        b.up = { label: `the stacker on ${label}`, top: HEIGHT + up.h, ...wallBox(wallFrame(design, k), s, m.w, up.d) };
+      }
       boxes.push(b);
     });
   }
   return boxes;
 }
 
+// --- the island ---------------------------------------------------------------------
+// design.island = { x, z, rot, two, units: [{ w, front, back }] }, or nothing. x and z are its corner
+// nearest the back left of the room, as for a column; rot is how many quarter turns its front
+// (the side of `front`) is from facing away from the back wall. `two`: cabinets on both sides.
+// A reach-in has no floor for one: an island from a walk-in is kept, but not shown or priced.
+export const islandOn = (design) => !!design.island?.units?.length && design.type !== "reach";
+// Its size on the floor: [across the room, out from the back wall].
+function islandSize({ units, two, rot }) {
+  const s = [islandLength(units), islandDepth(two)];
+  return rot % 2 ? s.reverse() : s;
+}
+export function islandBox(design) {
+  const { x, z } = design.island, [w, d] = islandSize(design.island);
+  return { x: [x, +(x + w).toFixed(2)], z: [z, +(z + d).toFixed(2)] };
+}
+export function islandItems(design) {
+  if (!islandOn(design)) return [];
+  const { units, two } = design.island, out = [];
+  for (const [key, where] of [["front", two ? "Island, side 1" : "Island"], ...(two ? [["back", "Island, side 2"]] : [])]) {
+    for (const u of units) {
+      const s = islandStyle[u[key]], parts = s.parts(u.w);
+      out.push({ wall: where, island: true, code: s.code(u.w), name: `Kitchen base cabinet, ${u.w}" wide, ${s.name.toLowerCase()}`, parts, price: sumParts(parts) });
+    }
+  }
+  const parts = islandPanels(units, two);
+  out.push({ wall: "Island", island: true, extra: true, code: "ISLAND-PANELS", name: two ? "End panels and toe kick" : "End panels, back panel and toe kick", parts, price: sumParts(parts) });
+  return out;
+}
+
+// How far apart two floor boxes are, measured straight across or straight out: what is left to walk through.
+const apart = (a, b) => Math.max(a.x[0] - b.x[1], b.x[0] - a.x[1], a.z[0] - b.z[1], b.z[0] - a.z[1]);
+// The walls as floor boxes. In a custom room each is a line; a box room's are solid to the outside.
+function wallBoxes(design) {
+  if (isCustom(design)) return design.shape.pts.map((p, i, all) => { const q = all[(i + 1) % all.length]; return { x: [Math.min(p[0], q[0]), Math.max(p[0], q[0])], z: [Math.min(p[1], q[1]), Math.max(p[1], q[1])] }; });
+  const W = design.walls.back.width, D = roomDepth(design), far = 1e4;
+  return [{ x: [-far, far], z: [-far, 0] }, { x: [-far, far], z: [D, far] }, { x: [-far, 0], z: [-far, far] }, { x: [W, far], z: [-far, far] }];
+}
+const boxName = (b) => (b.index == null ? b.label : `the cabinets on ${wallRef(b.wall)}`);
+// What is wrong with where the island stands. The words name what it is too close to but not by how
+// much, so that a nudge on an island that is already too close is not a new problem (newProblems).
+export function islandProblems(design, boxes = footprints(design), blocks = roomBlocks(design)) {
+  if (!islandOn(design)) return [];
+  const b = islandBox(design), out = [];
+  if (isCustom(design) ? !boxInShape(design.shape.pts, b) : b.x[1] > design.walls.back.width + 0.01 || b.z[1] > roomDepth(design) + 0.01) out.push("The island would go through a wall.");
+  else if (wallBoxes(design).some((w) => apart(b, w) < WALKWAY - 0.01)) out.push(`The island would leave less than ${WALKWAY}" to walk past a wall.`);
+  for (const c of boxes) out.push(overlap(b, c) ? `The island would hit ${boxName(c)}.` : apart(b, c) < WALKWAY - 0.01 ? `The island would leave less than ${WALKWAY}" to walk past ${boxName(c)}.` : "");
+  for (const c of blocks) {
+    if (c.from >= ISLAND_TOP) continue;
+    if (overlap(b, c)) out.push(`The island would hit ${c.label}.`);
+    else if (c.wall.startsWith("b") && apart(b, c) < WALKWAY - 0.01) out.push(`The island would leave less than ${WALKWAY}" to walk past ${c.label}.`);
+  }
+  if (lowestCeiling(design, b) < ISLAND_TOP) out.push("The island would be under the sloped ceiling.");
+  const hits = new Set(out.filter((m) => m.includes(" hit ")).map((m) => m.replace("would hit", "would leave less than " + WALKWAY + '" to walk past')));
+  return [...new Set(out)].filter((m) => m && !hits.has(m)); // one it runs into is not also said to be too close
+}
+// The room to walk on each side of the island, to the nearest cabinet, column or wall straight across from it.
+export function islandGaps(design) {
+  const b = islandBox(design);
+  const things = [...footprints(design), ...roomBlocks(design).filter((c) => c.wall.startsWith("b") && c.from < ISLAND_TOP), ...wallBoxes(design)];
+  const gap = (side) => {
+    const [ax, cross] = side === "left" || side === "right" ? ["x", "z"] : ["z", "x"], lo = side === "left" || side === "back";
+    const ds = things.filter((c) => c[cross][0] < b[cross][1] - 0.01 && c[cross][1] > b[cross][0] + 0.01)
+      .map((c) => (lo ? b[ax][0] - c[ax][1] : c[ax][0] - b[ax][1])).filter((d) => d > -0.01);
+    return ds.length ? +Math.max(0, Math.min(...ds)).toFixed(2) : null;
+  };
+  return { left: gap("left"), right: gap("right"), back: gap("back"), front: gap("front") };
+}
+// The roomiest place for an island made of `units`: where the narrowest way past it is widest. Tries
+// the ways it can be turned in `rots`. Returns the island, or null when it fits nowhere.
+export function placeIsland(design, { units, two }, rots = [0, 1]) {
+  if (design.type === "reach") return null;
+  const boxes = footprints(design), blocks = roomBlocks(design).filter((c) => c.from < ISLAND_TOP);
+  const solid = [...boxes, ...blocks.filter((c) => c.wall.startsWith("b")), ...wallBoxes(design)], swings = blocks.filter((c) => c.wall.startsWith("o"));
+  const R = isCustom(design) ? shapeBox(design) : { W: design.walls.back.width, D: roomDepth(design) };
+  let best = null, room = WALKWAY - 0.01;
+  for (const rot of rots) {
+    const il = { x: 0, z: 0, rot, ...(two ? { two: true } : {}), units }, [w, d] = islandSize(il);
+    const steps = (len, size) => { const out = []; for (let v = WALKWAY; v <= len - size - WALKWAY + 0.01; v += 1) out.push(v); if (out.length) out.push((len - size) / 2); return out; };
+    for (const x0 of steps(R.W, w)) for (const z0 of steps(R.D, d)) {
+      const x = Math.round(x0 * 4) / 4, z = Math.round(z0 * 4) / 4, b = { x: [x, x + w], z: [z, z + d] };
+      let free = Infinity;
+      for (const c of solid) if ((free = Math.min(free, apart(b, c))) <= room + 0.1) break;
+      if (free <= room + 0.1 && !(best === null && free >= WALKWAY - 0.01)) continue;
+      if (swings.some((c) => overlap(b, c)) || (isCustom(design) && !boxInShape(design.shape.pts, b)) || lowestCeiling(design, b) < ISLAND_TOP) continue;
+      room = free; best = { ...il, x, z };
+    }
+  }
+  if (!best) return null;
+  // the narrowest way past it decides the spot; in the other direction, stand it midway between what is on either side
+  const t = { ...design, island: best };
+  for (const [ax, lo, hi] of [["x", "left", "right"], ["z", "back", "front"]]) {
+    const g = islandGaps(t), by = Math.round(((g[hi] ?? 0) - (g[lo] ?? 0)) * 2) / 4;
+    const next = { ...t, island: { ...t.island, [ax]: t.island[ax] + by } }, b = islandBox(next);
+    if (g[lo] != null && g[hi] != null && solid.every((c) => apart(b, c) > room - 0.3) && !islandProblems(next).length) t.island = next.island;
+  }
+  return t.island;
+}
+// The first island offered: as long as fits, with drawers on one side.
+export function firstIsland(design) {
+  for (const ws of [[36, 36], [30, 30], [24, 24], [36], [30], [24], [18], [15], [12]]) {
+    const il = placeIsland(design, { units: ws.map((w) => ({ w, front: "3dr" })) });
+    if (il) return il;
+  }
+  return null;
+}
+// Change the island (its cabinets, sides or turn) and keep it centred where it was; if it doesn't fit
+// there it goes to the roomiest place that takes it. Where there is none it stays, for the overlap
+// rules to say why.
+export function reshapeIsland(design, change) {
+  const was = islandBox(design);
+  const il = { ...design.island, ...change };
+  if (!il.two) { delete il.two; il.units = il.units.map(({ back, ...u }) => u); } else il.units = il.units.map((u) => ({ ...u, back: u.back || u.front }));
+  const [w, d] = islandSize(il), mid = (a, size) => Math.max(0, Math.round(((a[0] + a[1]) / 2 - size / 2) * 4) / 4);
+  design.island = { ...il, x: mid(was.x, w), z: mid(was.z, d) };
+  if (islandProblems(design).length) design.island = placeIsland(design, il, [il.rot]) || ("rot" in change ? null : placeIsland(design, il, [(il.rot + 1) % 4])) || design.island;
+  return design.island;
+}
+// Put a stacker `h` high (or none: 0) on every cabinet of the closet that can have one. One that would
+// hit something is left as it was. Returns how many were left.
+export function stackAll(design, h) {
+  let left = 0;
+  for (const k of activeWalls(design)) for (const m of design.walls[k].modules) {
+    if (styleById[m.style].filler || (m.stack || 0) === h) continue;
+    const was = m.stack, before = collisions(design);
+    if (h) m.stack = h; else delete m.stack;
+    if (h && newProblems(before, collisions(design)).length) { left++; if (was) m.stack = was; else delete m.stack; }
+  }
+  return left;
+}
+// Whether a stacker `h` high fits under the ceiling, with the crown on top if there is one.
+export const stackFits = (design, h) => HEIGHT + h + (crownOf(design)?.h || 0) <= design.ceiling;
+
 // --- crown moulding -----------------------------------------------------------------
 // Where the crown turns back along a cabinet's side. For every module, `lo` and `hi` are how
 // much of its side is open at each end (lo: the end at the start of the wall's run), measured
 // back from the front: 0 when it butts a wall or a cabinet at least as deep, the full depth when
 // nothing is beside it. Probes just past each end, from the front back toward the wall.
+// On a cabinet with a stacker the crown goes on the stacker, at the stacker's depth (`y` is the height
+// it sits at), and only what is at least that tall beside it counts as a neighbour.
 export function crownPlan(design) {
   if (!crownOf(design)) return null;
-  const boxes = footprints(design);
+  const geo = wallGeometry(design);
+  // every box as it is at the height of its own top; a stacker's doors stand in front of its box
+  const boxes = footprints(design).map((b) => {
+    if (!b.up) return b;
+    const m = design.walls[b.wall].modules[b.index], f = wallFrame(design, b.wall);
+    return { ...b, top: b.up.top, ...wallBox(f, geo[b.wall].xs[b.index], m.w, Math.min(depthOf(m), stackerOf(m).d + T)) };
+  });
   const cols = design.obstacles.filter((o) => o.kind === "column").map((b) => ({ x: [b.x, b.x + b.w], z: [b.z, b.z + b.d] }));
   const custom = isCustom(design);
   const W = design.walls.back.width, RD = roomDepth(design);
   const inRoom = (x, z) => (custom ? insideShape(design.shape.pts, x, z) : x > 0 && x < W && z > 0 && z < RD);
   const inBox = (b, x, z) => x > b.x[0] && x < b.x[1] && z > b.z[0] && z < b.z[1];
-  const geo = wallGeometry(design);
   const back = -Math.min(...crownOf(design).pts.map(([o]) => o)); // how far the crown reaches back over the top
   const plan = {};
   for (const k of activeWalls(design)) {
     const f = wallFrame(design, k);
     plan[k] = design.walls[k].modules.map((m, i) => {
       const s = geo[k].xs[i];
-      const d = depthOf(m);
+      const up = stackerOf(m), y = HEIGHT + (up?.h || 0);
+      const d = up ? up.d : depthOf(m);
       const open = (along) => {
         // sizes are in quarter inches, so sample in the middle of each quarter
         for (let out = d - 0.125; out > 0; out -= 0.25) {
           const [x, z] = onWall(f, s, m.w, along, out);
           const covered = !inRoom(x, z) || cols.some((b) => inBox(b, x, z)) ||
-            boxes.some((b) => !(b.wall === k && b.index === i) && inBox(b, x, z));
+            boxes.some((b) => !(b.wall === k && b.index === i) && b.top >= y && inBox(b, x, z));
           if (covered) { const o = d - out - 0.125; return o < 0.5 ? 0 : +o.toFixed(2); }
         }
         return d;
       };
       // where a cabinet on the next wall stands in front of this one (an inside corner), the
       // front length stops where that cabinet's crown begins, so the two meet in the corner
-      const other = (x, z) => boxes.some((b) => b.wall !== k && inBox(b, x, z));
+      const other = (x, z) => boxes.some((b) => b.wall !== k && b.top >= y && inBox(b, x, z));
       const trim = (from, dir) => {
         let a = 0;
         while (a < m.w && other(...onWall(f, s, m.w, from + dir * (a + 0.125), d + 0.5))) a += 0.25;
@@ -1192,7 +1366,7 @@ export function crownPlan(design) {
       // those cabinets hide the whole front, neither end is tucked for that reason: look beside both.
       // Look 3/8" past the end, so not on the far edge of a 1/2" filler or on the face of the wall.
       const hidden = cutLo >= m.w || cutHi >= m.w;
-      return { d, w: m.w, lo: cutLo && !hidden ? 0 : open(-0.375), hi: cutHi && !hidden ? 0 : open(m.w + 0.375), cutLo, cutHi };
+      return { y, d, w: m.w, lo: cutLo && !hidden ? 0 : open(-0.375), hi: cutHi && !hidden ? 0 : open(m.w + 0.375), cutLo, cutHi };
     });
   }
   // corner units: the two ends of the L are open unless a cabinet stands beside them
@@ -1250,24 +1424,29 @@ export function fitOpenings(design) {
   return moved;
 }
 
-// Fixed things in the room that cabinets can't go over.
+// Fixed things in the room that cabinets can't go over. `from` is how far up the wall each starts:
+// what stays under a high window or a soffit is clear of it.
 function roomBlocks(design) {
   const out = [];
-  const top = cabinetTop(design);
   design.openings.forEach((o, i) => {
     if (!openingShown(design, o)) return;
-    if (o.kind === "window" && o.sill >= top) return;
-    out.push({ label: openingLabel(o) + (o.kind === "door" && o.swing !== "out" ? " (and its swing)" : ""), wall: `o${i}`, ...openingBox(design, o) });
+    out.push({ from: o.kind === "window" ? o.sill : 0, label: openingLabel(o) + (o.kind === "door" && o.swing !== "out" ? " (and its swing)" : ""), wall: `o${i}`, ...openingBox(design, o) });
   });
   design.obstacles.forEach((b, i) => {
-    if (b.kind === "soffit" && b.bottom >= top) return;
     // only where a soffit is under the ceiling: the pictures show that part too
     const part = obstaclePart(design, b);
     if (!part) return;
-    out.push({ label: b.kind === "column" ? "the column" : `the soffit (${b.bottom}" high)`, wall: `b${i}`, x: part.x, z: part.z });
+    out.push({ from: part.y0, label: b.kind === "column" ? "the column" : `the soffit (${b.bottom}" high)`, wall: `b${i}`, x: part.x, z: part.z });
   });
   return out;
 }
+
+const overlap = (a, b) => a.x[0] < b.x[1] - 0.01 && b.x[0] < a.x[1] - 0.01 && a.z[0] < b.z[1] - 0.01 && b.z[0] < a.z[1] - 0.01;
+// A cabinet's box, then its stacker's, each up to its own top; the crown is on the upper one.
+const levels = (design, b) => {
+  const crown = crownOf(design)?.h || 0;
+  return b.up ? [b, { ...b.up, top: b.up.top + crown }] : [{ ...b, top: b.top + crown }];
+};
 
 // Everything that stops the closet from going in: a run longer than its wall,
 // cabinets taking the same floor space, or cabinets over a window, door, column,
@@ -1284,24 +1463,25 @@ export function collisions(design) {
   const hasCab = boxes.length > 0;
   const top = cabinetTop(design);
   if (hasCab && design.ceiling < top) out.push(`The ${design.ceiling}" ceiling is lower than the ${topLabel(design)}.`);
-  const hit = (a, b) => a[0] < b[1] - 0.01 && b[0] < a[1] - 0.01;
-  const all = [...boxes, ...roomBlocks(design)];
-  for (let i = 0; i < all.length; i++) {
-    for (let j = i + 1; j < all.length; j++) {
-      const a = all[i], b = all[j];
-      if (a.wall === b.wall || (!a.cab && !b.cab)) continue;
-      if (hit(a.x, b.x) && hit(a.z, b.z)) out.push(`${a.label[0].toUpperCase()}${a.label.slice(1)} would hit ${b.label}.`);
+  const blocks = roomBlocks(design);
+  for (let i = 0; i < boxes.length; i++) {
+    const a = boxes[i];
+    for (let j = i + 1; j < boxes.length; j++) if (a.wall !== boxes[j].wall && overlap(a, boxes[j])) out.push(`${cap(a.label)} would hit ${boxes[j].label}.`);
+    for (const b of blocks) {
+      const p = levels(design, a).find((l) => l.top > b.from && overlap(l, b)); // the cabinet itself is named before its stacker
+      if (p) out.push(`${cap(p.label)} would hit ${b.label}.`);
     }
   }
   if (isCustom(design)) {
     for (const b of boxes) if (!boxInShape(design.shape.pts, b)) out.push(`${b.label[0].toUpperCase()}${b.label.slice(1)} would go through a wall.`);
   }
-  if (design.slope && design.ceiling >= top) {
+  if (design.slope) {
     for (const b of boxes) {
-      const low = lowestCeiling(design, b);
-      if (low < top - 0.01) out.push(`${b.label[0].toUpperCase()}${b.label.slice(1)} would be under the sloped ceiling (${low}" high there).`);
+      const p = levels(design, b).find((l) => design.ceiling >= l.top && lowestCeiling(design, l) < l.top - 0.01);
+      if (p) out.push(`${cap(p.label)} would be under the sloped ceiling (${lowestCeiling(design, p)}" high there).`);
     }
   }
+  out.push(...islandProblems(design, boxes, blocks));
   for (const o of design.openings) {
     const head = +(o.sill + o.h).toFixed(2);
     if (openingShown(design, o) && head > design.ceiling + 0.01) out.push(`${cap(openingLabel(o))} would be above the ${design.ceiling}" ceiling (its top is at ${head}").`);
@@ -1338,9 +1518,13 @@ export function newProblems(before, now) {
 // where the rest stand. Taking something away is never refused: on a wall that is too full the
 // cabinets left close up, and one may land on a window; that is said, and the customer goes on.
 export function onlyTakenAway(before, now) {
-  const rest = (d) => JSON.stringify({ ...d, walls: Object.fromEntries(Object.entries(d.walls).map(([k, w]) => [k, { ...w, modules: [] }])), corners: null });
+  const rest = (d) => JSON.stringify({ ...d, walls: Object.fromEntries(Object.entries(d.walls).map(([k, w]) => [k, { ...w, modules: [] }])), corners: null, island: null });
   if (rest(before) !== rest(now) || Object.keys(before.walls).join() !== Object.keys(now.walls).join()) return false;
   let fewer = false;
+  if (JSON.stringify(now.island || null) !== JSON.stringify(before.island || null)) {
+    if (now.island) return false;
+    fewer = true;
+  }
   for (const side of ["left", "right"]) {
     if (JSON.stringify(now.corners?.[side] || null) === JSON.stringify(before.corners?.[side] || null)) continue;
     if (now.corners?.[side]) return false;
@@ -1356,7 +1540,7 @@ export function onlyTakenAway(before, now) {
   return fewer;
 }
 
-// Which cabinets are in trouble, for drawing them red: "back:2", "corner:left".
+// Which cabinets are in trouble, for drawing them red: "back:2", "corner:left", "island".
 export function clashSet(design) {
   const out = new Set();
   const key = (b) => (b.wall.startsWith("c") && b.index == null ? `corner:${b.wall.slice(1)}` : `${b.wall}:${b.index}`);
@@ -1365,20 +1549,14 @@ export function clashSet(design) {
     if (g.free >= -0.001) continue;
     design.walls[k].modules.forEach((m, i) => { if (g.xs[i] + m.w > g.end + 0.001) out.add(`${k}:${i}`); });
   }
-  const boxes = footprints(design);
-  const top = cabinetTop(design);
-  if (boxes.length && design.ceiling < top) boxes.forEach((b) => out.add(key(b)));
-  const hit = (a, b) => a[0] < b[1] - 0.01 && b[0] < a[1] - 0.01;
-  const all = [...boxes, ...roomBlocks(design)];
-  for (let i = 0; i < all.length; i++) {
-    for (let j = i + 1; j < all.length; j++) {
-      const a = all[i], b = all[j];
-      if (a.wall === b.wall || (!a.cab && !b.cab)) continue;
-      if (hit(a.x, b.x) && hit(a.z, b.z)) { if (a.cab) out.add(key(a)); if (b.cab) out.add(key(b)); }
-    }
-  }
-  if (isCustom(design)) for (const b of boxes) if (!boxInShape(design.shape.pts, b)) out.add(key(b));
-  if (design.slope && design.ceiling >= top) for (const b of boxes) if (lowestCeiling(design, b) < top - 0.01) out.add(key(b));
+  const boxes = footprints(design), blocks = roomBlocks(design);
+  boxes.forEach((a, i) => {
+    const ls = levels(design, a);
+    if (ls.some((l) => design.ceiling < l.top || (design.slope && lowestCeiling(design, l) < l.top - 0.01) || blocks.some((b) => l.top > b.from && overlap(l, b)))) out.add(key(a));
+    for (let j = i + 1; j < boxes.length; j++) if (a.wall !== boxes[j].wall && overlap(a, boxes[j])) { out.add(key(a)); out.add(key(boxes[j])); }
+    if (isCustom(design) && !boxInShape(design.shape.pts, a)) out.add(key(a));
+  });
+  if (islandProblems(design, boxes, blocks).length) out.add("island");
   for (const k of activeWalls(design)) {
     design.walls[k].modules.forEach((m, i) => { if (m.custom && moduleInfo(m).custom && customProblems(m.w, m.depth, m.custom).length) out.add(`${k}:${i}`); });
   }
@@ -1389,8 +1567,11 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
 // A problem as the customer reads it, with what to do about it.
 export function problemText(m) {
-  const said = m.replace(" would be ", " is ").replace(" would hit ", " hits ");
+  const said = m.replace(" would be ", " is ").replace(" would hit ", " hits ").replace(" would leave ", " leaves ");
   if (/^The (window|door) .* ceiling \(/.test(m)) return `${said} Lower it or raise the ceiling.`;
+  if (m.startsWith("The island would")) return `${said} Move it, turn it or make it smaller.`;
+  if (m.startsWith("The stacker on")) return `${said} Take the stacker off that cabinet, or change the room.`;
+  if (/ cabinets with stackers/.test(m)) return `${said} Take the stackers off or raise the ceiling.`;
   if (m.startsWith("The custom interior")) return `${said} Change it in the interior editor.`;
   if (m.includes("crown moulding")) return `${said} Pick no crown or raise the ceiling.`;
   return `${said} Move, narrow or remove that module, or change the room.`;
@@ -1440,6 +1621,7 @@ function slim(design) {
   if (d.wallT === WALL_T.def) delete d.wallT;
   if (d.ceiling === CEILING.def) delete d.ceiling;
   if (d.slope == null) delete d.slope;
+  if (!isObj(d.island)) delete d.island;
   if (Array.isArray(d.openings) && !d.openings.length) delete d.openings;
   if (Array.isArray(d.obstacles) && !d.obstacles.length) delete d.obstacles;
   return d;
@@ -1454,6 +1636,7 @@ function cleanModule(m) {
   const out = { style, w: 0, depth: own(DEPTHS, m.depth) ? m.depth : "S", hinge: m.hinge === "R" ? "R" : "L" };
   if (typeof m.pos === "number" && Number.isFinite(m.pos)) out.pos = Math.round(num(m.pos, 0, LIMITS.coord, 0) * 4) / 4; // where it stands on its wall
   if (s.filler) { out.w = clampFiller(num(m.w, 0, 1000, FILLER_MIN)); return out; }
+  if (STACK_HEIGHTS.includes(m.stack)) out.stack = m.stack;
   if (custom) out.custom = custom;
   else if (!s.depths.includes(out.depth)) out.depth = s.depths[0];
   const widths = custom ? WIDTHS : s.widths;
@@ -1502,7 +1685,20 @@ function cleanBox(d, bx) {
   const slope = cleanSlope(bx.slope, d.ceiling);
   if (slope) out.slope = slope;
   if (Array.isArray(bx.obstacles)) out.obstacles = cleanObstacles(bx.obstacles);
+  const island = cleanIsland(bx.island);
+  if (island) out.island = island;
   return out;
+}
+function cleanIsland(il) {
+  if (!isObj(il) || !Array.isArray(il.units)) return null;
+  const two = il.two === true;
+  const style = (v) => (own(islandStyle, v) ? v : "3dr");
+  const units = il.units.slice(0, ISLAND_MAX).filter(isObj).map((u) => ({
+    w: nearest(ISLAND_WIDTHS, num(u.w, 0, 1000, 24)), front: style(u.front), ...(two ? { back: style(u.back) } : {}),
+  }));
+  if (!units.length) return null;
+  const at = (v) => +num(v, 0, LIMITS.coord, 0).toFixed(2);
+  return { x: at(il.x), z: at(il.z), rot: [0, 1, 2, 3].includes(il.rot) ? il.rot : 0, ...(two ? { two } : {}), units };
 }
 function cleanCorner(c) {
   if (!isObj(c) || !own(cornerByCode, c.code)) return null;
@@ -1565,6 +1761,8 @@ export function decode(text) {
   const onRoom = (k) => (shape ? shape.ids.includes(k) : own(BASE_NAMES, k));
   d.openings = cleanOpenings(d, raw.openings, onRoom);
   d.obstacles = cleanObstacles(raw.obstacles);
+  const island = cleanIsland(raw.island);
+  if (island) d.island = island;
   if (shape && isObj(raw.shape.box)) shape.box = cleanBox(d, raw.shape.box);
   return d;
 }
@@ -1647,6 +1845,7 @@ export function describeDesign(design) {
         mixed ? DEPTHS[m.depth].label : "",
         doors && doorLeaves(m.w, info.look.drawers) === 1 ? `door hinged on the ${m.hinge === "R" ? "right" : "left"}` : "",
         inside.length ? `${inside.join(", ")} (heights up from the cabinet floor)` : "",
+        stackerOf(m) ? `with a ${inches(m.stack)} high stacker cabinet on top, part ${stackerOf(m).code}` : "",
       ].filter(Boolean).join(", "));
     });
     const deep = cabs.length && !mixed ? ` ${cabs.length > 1 ? "All are" : "It is"} ${DEPTHS[cabs[0].depth].label}.` : "";
@@ -1654,7 +1853,12 @@ export function describeDesign(design) {
   }
 
   const crown = crownItem(d);
-  lines.push(crown ? `Crown moulding: ${CROWNS[d.crown].name}, about ${Math.ceil(crown.inches / 12)} feet. With it the closet is ${inches(cabinetTop(d))} tall.` : `No crown moulding. The cabinets are ${inches(HEIGHT)} tall.`);
+  lines.push(crown ? `Crown moulding: ${CROWNS[d.crown].name}, about ${Math.ceil(crown.inches / 12)} feet. With it the closet is ${inches(cabinetTop(d))} tall.` : `No crown moulding. The cabinets are ${inches(HEIGHT)} tall${stackTop(d) ? `, ${inches(cabinetTop(d))} with the stackers` : ""}.`);
+  if (islandOn(d)) {
+    const b = islandBox(d), il = d.island, side = (key) => il.units.map((u) => `${islandStyle[u[key]].name.toLowerCase()}, ${inches(u.w)} wide`).join("; ");
+    count += il.units.length * (il.two ? 2 : 1);
+    lines.push(`Island of Artisan kitchen cabinets, ${inches(b.x[1] - b.x[0])} by ${inches(b.z[1] - b.z[0])} and ${inches(ISLAND_H)} high without a countertop, ${inches(b.x[0])} from the left and ${inches(b.z[0])} from the back. ${il.two ? `One side: ${side("front")}. Other side: ${side("back")}` : `Cabinets: ${side("front")}`}.`);
+  }
 
   const shown = d.openings.filter((o) => custom || isWalk(d) || o.wall === "back");
   for (const o of shown) {
@@ -1680,7 +1884,7 @@ export function describeDesign(design) {
   const probs = problems(d);
   lines.push(probs.length ? `${plural(probs.length, "problem")} to fix: ${probs.join(" ")}` : "No problems found.");
 
-  const short = `${custom ? "Custom room" : layoutName(d)} with ${plural(count, "cabinet")} on ${plural(walls.length, "wall")}${crown ? ` and ${CROWNS[d.crown].name.toLowerCase()} crown moulding` : ""}${probs.length ? `. ${plural(probs.length, "problem")} to fix` : ""}.`;
+  const short = `${custom ? "Custom room" : layoutName(d)} with ${plural(count, "cabinet")} on ${plural(walls.length, "wall")}${crown ? ` and ${CROWNS[d.crown].name.toLowerCase()} crown moulding` : ""}${islandOn(d) ? `${crown ? "," : ""} and an island` : ""}${probs.length ? `. ${plural(probs.length, "problem")} to fix` : ""}.`;
   return { short, lines };
 }
 
@@ -1711,6 +1915,12 @@ export function storageSummary(design) {
     // a corner unit has a rod (or shelf) along each of its two wings
     const look = cornerInfo(c).look, wing = cc.size - DEPTHS[cc.depth].inches - T;
     add({ rods: [...(look.rods || []), ...(look.rods || [])], shelves: look.shelves }, wing);
+  }
+  if (islandOn(design)) {
+    for (const u of design.island.units) for (const id of [u.front, ...(design.island.two ? [u.back] : [])]) {
+      const st = islandStyle[id];
+      s.drawers += st.drawers; s.shelves += st.shelves; s.shelfIn += st.shelves * (u.w - 2 * T);
+    }
   }
   s.hangIn = +s.hangIn.toFixed(2); s.shelfIn = +s.shelfIn.toFixed(2);
   return s;

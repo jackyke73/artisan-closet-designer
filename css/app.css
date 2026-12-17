@@ -226,6 +226,7 @@ h2, h3 { margin: 0; }
 .elev .crown rect { fill: #e9dcc6; stroke: var(--ink); stroke-width: .3; }
 .elev .crown line { stroke: var(--ink); stroke-width: .15; opacity: .7; }
 .elev .code { font-size: 3.1px; text-anchor: middle; font-weight: 600; fill: var(--ink); }
+.elev .code.seam { paint-order: stroke; stroke: #ead9c0; stroke-width: 1.6; stroke-linejoin: round; } /* written over the seam of a pair of doors */
 .elev .dim line { stroke: #777; stroke-width: .25; }
 .elev .dim text { font-size: 3px; text-anchor: middle; fill: #555; }
 .elev .dim.strong text { font-weight: 600; fill: var(--ink); font-size: 3.4px; }
@@ -250,6 +251,13 @@ h2, h3 { margin: 0; }
 .plan .swing { fill: none; stroke: #9c9488; stroke-width: .3; stroke-dasharray: 1.2 1; }
 .plan .code { font-size: 2.8px; text-anchor: middle; font-weight: 600; fill: var(--ink); }
 .plan .size { font-size: 2.4px; text-anchor: middle; fill: #6d6a66; }
+.plan .stackline { stroke: #8a6a45; stroke-width: .35; stroke-dasharray: 1.6 1; }
+.orow-f.isl-f { grid-template-columns: 62px; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+/* the island: from above, and one side of it from the front */
+.plan .isl { cursor: grab; touch-action: none; }
+.elev .isl { cursor: pointer; }
+.plan .isl polygon.thin { fill: none; }
+.elev .counter { fill: none; stroke: #8b7a62; stroke-width: .3; stroke-dasharray: 1.6 1; }
 
 /* ---- summary ---- */
 .total-card { background: var(--ink); color: #fff; border-radius: var(--radius); padding: 16px; display: grid; gap: 2px; margin-bottom: 12px; }
@@ -375,6 +383,7 @@ details.roomx > summary em { font-style: normal; background: var(--ink); color: 
 .orow { border-top: 1px solid var(--line); padding: 8px 0 4px; }
 .orow-h { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .orow-h b { min-width: 74px; }
+.orow-h .grow { flex: 1; }
 .orow-h select { flex: 1; min-width: 0; border: 1px solid var(--field); border-radius: 6px; font-size: 12px; padding: 4px; background: #fff; } /* may be narrower than its longest choice: it stays inside its box */
 .orow-f { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; margin-top: 6px; }
 .orow-f label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
@@ -518,10 +527,10 @@ details.roomx > summary em { font-style: normal; background: var(--ink); color: 
 }
 
 /* ---- cabinets that overlap something ---- */
-.plan .mod.clash .box, .plan .box.corner.clash { fill: #ffd5d1; stroke: #d1150b; stroke-width: .9; }
+.plan :is(.mod, .isl).clash .box, .plan .box.corner.clash { fill: #ffd5d1; stroke: #d1150b; stroke-width: .9; }
 .plan .mod.clash .code { fill: #b3120a; }
-.elev .mod.clash .carcass, .elev .corner.clash .carcass { fill: #ffe0dc; stroke: #d1150b; stroke-width: 1.1; }
-.elev .mod.clash .front { fill: #f7c5bf; }
+.elev :is(.mod, .isl).clash .carcass, .elev .corner.clash .carcass { fill: #ffe0dc; stroke: #d1150b; stroke-width: 1.1; }
+.elev :is(.mod, .isl).clash .front { fill: #f7c5bf; }
 .mods li.clash { background: #fdecea; box-shadow: inset 3px 0 0 #d1150b; }
 .clash-tag { font-style: normal; font-size: 12px; color: #b3120a; font-weight: 600; margin-left: 4px; white-space: nowrap; }
 .warn-box { border: 1.5px solid #d1150b; background: #fff6f5; border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }

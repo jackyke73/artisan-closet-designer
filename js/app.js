@@ -2,9 +2,11 @@ import { CROWNS, STYLES, GROUPS, DEPTHS, WIDTHS, CORNERS, CORNER_INTERIORS, corn
 import { clashSet, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, DOORS_OFF, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, FINISHES, finishOf, finishText, madeToOrder, tidyOpening, tidyObstacle, fitOpenings, problemText, newProblems, decodeLink, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall, setRunLead, gapFillers, dragPreview, alongWall, fixPlaces, swapPlaces, picked, cornerFree, moveCorner, cornerOn } from "./design.js";
 import { keepPlaces, placeNew, fillRest, fitFiller } from "./design.js";
 import { keptFillRest, onlyTakenAway } from "./design.js";
+import { topLabel, stackTop, stackInfo, stackFits, stackAll, islandOn, islandBox, islandGaps, islandItems, islandProblems, firstIsland, placeIsland, reshapeIsland } from "./design.js";
+import { STACK_HEIGHTS, ISLAND_STYLES, ISLAND_WIDTHS, ISLAND_MAX, ISLAND_H, WALKWAY } from "./kitchen.js";
 import { priceOf } from "./pricing.js";
 import { money, PRICES_ARE_SAMPLE } from "./pricing.js";
-import { elevationsHtml, drawModule, wallSvg } from "./elevation.js";
+import { elevationsHtml, drawModule, wallSvg, islandSvg, islandViews } from "./elevation.js";
 import { planHtml } from "./plan.js";
 import { ClosetScene, VIEWS } from "./scene.js";
 import { NO_SCENE } from "./noscene.js";
@@ -174,14 +176,15 @@ const scene = (() => {
   try {
     return new ClosetScene($("#view3d"), {
       onPick: (p, { add = false } = {}) => {
+        if (p?.island) return pickIsland();
         if (p?.corner) { ui.selected = null; ui.selCorner = p.wall; }
         else pickModule(p, add);
         render();
       },
       canDragCorner: (side) => cornerFree(D(), side === "left" ? "right" : "left"),
       onMenu: (p, x, y) => (p ? openMenu(p, x, y) : closeMenu()),
-      onDrag: (from, x, z) => (from.corner ? { wall: dragCorner(from.wall, x), corner: true } : dragModule(from, x, z)),
-      onDragEnd: () => { dragWarned = false; if (mdrag) endModuleDrag(); else commit(); },
+      onDrag: (from, x, z) => (from.island ? dragIsland(from, x, z) : from.corner ? { wall: dragCorner(from.wall, x), corner: true } : dragModule(from, x, z)),
+      onDragEnd: () => { dragWarned = false; idrag = null; if (mdrag) endModuleDrag(); else commit(); },
       onMeasure: () => renderTools(),
       onStep: () => renderTools(),
     });
@@ -216,6 +219,31 @@ function dragCorner(side, x) {
   ui.say = `${cornerInfo(c).code} moved to the back-${to} corner.`;
   render();
   return to;
+}
+
+// ---- the island --------------------------------------------------------------------------------
+function pickIsland() {
+  ui.selected = null; ui.selCorner = null; ui.selIsland = true;
+  render();
+}
+// Its options are in the panel (step 3), not in a menu: pick it and bring them into view.
+function showIsland() {
+  closeMenu();
+  pickIsland();
+  $("#islandBox")?.scrollIntoView({ block: "start", behavior: CALM.matches ? "auto" : "smooth" });
+}
+let idrag = null; // where on the island the pointer took hold of it
+function dragIsland(from, x, z) {
+  const d = D(), b = islandBox(d);
+  idrag ||= { x: x - b.x[0], z: z - b.z[0] };
+  const R = isCustom(d) ? shapeBox(d) : { W: d.walls.back.width, D: roomDepth(d) };
+  const at = (v, size, len) => Math.max(0, Math.min(Math.round(v), +(len - size).toFixed(2)));
+  const nx = at(x - idrag.x, b.x[1] - b.x[0], R.W), nz = at(z - idrag.z, b.z[1] - b.z[0], R.D);
+  if (nx === d.island.x && nz === d.island.z) return from;
+  Object.assign(d.island, { x: nx, z: nz });
+  ui.say = "Island moved.";
+  pickIsland();
+  return from;
 }
 
 // ---- dragging cabinets (3D view and floor plan) -----------------------------------------------
@@ -282,7 +310,7 @@ function endModuleDrag() {
 // Pick a cabinet. With ⌘, Ctrl or Shift held, it joins the picked group on its wall (or leaves it);
 // a group drags as one.
 function pickModule(p, add = false) {
-  ui.selCorner = null;
+  ui.selCorner = null; ui.selIsland = false;
   if (!p) { ui.selected = null; return; }
   const cur = ui.selected;
   if (add && cur && !cur.corner && cur.wall === p.wall) {
@@ -302,7 +330,7 @@ function pickModule(p, add = false) {
 // ---- helpers ------------------------------------------------------------------
 const D = () => ui.design;
 // What the views highlight: the picked cabinet, or the picked corner unit.
-const shownSel = () => (ui.selCorner ? { wall: ui.selCorner, corner: true } : ui.selected);
+const shownSel = () => (ui.selIsland ? { island: true } : ui.selCorner ? { wall: ui.selCorner, corner: true } : ui.selected);
 // Pick a corner unit: highlight it and open its options beside the pointer.
 function pickCorner(side, x, y) {
   ui.selected = null; ui.selCorner = side;
@@ -1256,7 +1284,7 @@ function renderSpace() {
     ${walk ? `<label class="field"><span>Room depth (side walls)</span>
       ${num(`min="36" max="400" step="0.25" data-roomd`, d.walls.left.width)}<small>${ftIn(d.walls.left.width)}</small></label>` : ""}
     <label class="field"><span>Ceiling height</span>
-      ${num(`min="${CEILING.min}" max="${CEILING.max}" step="0.25" data-ceiling`, d.ceiling)}<small>${d.ceiling < cabinetTop(d) ? `<b class="bad">Under the ${cabinetTop(d)}" cabinets${d.crown ? " with crown" : ""}</b>` : ftIn(d.ceiling)}</small></label>
+      ${num(`min="${CEILING.min}" max="${CEILING.max}" step="0.25" data-ceiling`, d.ceiling)}<small>${d.ceiling < cabinetTop(d) ? `<b class="bad">Under the ${esc(topLabel(d))}</b>` : ftIn(d.ceiling)}</small></label>
     ${pro() ? `<label class="field"><span>Wall thickness</span>
       ${num(`min="${WALL_T.min}" max="${WALL_T.max}" step="0.25" data-wallthick`, d.wallT)}<small>Drywall over 2×4 studs is about 4.5"</small></label>` : ""}`;
   const depthInputs = walls().map((k) => {
@@ -1319,7 +1347,7 @@ function renderSpace() {
       ${custom ? customRoomHtml(d) : ""}
       <div class="fields">${sizeInputs}${depthInputs}${cornerInputs}</div>
       <details class="roomx" ${ui.roomOpen ? "open" : ""}><summary>${pro() ? `Windows, doors, columns${custom ? "" : " and slopes"}` : "Windows and doors"}${nRoom ? ` <em>${nRoom}</em>` : ""}</summary>
-        <p class="tiny">Cabinets can’t go over a window (unless its sill is above ${cabinetTop(d)}"${d.crown ? ", the cabinets with crown" : ""}), a door or its swing, a column, a low soffit, or a sloped ceiling under ${cabinetTop(d)}".</p>
+        <p class="tiny">Cabinets can’t go over a window (unless its sill is above ${cabinetTop(d)}"${stackTop(d) ? ", the top of the tallest cabinets" : d.crown ? ", the cabinets with crown" : ""}), a door or its swing, a column, a low soffit, or a sloped ceiling under ${cabinetTop(d)}".</p>
         ${openRows}${obRows}${slopeRow}
         <div class="add-room">
           <button class="btn ghost sm" data-addopen="window">+ Window</button>
@@ -1407,7 +1435,7 @@ function renderModules() {
     : "";
   const clash = clashSet(d);
   // The same options as the right-click menu, for the keyboard and for touch.
-  const moreBtn = `<button class="mini-btn" data-act="more" aria-haspopup="dialog" title="More options: depth, fillers, move to another wall">More…</button>`;
+  const moreBtn = `<button class="mini-btn" data-act="more" aria-haspopup="dialog" title="More options: depth, fillers,${pro() ? " a stacker on top," : ""} move to another wall">More…</button>`;
   listed = d.walls[ui.wall].modules.slice();
   const list = d.walls[ui.wall].modules.map((m, i) => {
     const info = moduleInfo(m);
@@ -1428,10 +1456,11 @@ function renderModules() {
     const styleOpts = (m.custom ? `<option value="" selected>Custom interior</option>` : "") +
       STYLES.filter((s) => s.depths.includes(m.depth) && s.widths.includes(m.w)).map((s) => `<option value="${s.id}" ${!m.custom && s.id === m.style ? "selected" : ""}>${esc(s.name)}</option>`).join("");
     const hasDoors = m.custom ? m.custom.doors : st.hinged;
+    const up = stackInfo(m);
     const hinge = hasDoors && doorLeaves(m.w, info.look.drawers) === 1 ? `<button class="mini-btn" data-act="hinge" title="Door hinge side">Hinge ${m.hinge === "R" ? "right" : "left"}</button>` : "";
     return `<li class="${sel ? "sel" : ""}${bad}" data-index="${i}">
       ${icon(info.look, m.w)}
-      <div class="meta"><b>${info.code}${bad ? ` <em class="clash-tag">⚠ Overlaps</em>` : ""}</b><span>${esc(info.name)} · ${money(info.price)}</span>
+      <div class="meta"><b>${info.code}${up ? ` + ${up.code}` : ""}${bad ? ` <em class="clash-tag">⚠ Overlaps</em>` : ""}</b><span>${esc(info.name)} · ${money(info.price)}${up ? ` + ${money(up.price)} stacker` : ""}</span>
         <div class="row-ctl">
           <select data-act="style">${styleOpts}</select>
           <select data-act="width" title="Width">${widthOpts}</select>${hinge}
@@ -1481,9 +1510,93 @@ function renderModules() {
       ${list ? `<ul class="mods">${list}</ul>` : `<p class="empty">No modules yet. Pick one above and add it.</p>`}
       ${wallActs}
       ${slideHtml}
+      ${stackHtml(d)}
       ${crownHtml(d)}
       ${colorHtml(d)}
+    </section>${islandHtml(d)}`;
+}
+
+// Stacker cabinets (Pro): one height for the whole closet here; one cabinet at a time in its own menu.
+function stackHtml(d) {
+  const mods = walls().flatMap((k) => d.walls[k].modules).filter((m) => !styleById[m.style].filler);
+  const ups = mods.map(stackInfo).filter(Boolean);
+  if (!pro()) return ups.length ? `<h3>Stacker cabinets</h3><p class="tiny">${ups.length} on top of your cabinets. Change them in Pro mode.</p>` : "";
+  const all = (h) => mods.length > 0 && mods.every((m) => (m.stack || 0) === h);
+  const fits = STACK_HEIGHTS.filter((h) => stackFits(d, h)), need = HEIGHT + (CROWNS[d.crown]?.h || 0) + STACK_HEIGHTS[0];
+  return `<h3>Stacker cabinets <small>${ups.length ? `${ups.length} · ${money(ups.reduce((a, s) => a + s.price, 0))}` : "optional"}</small></h3>
+    <div class="segs" aria-label="Stacker cabinets on top">${[0, ...STACK_HEIGHTS].map((h) => `<button class="seg ${all(h) ? "on" : ""}" data-stackall="${h}" ${mods.length && (!h || fits.includes(h)) ? "" : "disabled"}>${h ? `${h}" high` : "None"}</button>`).join("")}</div>
+    <p class="tiny">${fits.length ? `A row of cabinets with doors on top of your closet. This sets all of them; to change one, open its More… menu.${fits.length < STACK_HEIGHTS.length ? ` The ${STACK_HEIGHTS[1]}" ones need a ceiling of ${need - STACK_HEIGHTS[0] + STACK_HEIGHTS[1]}".` : ""}` : `Cabinets with doors on top of your closet. They need a ceiling of at least ${need}"${d.crown ? " with this crown" : ""}; yours is ${d.ceiling}".`}</p>`;
+}
+
+// Step 3 (Pro): an island of kitchen cabinets in the middle of the room.
+function islandHtml(d) {
+  const on = islandOn(d);
+  if (!pro() && !on) return "";
+  const head = `<section class="step" id="islandBox"><h2><b>3</b>Island</h2>`;
+  const what = `Island cabinets are Artisan’s kitchen base cabinets, not closet cabinets: ${ISLAND_H}" high, with drawers or doors.`;
+  if (d.type === "reach") return `${head}<p class="hint">An island goes in the middle of a room. Pick a walk-in or a custom room above to add one.</p></section>`;
+  if (!on) return `${head}<p class="hint">${what}</p><button class="btn ghost full" data-iact="add">+ Add an island</button></section>`;
+  const il = d.island, b = islandBox(d), g = islandGaps(d), price = islandItems(d).reduce((a, it) => a + Math.round(it.price * 100), 0) / 100;
+  const size = `${+(b.x[1] - b.x[0]).toFixed(2)}" × ${+(b.z[1] - b.z[0]).toFixed(2)}"`;
+  if (!pro()) return `${head}<p class="hint">${size}, ${money(price)}. Change it in Pro mode.</p><button class="btn ghost full" data-iact="remove">Remove the island</button></section>`;
+  const styles = (v) => ISLAND_STYLES.map((s) => `<option value="${s.id}" ${s.id === v ? "selected" : ""}>${s.name}</option>`).join("");
+  const rows = il.units.map((u, i) => `<div class="orow" data-iu="${i}">
+      <div class="orow-h"><b>Cabinet ${i + 1}</b><span class="grow"></span><button class="icon-btn del" data-iact="less" title="Remove" aria-label="Remove cabinet ${i + 1}" ${il.units.length > 1 ? "" : "disabled"}>×</button></div>
+      <div class="orow-f isl-f">
+        <label>Width<select data-i="w">${ISLAND_WIDTHS.map((w) => `<option value="${w}" ${w === u.w ? "selected" : ""}>${w}"</option>`).join("")}</select></label>
+        <label>${il.two ? "Side 1" : "Front"}<select data-i="front">${styles(u.front)}</select></label>
+        ${il.two ? `<label>Side 2<select data-i="back">${styles(u.back)}</select></label>` : ""}
+      </div></div>`).join("");
+  const walk = [["left", g.left], ["right", g.right], ["back", g.back], ["front", g.front]].filter(([, v]) => v != null);
+  return `${head}
+      <p class="hint"><b>${size} · ${money(price)}</b> ${what}</p>
+      <div class="segs" aria-label="Cabinets on">${[["one", "One side"], ["two", "Both sides"]].map(([v, t]) => `<button class="seg ${!!il.two === (v === "two") ? "on" : ""}" data-iact="${v}">${t}</button>`).join("")}</div>
+      ${rows}
+      <button class="btn ghost full" data-iact="more" ${il.units.length < ISLAND_MAX ? "" : "disabled"}>+ Cabinet, to make it longer</button>
+      <h3>Where it stands</h3>
+      <div class="orow-f">
+        <label>From left${num(`step="0.25" min="0" data-ipos="x"`, il.x)}</label>
+        <label>From back${num(`step="0.25" min="0" data-ipos="z"`, il.z)}</label>
+      </div>
+      <div class="wall-acts"><button class="btn ghost sm" data-iact="turn">Turn it</button><button class="btn ghost sm" data-iact="best">Put it in the roomiest spot</button><button class="btn ghost sm" data-iact="remove">Remove the island</button></div>
+      <p class="tiny">Room to walk: ${walk.map(([k, v]) => `${v}" ${k === "back" || k === "front" ? `at the ${k}` : `on the ${k}`}`).join(", ")}. It needs at least ${WALKWAY}" all around. You can also drag it on the floor plan or in the 3D view.</p>
+      <p class="tiny"><b>No countertop in the price.</b> The pictures show a plain one so you can see the finished height.</p>
     </section>`;
+}
+function islandClick(b) {
+  const d = D(), act = b.dataset.iact, il = d.island;
+  const i = +(b.closest("[data-iu]")?.dataset.iu ?? -1);
+  if (act === "add") {
+    const first = firstIsland(d);
+    if (!first) return toast(`There is no room for an island here: it needs ${WALKWAY}" to walk on every side of it.`);
+    d.island = first;
+    ui.say = "Island added.";
+  }
+  if (act === "remove") { delete d.island; ui.say = "Island removed."; return commit(); }
+  if (act === "one" || act === "two") reshapeIsland(d, { two: act === "two" });
+  if (act === "turn") {
+    // an island with fronts on both sides looks the same turned half way round, so it has two ways to stand, not four
+    reshapeIsland(d, { rot: (il.rot + 1) % (il.two ? 2 : 4) });
+  }
+  if (act === "less") reshapeIsland(d, { units: il.units.filter((_, j) => j !== i) });
+  if (act === "best") {
+    const at = placeIsland(d, il, [il.rot, (il.rot + 1) % 4]);
+    if (!at) return toast("There is no roomier spot for it. Make it smaller, or make room around it.");
+    d.island = at;
+  }
+  if (act === "more") {
+    const last = il.units[il.units.length - 1];
+    // as wide as the last one, or else the widest that still leaves room to walk
+    const w = ISLAND_WIDTHS.filter((v) => v <= last.w).reverse().find((v) => {
+      const t = JSON.parse(JSON.stringify(d));
+      reshapeIsland(t, { units: [...il.units, { ...last, w: v }] });
+      return !islandProblems(t).length;
+    });
+    if (!w) return toast(`There is no room for a longer island: it needs ${WALKWAY}" to walk on every side.`);
+    reshapeIsland(d, { units: [...il.units, { ...last, w }] });
+  }
+  ui.selected = null; ui.selCorner = null; ui.selIsland = true;
+  return commit();
 }
 
 // Crown moulding picker: none or one of the profiles, each with its shape drawn small.
@@ -1565,6 +1678,7 @@ function render() {
   if (ui.selected && !(walls().includes(ui.selected.wall) && D().walls[ui.selected.wall].modules[ui.selected.index])) ui.selected = null;
   if (ui.selected?.indices && !ui.selected.indices.every((i) => D().walls[ui.selected.wall].modules[i])) delete ui.selected.indices;
   if (ui.selected || (ui.selCorner && !cornerOn(D(), ui.selCorner))) ui.selCorner = null;
+  if (ui.selected || ui.selCorner || !islandOn(D())) ui.selIsland = false;
   if (!mdrag) seen = JSON.stringify({ selected: ui.selected, wall: ui.wall }); // a drag's preview is not a pick
   keepFocus(() => {
     $("#panel").innerHTML = renderSpace() + renderModules();
@@ -1698,7 +1812,8 @@ const withMeasures = (html, key) =>
 
 function drawingHtml(d, selected) {
   if (ui.view === "plan") return withMeasures(planHtml(d, selected, { grid: ui.grid, clear: ui.clear, drag: ui.dragShow }), "plan");
-  return walls().map((k) => withMeasures(wallSvg(d, k, selected), `elev-${k}`)).join("");
+  return walls().map((k) => withMeasures(wallSvg(d, k, selected), `elev-${k}`)).join("")
+    + islandViews(d).map((key) => withMeasures(islandSvg(d, key, selected), `elev-island-${key}`)).join("");
 }
 
 const CALM = matchMedia("(prefers-reduced-motion: reduce)");
@@ -1808,7 +1923,7 @@ $("#elev").addEventListener("pointerdown", (e) => {
   const svg = e.target.closest("figure[data-key] svg");
   // On the plan a press on a cabinet, a wall or a movable corner drags that. Nothing is dragged in a
   // front drawing, so there a press on a cabinet moves the zoomed drawing like a press beside it.
-  if (!svg || e.button !== 0 || ui.measure || e.target.closest('figure[data-key="plan"] .mod, .cwall, .cnr.movable') || !svg.classList.contains("zoomed")) return;
+  if (!svg || e.button !== 0 || ui.measure || e.target.closest('figure[data-key="plan"] :is(.mod, .isl), .cwall, .cnr.movable') || !svg.classList.contains("zoomed")) return;
   pan = { svg, id: e.pointerId, x: e.clientX, y: e.clientY, vb: [...ui.vb[svg.closest("figure").dataset.key]], k: 1 / svg.getScreenCTM().a, on: false };
 });
 $("#elev").addEventListener("pointermove", (e) => {
@@ -1890,8 +2005,9 @@ addEventListener("pointercancel", endWallDrag);
 // every move, so the pointer is tracked on the window and the svg looked up each time.
 let pdrag = null;
 $("#elev").addEventListener("pointerdown", (e) => {
-  const g = e.target.closest('figure[data-key="plan"] .mod, figure[data-key="plan"] .cnr');
+  const g = e.target.closest('figure[data-key="plan"] :is(.mod, .cnr, .isl)');
   if (!g || e.button !== 0 || ui.measure) return;
+  if (g.dataset.island) { pdrag = { from: { island: true }, x: e.clientX, y: e.clientY, id: e.pointerId, on: false }; return; }
   if (g.dataset.corner && !cornerFree(D(), g.dataset.corner === "left" ? "right" : "left")) return; // nowhere to drag it: a click picks it
   if (!g.dataset.corner && (e.metaKey || e.ctrlKey || e.shiftKey)) return; // adding to a group: a click
   const from = g.dataset.corner ? { wall: g.dataset.corner, corner: true } : { wall: g.dataset.wall, index: +g.dataset.index };
@@ -1903,13 +2019,13 @@ addEventListener("pointermove", (e) => {
     if (Math.hypot(e.clientX - pdrag.x, e.clientY - pdrag.y) < 5) return;
     pdrag.on = true;
     $("#elev").classList.add("dragging");
-    if (!pdrag.from.corner && !picked(ui.selected, pdrag.from.wall, pdrag.from.index)) { ui.selected = pdrag.from; ui.wall = pdrag.from.wall; }
+    if (!pdrag.from.corner && !pdrag.from.island && !picked(ui.selected, pdrag.from.wall, pdrag.from.index)) { ui.selected = pdrag.from; ui.wall = pdrag.from.wall; }
     render();
   }
   const svg = $('#elev figure[data-key="plan"] svg');
   if (!svg) return;
   const p = svgPoint(svg, e.clientX, e.clientY);
-  pdrag.from = pdrag.from.corner ? { wall: dragCorner(pdrag.from.wall, p.x), corner: true } : dragModule(pdrag.from, p.x, p.y);
+  pdrag.from = pdrag.from.island ? dragIsland(pdrag.from, p.x, p.y) : pdrag.from.corner ? { wall: dragCorner(pdrag.from.wall, p.x), corner: true } : dragModule(pdrag.from, p.x, p.y);
 });
 function endPlanDrag(e) {
   if (!pdrag || e.pointerId !== pdrag.id) return;
@@ -1918,7 +2034,7 @@ function endPlanDrag(e) {
   $("#elev").classList.remove("dragging");
   if (!moved) return;
   noClickUntil = performance.now() + 350;
-  dragWarned = false;
+  dragWarned = false; idrag = null;
   if (mdrag) endModuleDrag(); else commit();
 }
 addEventListener("pointerup", endPlanDrag);
@@ -1957,6 +2073,12 @@ document.addEventListener("keydown", (e) => {
   const letters = e.target === document.body || e.target.id === "panel" || !!e.target.closest?.(".stage, .mods"); // a click on a row leaves the keyboard on the panel itself
   if (k === "m") { if (letters && pro() && !(ui.look && ui.view === "3d")) setMeasure(!ui.measure); return; } // no measuring while looking around
   const sel = ui.selected;
+  if (ui.selIsland && (k === "delete" || k === "backspace") && (e.target === document.body || e.target.closest?.("#view3d, #elev"))) {
+    e.preventDefault();
+    delete D().island;
+    ui.say = "Island removed.";
+    return commit();
+  }
   if (!sel || !D().walls[sel.wall]?.modules[sel.index]) return;
   // D, Delete and the arrows act on the picked cabinet only from the pictures, the cabinet list or its menu (cabinetKey)
   const where = e.target === document.body || e.target.closest?.("#view3d, #elev") ? "page" : e.target.id === "panel" ? "panel"
@@ -1978,6 +2100,14 @@ function panelClick(e) {
     return;
   }
   const d = D();
+  if (b.dataset.iact) return islandClick(b);
+  if (b.dataset.stackall != null) {
+    const h = +b.dataset.stackall, left = stackAll(d, h), n = walls().flatMap((k) => d.walls[k].modules).filter((m) => m.stack === h).length;
+    ui.say = h ? `${n} stacker cabinets, ${h} inches high, on top of the closet.` : "Stacker cabinets removed.";
+    const ok = commit();
+    if (ok && left) toast(`${left === 1 ? "One cabinet has" : `${left} cabinets have`} no room for a ${h}" stacker, so ${left === 1 ? "it was" : "they were"} left as before.`);
+    return ok;
+  }
   if (b.dataset.preset === "custom") {
     if (isCustom(d)) return;
     const out = [["left", "right"].some((k) => cornerOn(d, k)) && "corner modules", d.slope && "sloped ceilings"].filter(Boolean).join(" and ");
@@ -2345,6 +2475,7 @@ function modAction(at, act, value) {
   if (act === "hinge") m.hinge = m.hinge === "R" ? "L" : "R";
   if (act === "dup") { const c = JSON.parse(JSON.stringify(m)); to.index = placeNew(d, at.wall, c, i); } // right after it, or past whatever is in the way there
   if (act === "fwidth") m.w = clampFiller(value);
+  if (act === "stack") { if (+value) m.stack = +value; else delete m.stack; }
   if (act === "addfiller") {
     const g = wallGeometry(d)[at.wall], free = g.free;
     const w = free >= FILLER_MIN ? fitFiller(Math.min(free, 3)) : 3;
@@ -2558,6 +2689,7 @@ function closeMenu() {
   if (had) ($("#panel .mods li.sel [data-act=more]") || $("#addBtn"))?.focus({ preventScroll: true }); // back to where the keyboard was
 }
 function openMenu(at, x, y) {
+  if (at.island) return showIsland();
   menuNote = "";
   menuAt = at;
   if (!at.corner) { ui.selected = { wall: at.wall, index: at.index }; ui.wall = at.wall; render(); }
@@ -2624,12 +2756,15 @@ function drawMenu() {
   const hasDoors = m.custom ? m.custom.doors : st.hinged;
   const depths = Object.entries(DEPTHS).map(([k, v]) => `<button class="seg ${m.depth === k ? "on" : ""}" data-cact="depth" data-v="${k}">${v.label}</button>`).join("");
   const otherWalls = walls().filter((k) => k !== at.wall);
+  const up = stackInfo(m);
   $("#ctx").innerHTML = `
     <div class="ctx-head"><b>${info.code}</b><span>${m.custom ? esc(info.name) + " · " : ""}${esc(WALL_NAMES[at.wall])} · ${money(info.price)}</span></div>
     <label class="ctx-row"><span>Style</span><select data-cact="style">${styleOpts}</select></label>
     <button class="btn ghost full sm" data-cact="interior">Customize interior…</button>
     <div class="ctx-row"><span>Width</span><div class="chips">${widths}</div></div>
     <div class="ctx-row"><span>Depth</span><div class="segs">${depths}</div></div>
+    ${pro() || up ? `<div class="ctx-row"><span>Stacker on top${up ? ` · ${up.code} · ${money(up.price)}` : ""}</span><div class="segs">${[0, ...STACK_HEIGHTS].map((h) =>
+      `<button class="seg ${(m.stack || 0) === h ? "on" : ""}" data-cact="stack" data-v="${h}" ${!h || h === m.stack || stackFits(d, h) ? "" : `disabled title="Needs a higher ceiling"`}>${h ? `${h}"` : "None"}</button>`).join("")}</div></div>` : ""}
     ${hasDoors && doorLeaves(m.w, info.look.drawers) === 1 ? `<div class="ctx-row"><span>Door hinge</span><div class="segs">
       <button class="seg ${m.hinge !== "R" ? "on" : ""}" data-cact="hinge" data-v="L">Left</button>
       <button class="seg ${m.hinge === "R" ? "on" : ""}" data-cact="hinge" data-v="R">Right</button></div></div>` : ""}
@@ -2754,6 +2889,14 @@ function panelChange(e) {
     if (!setShapeWallLength(d, i, want.v)) { toast("That length doesn’t fit with the other walls. Change the wall after it first."); return render(); }
     return commit({ room: true }), want.say();
   }
+  const iu = t.closest("[data-iu]");
+  if (iu && t.dataset.i) {
+    const k = t.dataset.i, v = k === "w" ? +t.value : t.value;
+    reshapeIsland(d, { units: d.island.units.map((u, j) => (j === +iu.dataset.iu ? { ...u, [k]: v } : u)) });
+    ui.selected = null; ui.selCorner = null; ui.selIsland = true;
+    return commit();
+  }
+  if (t.dataset.ipos) { d.island[t.dataset.ipos] = Math.max(0, Math.round((+t.value || 0) * 4) / 4); return commit(); }
   if (t.dataset.roomw !== undefined) { const b = bounded(t, 24, 400, 96, isWalk(d) ? "The room width" : "The closet width"); d.walls.back.width = b.v; return commit({ room: true }), b.say(); }
   if (t.dataset.roomd !== undefined) { const b = bounded(t, 36, 400, 72, "The room depth"); d.walls.left.width = d.walls.right.width = b.v; return commit({ room: true }), b.say(); }
   if (t.dataset.ceiling !== undefined) { const b = bounded(t, CEILING.min, CEILING.max, CEILING.def, "The ceiling height"); d.ceiling = b.v; if (d.slope) d.slope.knee = Math.min(d.slope.knee, d.ceiling); return commit({ room: true }), b.say(); }
@@ -2847,6 +2990,7 @@ document.querySelector(".stage-tabs").addEventListener("click", (e) => {
 $("#elev").addEventListener("contextmenu", (e) => {
   if (ui.measure) { e.preventDefault(); ui.m2pend = null; return render(); }
   const c = e.target.closest("[data-corner]");
+  if (e.target.closest("[data-island]")) { e.preventDefault(); return showIsland(); }
   if (c) { e.preventDefault(); return pickCorner(c.dataset.corner, e.clientX, e.clientY); }
   const g = e.target.closest(".mod");
   if (!g) return;
@@ -2856,6 +3000,7 @@ $("#elev").addEventListener("contextmenu", (e) => {
 $("#elev").addEventListener("click", (e) => {
   if (performance.now() < noClickUntil) return; // the end of a drag, not a click
   if (ui.measure) return measureClick(e);
+  if (e.target.closest("[data-island]")) return showIsland();
   const c = e.target.closest("[data-corner]");
   if (c) return pickCorner(c.dataset.corner, e.clientX, e.clientY);
   const g = e.target.closest(".mod");
@@ -3075,6 +3220,8 @@ function designSheets({ name, design: d, open }, form, many) {
       : `<p class="fine">3D pictures could not be drawn in this browser. The floor plan and the wall drawings follow.</p>`}` });
   sheets.push({ title: "Floor plan", body: drawn(planHtml(d, null, { grid: open && ui.grid, clear: true }), "plan") });
   for (const k of activeWalls(d)) sheets.push({ title: `${WALL_NAMES[k]} elevation`, body: drawn(wallSvg(d, k, null), `elev-${k}`) });
+  const sides = islandViews(d);
+  if (sides.length) sheets.push({ title: "Island elevation", body: sides.map((key) => drawn(islandSvg(d, key), `elev-island-${key}`)).join("") });
   const issues = problems(d), url = designLink(request().base, d);
   sheets.push({ title: "Modules and parts", body: `
   ${issues.length ? `<h3>${issues.length === 1 ? "A problem" : "Problems"} to sort out</h3>${issues.map((p) => `<p class="warn">${esc(p)}</p>`).join("")}` : ""}
