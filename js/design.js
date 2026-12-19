@@ -809,12 +809,34 @@ export function alongWall(design, k, x, z) {
   }
   return k === "back" ? x : z;
 }
+// A drag read on the upright plane of wall k (the 3D view seen from the side, where the floor can't be
+// read): the pointer can only move along that wall. Carried past one of its ends, it goes round the
+// corner onto the wall that meets it there, as far along that wall as it is past the end, and
+// `depth` / 2 out from it. Returns the floor point to use, [x, z].
+export function aroundCorner(design, k, x, z, depth = 15) {
+  const f = wallFrame(design, k);
+  if (!f) return [x, z];
+  const t = (x - f.A[0]) * f.u[0] + (z - f.A[1]) * f.u[1];
+  const over = t < 0 ? -t : t - f.len;
+  if (over <= 0) return [x, z];
+  const C = t < 0 ? f.A : [f.A[0] + f.u[0] * f.len, f.A[1] + f.u[1] * f.len];
+  const keys = isCustom(design) ? design.shape.ids : ["back", "left", "right", "front"];
+  const near = (p) => Math.hypot(p[0] - C[0], p[1] - C[1]) < 0.5;
+  for (const j of keys) {
+    if (j === k) continue;
+    const g = wallFrame(design, j), end = [g.A[0] + g.u[0] * g.len, g.A[1] + g.u[1] * g.len];
+    const dir = near(g.A) ? g.u : near(end) ? [-g.u[0], -g.u[1]] : null;
+    if (dir) return [C[0] + dir[0] * over + g.n[0] * depth / 2, C[1] + dir[1] * over + g.n[1] * depth / 2];
+  }
+  return [x, z];
+}
 // The wall a cabinet from wall `from` dragged to floor point (x, z) goes on: the nearest one.
 // In a back corner both walls are close, so the nearer one flips with every small move: a
 // cabinet dragged into the corner square stays on its own wall until it is past the corner.
-export function dropWall(design, from, x, z) {
+// In a custom room `anyWall` lets it land on any wall, also one not yet ticked for cabinets.
+export function dropWall(design, from, x, z, anyWall = false) {
   if (isCustom(design)) {
-    const ws = shapeWalls(design).filter((w) => design.cab[w.k]);
+    const ws = shapeWalls(design).filter((w) => anyWall || design.cab[w.k]);
     if (!ws.length) return from;
     const dist = (w) => {
       const t = Math.max(0, Math.min(w.len, (x - w.A[0]) * w.u[0] + (z - w.A[1]) * w.u[1]));
@@ -870,7 +892,10 @@ export function dragPreview(base, sel, x, z, grab = 0) {
   const geo0 = wallGeometry(base);
   const stay = (but) => { for (const k of Object.keys(wallGeometry(d))) if (k !== but && geo0[k]) setPlaces(d, k, k === from ? g0.xs.filter((_, i) => !idx.includes(i)) : geo0[k].xs); };
   stay();
-  const wall = dropWall(d, from, x, z);
+  // A custom room starts with cabinets on one wall only: a cabinet dragged to another wall turns
+  // cabinets on for that wall, as ticking it in the panel would.
+  const wall = dropWall(d, from, x, z, true);
+  if (isCustom(d) && !d.cab[wall]) d.cab[wall] = true;
   const g = wallGeometry(d)[wall];
   const mods = d.walls[wall].modules, xs = g.xs.slice();
   const want = alongWall(d, wall, x, z) - grab;

@@ -1,7 +1,7 @@
 import { CROWNS, STYLES, GROUPS, DEPTHS, WIDTHS, CORNERS, CORNER_INTERIORS, cornerByCode, styleById, allowedWidths, fillWidths, HEIGHT, FILLER_MIN, FILLER_MAX, clampFiller, customFromLook, normalizeCustom, customProblems, customLook, customParts, customCode, customName, SNAP, DRAWER_TOP, SHOE_TOP, TOE, T, CUSTOM_SHOE_WIDTHS, ROD_DROP, MIN_GAP, INSIDE_FLOOR, INSIDE_H, doorLeaves } from "./catalog.js";
 import { clashSet, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, DOORS_OFF, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, FINISHES, finishOf, finishText, madeToOrder, tidyOpening, tidyObstacle, fitOpenings, problemText, newProblems, decodeLink, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall, setRunLead, gapFillers, dragPreview, alongWall, fixPlaces, swapPlaces, picked, cornerFree, moveCorner, cornerOn } from "./design.js";
 import { keepPlaces, placeNew, fillRest, fitFiller } from "./design.js";
-import { keptFillRest, onlyTakenAway } from "./design.js";
+import { keptFillRest, onlyTakenAway, aroundCorner } from "./design.js";
 import { topLabel, stackTop, stackInfo, stackFits, stackAll, islandOn, islandBox, islandGaps, islandItems, islandProblems, firstIsland, placeIsland, reshapeIsland } from "./design.js";
 import { STACK_HEIGHTS, ISLAND_STYLES, ISLAND_WIDTHS, ISLAND_MAX, ISLAND_H, WALKWAY } from "./kitchen.js";
 import { priceOf } from "./pricing.js";
@@ -183,7 +183,9 @@ const scene = (() => {
       },
       canDragCorner: (side) => cornerFree(D(), side === "left" ? "right" : "left"),
       onMenu: (p, x, y) => (p ? openMenu(p, x, y) : closeMenu()),
-      onDrag: (from, x, z) => (from.island ? dragIsland(from, x, z) : from.corner ? { wall: dragCorner(from.wall, x), corner: true } : dragModule(from, x, z)),
+      // on a wall's upright plane a cabinet carried past the end of its wall goes round the corner (aroundCorner)
+      onDrag: (from, x, z, { upright } = {}) => (from.island ? dragIsland(from, x, z) : from.corner ? { wall: dragCorner(from.wall, x), corner: true }
+        : dragModule(from, ...(upright ? aroundCorner(mdrag?.base || D(), from.wall, x, z, DEPTHS[(mdrag?.base || D()).walls[from.wall]?.modules[from.index]?.depth || "S"].inches) : [x, z]))),
       onDragEnd: () => { dragWarned = false; idrag = null; if (mdrag) endModuleDrag(); else commit(); },
       onMeasure: () => renderTools(),
       onStep: () => renderTools(),

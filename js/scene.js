@@ -336,7 +336,8 @@ export class ClosetScene {
       this.onMenu?.(null);
       const hit = this._hitAt(e.clientX, e.clientY);
       const pick = hit?.pick || null;
-      down = { x: e.clientX, y: e.clientY, button: e.button, pick, plane: this._grabPlane(hit), touch: e.pointerType === "touch" };
+      const plane = this._grabPlane(hit);
+      down = { x: e.clientX, y: e.clientY, button: e.button, pick, plane, upright: !!plane && Math.abs(plane.normal.y) < 0.5, touch: e.pointerType === "touch" };
       if (down.touch) {
         if (!canDrag(pick)) return;
         holdTimer = setTimeout(() => {
@@ -366,7 +367,7 @@ export class ClosetScene {
       if (!drag) return;
       const p = this._planePoint(e.clientX, e.clientY, down.plane);
       if (p) {
-        const to = this.onDrag?.(drag, p.x, p.z);
+        const to = this.onDrag?.(drag, p.x, p.z, { upright: down.upright });
         if (to) drag = to;
       }
     }, true);
