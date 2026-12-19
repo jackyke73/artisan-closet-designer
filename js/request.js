@@ -88,7 +88,6 @@ export function summaryText(form, req, { parts = true, modules = true, details =
     n > 1 ? `${n} closet designs from the website` : `New closet design from the website`,
     ``,
     `Name: ${form.name}`, `Email: ${form.email}`, `Phone: ${form.phone || "-"}`, `ZIP: ${form.zip || "-"}`,
-    `Installation: ${form.install || "Not sure yet"}`,
     ``,
     n > 1 ? `TOTAL FOR ALL ${n} CLOSETS: ${money(sending.total)}${sample}` : `Estimated MSRP: ${money(sending ? sending.total : totalPrice(design))}${sample}`,
     !sending && shots ? `Views saved for the PDF: ${shots}` : "",
@@ -116,8 +115,7 @@ export const LEVELS = [{}, { parts: false }, { parts: false, modules: false }, {
 
 export function requestSubject(form, { design, sending }) {
   const n = sending?.cards.length;
-  const wantsInstall = (form.install || "").startsWith("Yes");
-  return `${n > 1 ? `${n} closet designs` : "Closet design"}: ${form.name} · ${money(sending ? sending.total : totalPrice(design))}${wantsInstall ? " · installation requested" : ""}`;
+  return `${n > 1 ? `${n} closet designs` : "Closet design"}: ${form.name} · ${money(sending ? sending.total : totalPrice(design))}`;
 }
 
 // What Send does with a filled-in form: the email link (the fullest version that fits in `max`
@@ -131,12 +129,11 @@ export function planRequest(form, req, { to, max }) {
   const full = summaryText(form, req);
   const link = fitMailto({ to, cc: form.email, subject }, LEVELS.map((o, i) => (i ? summaryText(form, req, o) : full)), max);
   const size = { closets: sending?.cards.length || 1, total: sending ? sending.total : totalPrice(design), modules: sending ? sending.modules : lineItems(design).filter(isModuleLine).length };
-  const install = form.install || "";
   return {
     subject, full, link,
     text: `To: ${to}\nSubject: ${subject}\n\n${full}`,
     stats: link
-      ? { kind: "send", data: { ...size, install: install.startsWith("Yes") ? "yes" : install.startsWith("No") ? "no" : "unsure" } }
+      ? { kind: "send", data: size }
       : { kind: "long", data: size },
   };
 }

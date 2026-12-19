@@ -207,8 +207,6 @@ function drawRows() {
     { meter: true, whole: f[0].n, empty: "No visitors in this period.", unit: ["visitor", "visitors"] }));
   $("#styles").replaceChildren(rowsList(sum.styles.slice(0, 8), { whole: sum.styles.reduce((a, r) => a + r.n, 0), empty: "No cabinets added in this period." }));
   $("#layouts").replaceChildren(rowsList(sum.layouts.slice(0, 8), { empty: "No designs saved in this period.", unit: ["design", "designs"] }));
-  const names = { yes: "Wants Artisan to install", no: "Will install it themselves", unsure: "Not sure yet" };
-  $("#install").replaceChildren(rowsList(sum.install.map((x) => ({ name: names[x.id], n: x.n })), { empty: "No requests in this period.", unit: ["request", "requests"] }));
 }
 
 // ---- latest requests ---------------------------------------------------------------------------
@@ -220,12 +218,11 @@ function drawRequests() {
   const note = long ? [h("p", { class: "adm-long", text: `Too long for an email link: ${num(long)} ${long === 1 ? "time" : "times"} in this period. The email app was not opened, so ${long === 1 ? "it is not counted as a request" : "they are not counted as requests"}. The customer was asked to copy the text into an email or send the PDF.` })] : [];
   if (!sum.requests.length) return box.replaceChildren(h("p", { class: "none", text: "No requests in this period." }), ...note);
   const when = (t) => new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  const install = { yes: "Yes", no: "No", unsure: "Not sure" };
   box.replaceChildren(h("div", { class: "scroll-x", tabindex: "0", role: "region", "aria-label": "Latest requests" }, h("table", {},
     h("thead", {}, h("tr", {}, h("th", { scope: "col", text: "Sent" }), h("th", { scope: "col", class: "num", text: "Closets" }), h("th", { scope: "col", class: "num", text: "Cabinets" }),
-      h("th", { scope: "col", text: "Installation" }), h("th", { scope: "col", class: "num", text: `Estimated MSRP${PRICES_ARE_SAMPLE ? " (sample)" : ""}` }))),
+      h("th", { scope: "col", class: "num", text: `Estimated MSRP${PRICES_ARE_SAMPLE ? " (sample)" : ""}` }))),
     h("tbody", {}, sum.requests.map((r) => h("tr", {}, h("td", { text: when(r.t) }), h("td", { class: "num", text: num(r.closets) }), h("td", { class: "num", text: num(r.modules) }),
-      h("td", { text: install[r.install] }), h("td", { class: "num", text: money(r.total) })))))), ...note);
+      h("td", { class: "num", text: money(r.total) })))))), ...note);
 }
 
 function render() {

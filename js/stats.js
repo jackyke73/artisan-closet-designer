@@ -18,14 +18,13 @@ export const KINDS = {
   visit: [],                                   // the designer was opened (once per browser session)
   add: ["style", "w", "depth"],                // a cabinet, corner unit or filler was added
   save: ["layout", "total", "modules"],        // a design was saved to My designs
-  send: ["closets", "total", "modules", "install"], // a request went to Artisan (the email app was opened with it)
+  send: ["closets", "total", "modules"],       // a request went to Artisan (the email app was opened with it)
   long: ["closets", "total", "modules"],       // a request too long for an email link: not sent, the customer was asked to copy it or email the PDF
   pdf: ["closets"],                            // a PDF was made
   share: [],                                   // a share link was copied
   draw: ["walls"],                             // a room was drawn by hand
 };
 export const STYLE_NAMES = { ...Object.fromEntries(STYLES.map((s) => [s.id, s.name])), custom: "Build your own", corner: "Corner unit", filler: "Filler strip" };
-export const INSTALL = ["yes", "no", "unsure"];
 const LAYOUTS = ["Reach-in", "Walk-in, L left", "Walk-in, L right", "Walk-in, U-shape", "Walk-in, two sides", "Walk-in, back only", "Walk-in", "Custom room"];
 
 // One event as it is kept: t (when, ms), v (visitor), k (kind), and that kind's fields.
@@ -40,7 +39,6 @@ export function cleanEvent(e) {
     if (f === "style") out.style = Object.hasOwn(STYLE_NAMES, e.style) ? e.style : "other";
     else if (f === "depth") out.depth = e.depth === "D" ? "D" : "S";
     else if (f === "layout") out.layout = LAYOUTS.includes(e.layout) ? e.layout : "Other";
-    else if (f === "install") out.install = INSTALL.includes(e.install) ? e.install : "unsure";
     else out[f] = int(e[f], 0, 10000000) ?? 0;
   }
   return out;
@@ -148,7 +146,6 @@ export function summarize(events, { days = 30, now = Date.now(), offset = null }
     funnel,
     styles: ranked(inRange.filter((e) => e.k === "add"), "style", STYLE_NAMES),
     layouts: ranked(inRange.filter((e) => e.k === "save"), "layout"),
-    install: INSTALL.map((id) => ({ id, n: sends.filter((e) => e.install === id).length })),
     requests: [...sends].sort((a, b) => b.t - a.t).slice(0, 12),
     empty: inRange.length === 0,
   };
@@ -195,7 +192,7 @@ export function sampleEvents({ days = 90, now = Date.now(), seed = 7 } = {}) {
       if (r() < 0.45) e("pdf", { closets: 1 });
       if (r() > 0.3) continue;
       const closets = r() < 0.8 ? 1 : 2;
-      e("send", { closets, total: total * closets, modules: cabinets * closets, install: weighted([["yes", 5], ["no", 3], ["unsure", 4]]) });
+      e("send", { closets, total: total * closets, modules: cabinets * closets });
     }
   }
   return out.map(cleanEvent).filter(Boolean).sort((x, y) => x.t - y.t);

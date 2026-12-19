@@ -3193,13 +3193,12 @@ function autoViews() {
   return imgs;
 }
 
-// Who the drawings are for, on the first sheet: the contact details that were filled in, the
-// installation choice and the notes. The PDF may be emailed instead of the email text (a request
+// Who the drawings are for, on the first sheet: the contact details that were filled in and the
+// notes. The PDF may be emailed instead of the email text (a request
 // too long for an email link), so it carries what the email does.
 const contactLine = (form) => {
   const who = [form.name, form.email, form.phone, form.zip && `ZIP ${form.zip}`].filter(Boolean);
   return `${who.length ? `<p>${who.map(esc).join(" · ")}</p>` : ""}
-    ${form.install ? `<p><b>Installation:</b> ${esc(form.install)}</p>` : ""}
     ${form.notes ? `<p class="print-notes"><b>Notes:</b> ${esc(form.notes)}</p>` : ""}`;
 };
 
