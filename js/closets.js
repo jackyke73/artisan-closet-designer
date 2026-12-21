@@ -142,7 +142,7 @@ if ("IntersectionObserver" in window) {
 }
 
 // ---- the opening sentence fills in word by word as the page scrolls --------------------------
-// Done here rather than with the engine's split text, which would drop the italic words.
+// Done here rather than with the engine's split text, which would drop the highlighted words.
 const statement = $("#statement");
 const words = [];
 (function wrap(node) {
