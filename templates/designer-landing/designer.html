@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Closet Designer · Artisan Cabinets</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23141414'/><circle cx='22' cy='21' r='3.2' fill='%23e5322d'/><path d='M8 21V11h6v10' fill='none' stroke='%23fff' stroke-width='2.4'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<!-- The font comes from Google and is loaded on the side (it only counts once it has arrived), so the page shows and starts even while Google does not answer. -->
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" id="fontCss">
+<link rel="stylesheet" href="css/app.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<a class="skip" href="#panel">Skip to the room settings</a>
+<header class="top app-top">
+  <a class="brand" href="https://artisancabinets.co">artisan.</a>
+  <a class="product" href="./" title="About the closet designer">Closet Designer</a>
+  <div class="undo">
+    <button class="btn ghost sm" id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo">↶<span> Undo</span></button>
+    <button class="btn ghost sm" id="redoBtn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷<span> Redo</span></button>
+  </div>
+  <div class="mode-switch" role="group" aria-label="Designer mode" title="Standard keeps it simple. Pro shows every tool.">
+    <button type="button" data-mode="standard">Standard</button><button type="button" data-mode="pro">Pro</button>
+  </div>
+  <button class="btn ghost sm help-btn" id="helpBtn" type="button" title="Show me around" aria-label="Help: show me around">?</button>
+  <div class="top-total">Estimated MSRP <b id="total">$0</b></div>
+  <button class="btn ghost sm" id="libBtn" title="The closets you have saved">My designs</button>
+  <button class="btn primary" id="sendBtn" aria-label="Send to Artisan">Send<span class="wide-only"> to Artisan</span></button>
+  <div class="account" id="account" hidden></div>
+</header>
+
+<main class="app">
+  <aside class="panel" id="panel" tabindex="-1" aria-label="Room and cabinets"></aside>
+
+  <section class="stage" aria-label="Pictures of the closet">
+    <div class="stage-bar">
+      <div class="stage-tabs" role="group" aria-label="View">
+        <button data-view="3d" class="on">3D view</button>
+        <button data-view="elev">Front drawings</button>
+        <button data-view="plan">Floor plan</button>
+      </div>
+      <div class="stage-tools">
+        <button class="btn ghost sm only3d" id="lookBtn" title="Stand inside the closet and look around">Look around</button>
+        <button class="btn ghost sm only3d" id="motionBtn" hidden title="Move your phone to look around">Use phone motion</button>
+        <button class="btn ghost sm only3d" id="sketchBtn" title="Show the closet as a line drawing">Sketch</button>
+        <button class="btn ghost sm only3d" id="doorsBtn">Open doors</button>
+        <button class="btn ghost sm only3d" id="shotBtn" title="Add this view to your PDF">Add view to PDF</button>
+        <button class="btn ghost sm only3d" id="snapBtn">Save picture</button>
+        <button class="btn ghost sm only3d photo" id="photoBtn" title="A lifelike picture of the closet in a finished room">Photo-realistic <span aria-hidden="true">✦</span></button>
+      </div>
+    </div>
+    <div class="tool-bar" id="tools" role="toolbar" aria-label="View tools"></div>
+    <div id="view3d" class="view" role="img" aria-label="3D picture of the closet"></div>
+    <div id="elev" class="view elev-view" hidden></div>
+    <p class="stage-hint" id="hint">Drag to turn · scroll or pinch to zoom · click a module to select it</p>
+  </section>
+
+  <aside class="summary" id="summary" tabindex="-1" aria-label="Price and parts"></aside>
+</main>
+
+<dialog id="sendDlg" aria-labelledby="sendTitle">
+  <form id="sendForm">
+    <h2 id="sendTitle">Send your design to Artisan</h2>
+    <p>We’ll check the measurements and parts and reply with a confirmed quote.</p>
+    <div class="send-what" id="sendWhat"></div>
+    <label>Name<input name="name" required autocomplete="name"></label>
+    <label>Email<input name="email" type="email" required autocomplete="email"></label>
+    <div class="two">
+      <label>Phone<input name="phone" type="tel" autocomplete="tel"></label>
+      <label>ZIP code<input name="zip" autocomplete="postal-code"></label>
+    </div>
+    <div class="shots-field" id="shotsField"></div>
+    <label>Notes<textarea name="notes" rows="3" placeholder="Ceiling height, door location, timing…"></textarea></label>
+    <div class="note-box" id="sendLong" role="alert" hidden></div>
+    <div class="dlg-actions">
+      <button type="button" class="btn ghost" id="printBtn">Download PDF</button>
+      <button type="button" class="btn ghost" data-close>Cancel</button>
+      <button class="btn primary">Send</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="drawDlg" class="draw-dlg" aria-labelledby="drawTitle">
+  <h2 id="drawTitle">Draw your room</h2>
+  <p>Looking down from above, click to place each corner. Walls stay square to each other. Click the first corner again to close the room.</p>
+  <div class="draw-wrap">
+    <svg id="drawSvg" class="draw-svg" role="img" aria-label="Drawing area"></svg>
+    <div class="draw-side">
+      <form id="drawForm" class="draw-type">
+        <h3 id="drawTypeTitle">Or type a wall</h3>
+        <div class="draw-dirs" role="group" aria-label="Direction of the next wall" id="drawDirs"></div>
+        <label>Length, inches<input name="len" type="number" min="6" max="400" step="0.25" inputmode="decimal" value="96"></label>
+        <button class="btn ghost full" id="drawAdd">Add this wall</button>
+      </form>
+      <div class="draw-snap" role="group" aria-label="Corners snap to" id="drawSnap"></div>
+      <h3>Walls so far</h3>
+      <ol id="drawList" class="draw-list"></ol>
+    </div>
+  </div>
+  <p id="drawMsg" class="draw-msg" role="status"></p>
+  <div class="dlg-actions">
+    <button type="button" class="btn ghost" id="drawUndo">Undo</button>
+    <button type="button" class="btn ghost" id="drawClear">Start again</button>
+    <button type="button" class="btn ghost" id="drawShut">Close the room</button>
+    <button type="button" class="btn ghost" data-close>Cancel</button>
+    <button type="button" class="btn primary" id="drawUse">Use this room</button>
+  </div>
+</dialog>
+
+<dialog id="libDlg" class="lib-dlg" aria-labelledby="libTitle">
+  <h2 id="libTitle">My designs</h2>
+  <div id="libBody"></div>
+  <p class="sr-only dlg-live" role="status" aria-live="polite"></p>
+</dialog>
+
+<dialog id="nameDlg" class="name-dlg" aria-labelledby="nameTitle">
+  <form id="nameForm">
+    <h2 id="nameTitle">Name this design</h2>
+    <p id="nameHelp"></p>
+    <label>Name<input name="name" maxlength="40" required autocomplete="off" placeholder="Master closet"></label>
+    <div class="dlg-actions">
+      <button type="button" class="btn ghost" data-close>Cancel</button>
+      <button class="btn primary" id="nameOk">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="photoDlg" aria-labelledby="photoTitle">
+  <h2 id="photoTitle">Photo-realistic picture</h2>
+  <p class="note">Coming soon: this will turn your 3D view into a lifelike photo of the closet in a finished room. For now, here is the 3D picture.</p>
+  <img id="photoImg" alt="Closet render">
+  <div class="dlg-actions">
+    <button type="button" class="btn ghost" id="photoDownload">Download</button>
+    <button type="button" class="btn primary" data-close>Close</button>
+  </div>
+</dialog>
+
+<dialog id="interiorDlg" class="iv-dlg" aria-labelledby="ivTitle">
+  <h2 id="ivTitle">Customize the interior</h2>
+  <div id="ivBody" class="iv-body"></div>
+  <div class="dlg-actions">
+    <button type="button" class="btn ghost" data-close>Cancel</button>
+    <button type="button" class="btn primary" id="ivApply">Use this interior</button>
+  </div>
+</dialog>
+
+<div id="ctx" class="ctx" hidden role="dialog" aria-label="Cabinet options"></div>
+<div id="fly" class="fly" hidden role="dialog" aria-label="Cabinet sizes, options and specs" tabindex="-1"></div>
+<div id="tip" class="tip" hidden role="tooltip"></div>
+<dialog id="welcomeDlg" class="welcome-dlg" aria-labelledby="welcomeTitle">
+  <h2 id="welcomeTitle">Let’s design your closet</h2>
+  <p>Pick how you’d like to start. You can switch between Standard and Pro at the top at any time.</p>
+  <div class="start-opts">
+    <button type="button" class="start-opt" data-start="guide"><b>Help me build it</b><span>Answer 4 quick questions about your closet and what you keep in it. We lay it out for you, then show you around.</span><em>Standard mode</em></button>
+    <button type="button" class="start-opt" data-start="pro"><b>I know what I want</b><span>Every tool from the start: exact sizes and positions, stacker cabinets, an island, filler strips, sloped ceilings, columns, measuring and cabinet colors.</span><em>Pro mode</em></button>
+  </div>
+  <form method="dialog"><button class="link">Skip, I’ll look around myself</button></form>
+</dialog>
+<dialog id="guideDlg" class="guide-dlg" aria-labelledby="guideTitle"></dialog>
+<div id="tour" class="tour" hidden></div>
+
+<div id="toast" class="toast" hidden aria-hidden="true"></div>
+<div id="live" class="sr-only" role="status" aria-live="polite"></div>
+<div id="boot" class="boot" hidden>
+  <div class="boot-card" id="bootCard" role="alert" tabindex="-1">
+    <h2 id="bootTitle"></h2>
+    <p>Check your internet connection, then load the page again. If it still does not start, try another browser.</p>
+    <button type="button" class="btn primary" id="bootAgain">Load the page again</button>
+  </div>
+</div>
+<script type="module" src="js/app.js" id="appScript"></script>
+<script>
+  // Start-up watchdog. A plain script in old syntax on purpose: it has to run when js/app.js, or a file
+  // it imports (the 3D library comes from another server), does not. The designer has started once
+  // js/app.js has filled the side panel. The module script above runs after this one (modules wait for
+  // the page); bootEnd() is called when it has run, to its end or into an error, and when a file did not
+  // arrive; the timer covers a file that never answers. The slow note goes away by itself if the
+  // designer starts after all. Listeners, not onload/onerror attributes: a strict content security
+  // policy blocks those (README, hosting).
+  (function () {
+    var box = document.getElementById("boot"), again = document.getElementById("bootAgain");
+    function started() { return document.getElementById("panel").childElementCount > 0; }
+    // While the box is up the dead designer behind it can't be reached by keyboard or screen reader.
+    // Behind the sign-in screen (js/auth.js) it stays that way.
+    function behind(off) {
+      var els = document.querySelectorAll("body > header, body > main, body > .skip");
+      for (var i = 0; i < els.length; i++) els[i].inert = off;
+    }
+    function say(title) { document.getElementById("bootTitle").textContent = title; box.hidden = false; behind(true); document.getElementById("bootCard").focus(); }
+    var slow = setTimeout(function () { if (!started()) say("The designer is taking a long time to load."); }, 20000);
+    window.bootEnd = function () {
+      clearTimeout(slow);
+      if (!box.hidden) { box.hidden = true; if (!document.body.classList.contains("gated")) behind(false); }
+      if (!started()) { say("The designer could not start."); again.focus(); }
+    };
+    again.onclick = function () { location.reload(); };
+    var app = document.getElementById("appScript");
+    app.addEventListener("load", window.bootEnd);
+    app.addEventListener("error", window.bootEnd);
+    // The font is loaded on the side (media="print") and switched on once it has arrived.
+    var font = document.getElementById("fontCss");
+    function fontIn() { font.media = "all"; }
+    if (font.sheet) fontIn(); else font.addEventListener("load", fontIn);
+  })();
+</script>
+</body>
+</html>

@@ -1,0 +1,289 @@
+/* Landing page for the closet designer.
+   The page behaves like the designer itself (scroll-craft "live surface"): the top bar, panels,
+   drawings and price card are the designer's own styles from app.css. This file adds the scroll
+   layout on top. The scroll engine is vendor/scrollcraft and is not edited. */
+:root {
+  --stone: #ece7e1;       /* the ground of the 3D pictures, so they sit on the page without an edge */
+  --sc-canvas: #ece7e1;
+  --sc-surface: #ffffff;
+  --sc-ink: #141414;
+  --sc-ink-soft: #625f5b;
+  --sc-accent: #c4231f;
+  --sc-accent-ink: #ffffff;
+  --sc-font-display: "Poppins", system-ui, sans-serif;
+  --sc-font-text: "Poppins", system-ui, sans-serif;
+  --sc-section: clamp(64px, 9vw, 128px);
+  --bar: 60px;
+  --good: #256b3e;
+}
+html, body { height: auto; }
+body.lp { background: var(--stone); color: var(--ink); font-size: 15px; line-height: 1.5; letter-spacing: 0; overflow-x: clip; }
+.lp h1, .lp h2, .lp h3, .lp p, .lp figure, .lp ol, .lp ul, .lp dl { margin: 0; }
+.lp ol, .lp ul { padding: 0; list-style: none; }
+.lp [id] { scroll-margin-top: var(--bar); }
+.lp img { height: auto; }
+
+/* ---- the designer's top bar, with a step strip that jumps ---- */
+.lp-top { position: fixed; left: 0; right: 0; top: 0; height: var(--bar); z-index: 30; }
+.lp-steps { display: flex; gap: 2px; margin-left: 10px; background: #f3f1ed; border-radius: 999px; padding: 3px; }
+.lp-steps a { text-decoration: none; color: var(--muted); font-size: 13px; font-weight: 500; padding: 5px 13px; border-radius: 999px; white-space: nowrap; transition: background .15s, color .15s; }
+.lp-steps a:hover { color: var(--ink); }
+.lp-steps a[aria-current] { background: var(--ink); color: #fff; }
+.lp-top .top-total b { font-variant-numeric: tabular-nums; }
+.lp .btn { text-decoration: none; display: inline-flex; align-items: center; }
+.lp-link { color: var(--ink); font-weight: 500; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.lp-link:hover { color: var(--red-ink); }
+
+/* ---- acts ---- */
+.act { position: relative; }
+.act--paper { background: var(--bg); }
+.act--after-pin { padding-top: clamp(40px, 5vw, 72px); }
+.lp-stage { background: var(--stone); padding: calc(var(--bar) + 18px) clamp(12px, 2.2vw, 30px) 18px; display: grid; }
+
+/* the designer window: guide | picture | price */
+.win {
+  width: 100%; max-width: 1420px; margin: 0 auto; min-height: 0; background: #fff; border-radius: 18px; overflow: hidden;
+  display: grid; grid-template-columns: minmax(270px, 350px) minmax(0, 1fr) minmax(240px, 300px);
+  box-shadow: 0 0 0 1px rgba(20, 20, 20, .07), 0 1px 0 rgba(255, 255, 255, .8) inset, 0 44px 80px -52px rgba(70, 50, 25, .55);
+}
+.guide { padding: clamp(20px, 2.6vw, 40px); display: flex; flex-direction: column; justify-content: center; gap: 16px; border-right: 1px solid var(--line); min-width: 0; }
+.guide h1, .guide h2, .room-copy h2 { font-weight: 600; letter-spacing: -0.04em; line-height: 1.04; text-wrap: balance; }
+.guide h1 { font-size: clamp(30px, 3.1vw, 46px); }
+.guide h2, .room-copy h2 { font-size: clamp(26px, 2.5vw, 38px); }
+.guide-lede { font-size: 16px; color: var(--muted); text-wrap: pretty; }
+.guide-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 6px; }
+.guide-acts .btn { padding: 12px 22px; font-size: 15px; }
+.guide-next { font-size: 14px; color: var(--ink); border-top: 1px solid var(--line); padding-top: 14px; }
+.guide .hint { margin: 0; }
+
+.view { position: relative; background: var(--stone); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+.view--paper { background: #fff; grid-template-rows: minmax(0, 1fr) auto; }
+.view figcaption { padding: 10px 16px 12px; font-size: 12px; color: var(--muted); }
+.view-tabs { position: absolute; left: 14px; top: 14px; z-index: 2; }
+.view-tabs button { border: 0; background: transparent; border-radius: 999px; padding: 6px 14px; font-weight: 500; }
+.view-tabs button.on { background: var(--ink); color: #fff; }
+.view-pic { position: relative; overflow: hidden; grid-row: 1 / 3; min-height: 0; }
+.view-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scale(calc(1 + var(--sc-p, 0) * 0.045)); transform-origin: 50% 60%; }
+/* scroll wipes the room back to its sketch; the two buttons can force either */
+.view-pic .sketch { clip-path: inset(0 calc((1 - clamp(0, (var(--sc-p, 0) - 0.18) / 0.5, 1)) * 100%) 0 0); }
+.win--open[data-pic="3d"] .sketch { clip-path: inset(0 100% 0 0); }
+.win--open[data-pic="sketch"] .sketch { clip-path: none; }
+.win--open .view figcaption { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(to top, rgba(236, 231, 225, .92), rgba(236, 231, 225, 0)); padding-top: 26px; }
+
+.ledger { overflow: hidden; padding: 18px; border-left: 1px solid var(--line); min-width: 0; display: flex; flex-direction: column; }
+.ledger h3:first-of-type { margin-top: 16px; }
+.ledger .total-card b { font-variant-numeric: tabular-nums; }
+.ledger .lines { overflow: hidden; }
+.ledger .more { color: var(--muted); font-size: 12px; padding-top: 8px; }
+.win--open .ledger { transform: translate3d(0, calc(var(--sc-p, 0) * -22px), 0); }
+
+/* live drawings (the designer's .elev styles do the drawing itself) */
+.view-draw, .yours-draw { position: relative; min-height: 0; }
+.view-draw figure.elev { position: absolute; inset: 14px 14px 0; }
+.yours-draw figure.elev { position: absolute; inset: 8px 12px 0; }
+.room-layer figure.elev, .room-layer figure.plan, .room-plan > * { position: absolute; inset: 3%; }
+.lp figure.elev figcaption, .room-plan figcaption { display: none; }
+.lp figure.elev svg, .room-plan svg { width: 100%; height: 100%; max-height: none; display: block; }
+
+/* build log */
+.log { display: grid; }
+.log li { display: grid; gap: 1px; padding: 9px 0 9px 20px; border-top: 1px solid var(--line); position: relative; }
+.log li::before { content: ""; position: absolute; left: 2px; top: 16px; width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.log li b { font-size: 14px; font-weight: 600; }
+.log li span { font-size: 13px; color: var(--muted); }
+.log li.now::before { background: var(--ink); }
+.log li.bad span { color: var(--red-ink); font-weight: 500; }
+.log li.bad.now::before { background: var(--red); }
+.log li.good span { color: var(--good); font-weight: 500; }
+.log li.good.now::before { background: var(--good); }
+.js .log li.later { visibility: hidden; }
+.js .log li.struck b { text-decoration: line-through; text-decoration-color: var(--red); }
+
+/* refit: the wall handle */
+.handle { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 4px 14px; padding: 6px 22px 20px; }
+.handle label { white-space: nowrap; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.handle output { justify-self: end; font-size: clamp(22px, 2.4vw, 34px); font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.handle input { grid-column: 1 / -1; width: 100%; margin: 4px 0 0; height: 34px; justify-self: start; background: transparent; -webkit-appearance: none; appearance: none; cursor: ew-resize; touch-action: pan-y; }
+.handle input::-webkit-slider-runnable-track { height: 2px; background: var(--ink); border-radius: 2px; }
+.handle input::-moz-range-track { height: 2px; background: var(--ink); border-radius: 2px; }
+.handle input::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 30px; margin-top: -14px; border-radius: 50%; background: var(--ink); border: 3px solid #fff; box-shadow: 0 4px 12px rgba(0, 0, 0, .28); }
+.handle input::-moz-range-thumb { width: 26px; height: 26px; border-radius: 50%; background: var(--ink); border: 3px solid #fff; box-shadow: 0 4px 12px rgba(0, 0, 0, .28); }
+.handle input:focus-visible { outline: 2px solid var(--red-ink); outline-offset: 4px; border-radius: 6px; }
+.refit-note { font-size: 14px; color: var(--ink); border-top: 1px solid var(--line); padding-top: 14px; min-height: 3.2em; }
+.guide .check { font-size: 14px; }
+
+/* ---- help sheet ---- */
+.sheet { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); gap: clamp(28px, 5vw, 88px); align-items: start; max-width: 1180px; }
+.sheet h2 { font-size: 13px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin-bottom: 8px; }
+.sheet-steps li { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 0 14px; padding: 22px 0; border-top: 1px solid var(--ink); }
+.sheet-steps li > b { width: 26px; height: 26px; border-radius: 50%; background: var(--red-ink); color: #fff; font-size: 13px; display: grid; place-items: center; margin-top: 3px; }
+.sheet-steps h3 { font-size: clamp(20px, 1.9vw, 26px); font-weight: 600; letter-spacing: -0.025em; line-height: 1.2; }
+.sheet-steps p { margin-top: 6px; color: var(--muted); font-size: 16px; max-width: 46em; text-wrap: pretty; }
+.sheet-get { background: #fff; border-radius: 14px; box-shadow: 0 0 0 1px var(--line); padding: 22px 24px; margin-top: 30px; }
+.sheet-get h3 { font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin-bottom: 6px; }
+.sheet-get li { padding: 10px 0; border-top: 1px solid var(--line); font-size: 15px; }
+.sheet-get li:first-child { border-top: 0; }
+
+/* ---- quiet line ---- */
+.quiet { padding-block: clamp(90px, 16vh, 190px); }
+.quiet-line { font-size: clamp(26px, 3.6vw, 52px); font-weight: 600; letter-spacing: -0.04em; line-height: 1.08; max-width: 15em; text-wrap: balance; }
+
+/* ---- room ---- */
+.room { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 8fr); gap: clamp(24px, 4vw, 64px); align-items: center; max-width: 1420px; }
+.room-copy { display: grid; gap: 16px; justify-items: start; }
+.room-copy p { color: var(--muted); font-size: 16px; max-width: 30em; text-wrap: pretty; }
+.room-copy .stage-tabs { margin-top: 6px; }
+.room-copy .stage-tabs button { border: 0; background: transparent; border-radius: 999px; padding: 6px 14px; font-weight: 500; }
+.room-copy .stage-tabs button.on { background: var(--ink); color: #fff; }
+.room-fig { position: relative; aspect-ratio: 3 / 2; border-radius: 18px; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px var(--line), 0 40px 70px -50px rgba(70, 50, 25, .45); }
+.room-layer { position: absolute; inset: 0; display: grid; }
+.room-front, .room-plan { background: #fff; }
+.room-3d { background: var(--stone); }
+.room-3d img { width: 100%; height: 100%; object-fit: cover; }
+.room-fig[data-view="front"] .room-3d, .room-fig[data-view="plan"] .room-3d, .room-fig:not([data-view="plan"]) .room-plan { visibility: hidden; }
+.room-fig[data-view="plan"] .room-front { visibility: hidden; }
+
+/* ---- your wall (the close) ---- */
+.lp-stage--close { grid-template-rows: minmax(0, 1fr) auto auto; justify-items: center; row-gap: 14px; }
+.yours { align-self: center; width: 100%; max-width: 760px; display: grid; gap: 14px; justify-items: start; }
+.yours h2 { font-size: clamp(26px, 2.8vw, 40px); font-weight: 600; letter-spacing: -0.04em; line-height: 1.05; }
+.yours-field { display: flex; align-items: baseline; gap: 14px; }
+.yours-field input { width: 3.6ch; box-sizing: content-box; font-size: clamp(50px, 7vw, 88px); font-weight: 600; letter-spacing: -0.05em; line-height: 1; border: 0; border-radius: 0; background: transparent; padding: 0 4px 2px; font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; caret-color: var(--red); }
+.yours-field input::-webkit-outer-spin-button, .yours-field input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.yours-field input:focus { outline: none; }
+.yours-field { position: relative; padding-bottom: 6px; }
+.yours-field::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--ink); transform-origin: 0 50%; transform: scaleX(clamp(0.3, var(--sc-p, 1) * 1.7, 1)); }
+.yours-field:focus-within::after { background: var(--red-ink); }
+.yours-field span { font-size: 20px; color: var(--muted); }
+.yours-draw { width: 100%; height: clamp(150px, 31vh, 300px); background: #fff; border-radius: 14px; box-shadow: 0 0 0 1px rgba(20, 20, 20, .07); padding: 10px 14px 0; display: grid; }
+.yours-status { font-size: 16px; font-weight: 500; min-height: 1.5em; }
+.yours-status.bad { color: var(--red-ink); }
+.yours-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.yours-acts .btn { padding: 13px 26px; font-size: 16px; }
+.yours-acts .hint { margin: 0; }
+.samples { font-size: 14px; color: var(--muted); width: 100%; max-width: 760px; }
+.samples a { color: var(--ink); text-underline-offset: 3px; }
+.lp-foot { width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 24px; border-top: 1px solid rgba(20, 20, 20, .14); padding-top: 12px; font-size: 12px; color: var(--muted); }
+.lp-foot .brand { font-size: 20px; }
+.lp-foot a:not(.brand) { color: var(--ink); }
+
+/* ---- tablets: the price column folds under the picture ---- */
+@media (max-width: 1100px) {
+  .win { grid-template-columns: minmax(250px, 320px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .guide { grid-row: 1 / 3; }
+  .ledger { border-left: 0; border-top: 1px solid var(--line); flex-direction: row; align-items: stretch; gap: 14px; padding: 12px 14px; transform: none !important; }
+  .ledger .total-card { margin: 0; min-width: 190px; }
+  .ledger h3, .ledger .lines, .ledger .more { display: none; }
+  .ledger .storage { flex: 1; margin: 0; grid-template-columns: repeat(4, 1fr); }
+  .lp-steps a { padding: 5px 9px; }
+}
+/* ---- phones: one column inside the pinned screen ---- */
+@media (max-width: 760px) {
+  :root { --bar: 54px; }
+  .lp-top { padding: 0 12px; gap: 10px; }
+  .lp-steps, .lp-top .product { display: none; }
+  .lp-top .top-total { display: block; margin-left: auto; font-size: 0; }
+  .lp-top .top-total b { font-size: 16px; margin: 0; }
+  .lp-top .btn { padding: 8px 14px; font-size: 13px; }
+  .lp-stage { padding: calc(var(--bar) + 8px) 8px 8px; }
+  .win { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; border-radius: 14px; }
+  .guide { grid-row: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 16px 16px 14px; gap: 10px; justify-content: flex-start; }
+  .guide h1 { font-size: 30px; }
+  .guide h2 { font-size: 24px; }
+  .guide-lede { font-size: 14px; }
+  .guide .hint, .guide-next { display: none; }
+  .guide-acts .btn { padding: 10px 18px; }
+  .view figcaption { font-size: 11px; padding: 6px 12px 8px; }
+  .view-tabs { left: 8px; top: 8px; }
+  .ledger { padding: 8px; gap: 8px; }
+  .ledger .total-card { min-width: 0; flex: 0 0 42%; padding: 10px 12px; }
+  .ledger .total-card b { font-size: 22px; }
+  .ledger .sample { display: none; }
+  .ledger .storage { grid-template-columns: 1fr 1fr; gap: 6px; }
+  .ledger .storage div { padding: 5px 8px; }
+  .ledger .storage dd { font-size: 14px; }
+  .ledger .storage dd small { display: none; }
+  .ledger .storage div:nth-child(n + 3) { display: none; }
+  .js .log li:not(.now) { display: none; }
+  .log li { border-top: 0; padding-top: 2px; padding-bottom: 2px; }
+  .view-draw { padding: 8px 8px 0; }
+  .handle { padding: 2px 14px 10px; }
+  .guide .check { font-size: 13px; }
+  .refit-note { min-height: 0; padding-top: 8px; font-size: 13px; }
+  /* the stretching wall: a shorter window, centred, so there is no empty paper above the drawing */
+  .win--refit { align-self: center; grid-template-rows: auto auto auto; }
+  .win--refit .view-draw { height: 36svh; }
+  .sheet, .room { grid-template-columns: minmax(0, 1fr); }
+  .sheet-get { margin-top: 0; }
+  .room-fig { order: -1; border-radius: 14px; }
+  .yours { gap: 10px; }
+  .yours-acts .hint { font-size: 12px; }
+  .yours-draw { height: clamp(96px, 17vh, 150px); }
+  .lp-foot { justify-content: flex-start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .view-pic img, .win--open .ledger { transform: none; }
+  .yours-field::after { transform: none; }
+}
+
+/* ---- narrow top bar: keep the steps, drop the labels that crowd them ---- */
+.lp-top .btn, .lp .stage-tabs button, .lp-steps a { white-space: nowrap; }
+@media (max-width: 1100px) {
+  .lp-top .product { display: none; }
+  .lp-top .top-total { font-size: 0; }
+  .lp-top .top-total b { font-size: 17px; margin: 0; }
+  .ledger .storage dd { font-size: 15px; }
+}
+@media (max-width: 900px) {
+  .lp-steps a { padding: 5px 8px; font-size: 12px; }
+}
+
+/* ---- before the scroll engine has started (or when it never does) ---- */
+/* The engine marks <html> with sc-ready once it runs. Until then nothing waits on it to be shown:
+   with scripts off, or a file that did not arrive, every section is there to read and to click. */
+html:not(.sc-ready) [data-sc-in], html:not(.sc-ready) [data-sc-stagger] > * { opacity: 1; transform: none; }
+html:not(.sc-ready) .log li.later { visibility: visible; }
+html:not(.sc-ready) .log li:not(.now) { display: grid; }
+/* the line under the opening screen's buttons waits 3 s for the engine, so it does not blink at each load */
+html:not(.sc-ready) [data-sc-cue] { animation: lp-shown 0s 3s forwards; }
+@keyframes lp-shown { to { opacity: 1; } }
+
+/* ---- short windows: every pinned screen is one window high, so what it holds must fit ---- */
+@media (max-height: 700px) {
+  .lp-stage--close { row-gap: 8px; padding-bottom: 10px; }
+  .yours { gap: 8px; }
+  .yours h2 { font-size: 26px; }
+  .yours-field input { font-size: 46px; }
+  .yours-acts .btn { padding: 9px 22px; font-size: 15px; }
+  .lp-foot { padding-top: 6px; }
+}
+@media (max-height: 700px) and (min-width: 761px) {
+  .yours-draw { height: clamp(84px, 22vh, 150px); } /* not on phones: their own rule above is smaller */
+  .log li { padding-top: 6px; padding-bottom: 6px; }
+}
+@media (max-height: 600px) and (max-width: 760px) {
+  .guide { padding: 10px 14px 8px; gap: 6px; }
+  .guide h2 { font-size: 20px; }
+  .guide-lede { font-size: 13px; }
+  .win--refit .view-draw { height: 27svh; }
+  .handle output { font-size: 20px; }
+}
+/* A phone held sideways, or a short desktop or tablet window, is too short for any screen: each one
+   stops being pinned and is as tall as what it holds (never shorter than its scroll length), and the
+   page scrolls through it. */
+@media (max-height: 480px), (max-height: 600px) and (min-width: 761px), (max-height: 650px) and (min-width: 761px) and (max-width: 1100px) {
+  .act[data-sc-act="pin"] { min-height: min-content; }
+  .lp-stage { height: auto; min-height: 100svh; }
+  .yours-draw { height: 150px; }
+  .win--refit .view-draw { height: 200px; }
+}
+
+/* ---- live 3D: the designer's own 3D view over the pictures (js/landing3d.js) ---- */
+.live3d { position: absolute; inset: 0; z-index: 1; }
+.live3d canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+.live3d canvas:active { cursor: grabbing; }
+.live3d .live-was { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; transition: opacity .6s ease; transform: none; }
+.live3d .live-was.gone { opacity: 0; }
+/* once the 3D view is drawing, the pictures under it only stay for screen readers */
+.view-pic.live > img { opacity: 0; }
+.room-3d.live > img { opacity: 0; }

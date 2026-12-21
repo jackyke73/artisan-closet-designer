@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Design your closet online · Artisan Cabinets</title>
+<meta name="description" content="Measure your room, place Artisan closet cabinets on each wall, and get drawings, a parts list and an estimated price. Try it on this page: stretch a wall and watch the closet refit.">
+<script>
+  // Links to a saved design used to point at this page. Send them on to the designer.
+  if (location.hash.length > 40) location.replace("designer.html" + location.hash);
+</script>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23141414'/><circle cx='22' cy='21' r='3.2' fill='%23e5322d'/><path d='M8 21V11h6v10' fill='none' stroke='%23fff' stroke-width='2.4'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- The font comes from Google and is loaded on the side (it only counts once it has arrived), so the page shows and starts even while Google does not answer. -->
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
+<link rel="preload" as="image" href="img/closet-walk-in.jpg">
+<link rel="stylesheet" href="vendor/scrollcraft/scrollcraft.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/landing.css">
+</head>
+<body class="lp">
+<a class="skip" href="#wall">Skip to the wall width field</a>
+
+<header class="top lp-top">
+  <a class="brand" href="https://artisancabinets.co">artisan.</a>
+  <a class="product" href="#top">Closet Designer</a>
+  <nav class="lp-steps" aria-label="On this page">
+    <a href="#top" data-step="open">Open</a>
+    <a href="#build" data-step="build">Build a wall</a>
+    <a href="#refit" data-step="refit">Stretch it</a>
+    <a href="#room" data-step="room">See the room</a>
+    <a href="#wall" data-step="wall">Your wall</a>
+  </nav>
+  <div class="top-total">Estimated MSRP <b id="lpTotal">$9,462</b></div>
+  <a class="btn primary" href="designer.html">Start designing</a>
+</header>
+
+<main id="top">
+
+<!-- 1 · OPEN: the designer, already holding a finished closet -->
+<section id="open" class="act" data-sc-act="pin" data-sc-span="1.7">
+  <div data-sc-stage class="lp-stage">
+    <div class="win win--open">
+      <div class="guide">
+        <h1>See your closet before it&rsquo;s built.</h1>
+        <p class="guide-lede">Measure your room, place Artisan cabinets on each wall, and get drawings, a parts list and a price.</p>
+        <div class="guide-acts">
+          <a class="btn primary" href="designer.html">Start designing</a>
+          <a class="lp-link" href="designer.html#eyJ0eXBlIjoid2FsayIsImNhYiI6eyJsZWZ0Ijp0cnVlLCJiYWNrIjp0cnVlLCJyaWdodCI6dHJ1ZX0sIndhbGxzIjp7ImJhY2siOnsid2lkdGgiOjEyNiwibW9kdWxlcyI6W3sic3R5bGUiOiIyaHIiLCJ3IjozMCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn0seyJzdHlsZSI6IjVzIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiJzaG9lIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiIzZ2RyIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiUiJ9XX0sImxlZnQiOnsid2lkdGgiOjk2LCJtb2R1bGVzIjpbeyJzdHlsZSI6IjNnZHIiLCJ3IjoyNCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn0seyJzdHlsZSI6IjVzIiwidyI6MzAsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiIyaHIiLCJ3IjoyNCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn1dfSwicmlnaHQiOnsid2lkdGgiOjk2LCJtb2R1bGVzIjpbeyJzdHlsZSI6Im9wZW4iLCJ3IjozMCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn0seyJzdHlsZSI6ImdsYXNzIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiIyaHIiLCJ3IjoyNCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn1dfX0sImNvcm5lcnMiOnsibGVmdCI6bnVsbCwicmlnaHQiOm51bGx9LCJyb29tIjp7IndhbGwiOiJ3aGl0ZSIsImZsb29yIjoib2FrIiwiZGVjb3IiOnRydWV9LCJjcm93biI6ImNsYXNzaWMiLCJ3YWxsVCI6NC41LCJjZWlsaW5nIjo5Niwic2xvcGUiOm51bGwsIm9wZW5pbmdzIjpbeyJ3YWxsIjoiZnJvbnQiLCJraW5kIjoiZG9vciIsInciOjMyLCJoIjo4MCwic2lsbCI6MCwic3dpbmciOiJpbiIsImF0Ijo0N31dLCJvYnN0YWNsZXMiOltdfQ==">Open this closet</a>
+        </div>
+        <p class="hint">Runs in your browser on a computer, tablet or phone. Nothing to install.</p>
+        <p class="guide-next" data-sc-cue="0.5 1">Every closet here starts as a drawing like this one.</p>
+      </div>
+      <figure class="view">
+        <div class="stage-tabs view-tabs" role="group" aria-label="Picture">
+          <button type="button" class="on" data-pic="3d" aria-pressed="true">3D view</button>
+          <button type="button" data-pic="sketch" aria-pressed="false">Sketch</button>
+        </div>
+        <div class="view-pic">
+          <img src="img/closet-walk-in.jpg" width="1800" height="1200" fetchpriority="high" alt="A U-shaped walk-in closet in light oak: hanging rods, shelves, a shoe rack, glass doors and drawers on three walls.">
+          <img class="sketch" src="img/closet-walk-in-sketch.jpg" width="1800" height="1200" alt="" aria-hidden="true">
+          <div class="live3d" id="openLive" aria-hidden="true"></div>
+        </div>
+        <figcaption>U-shape walk-in, 10&prime; 6&Prime; &times; 8&prime;. Both pictures come from the designer.</figcaption>
+      </figure>
+      <aside class="summary ledger" id="openLedger" aria-label="Price and storage of this closet">
+        <div class="total-card"><span>Estimated MSRP</span><b>$9,462</b></div>
+        <h3>Storage</h3>
+        <dl class="storage">
+          <div><dt>Hanging</dt><dd>12.3 ft <small>6 rods</small></dd></div>
+          <div><dt>Shelves</dt><dd>26 <small>52.3 ft of shelf</small></dd></div>
+          <div><dt>Drawers</dt><dd>6</dd></div>
+          <div><dt>Shoes</dt><dd>about 15 pairs <small>5 slanted shelves</small></dd></div>
+        </dl>
+        <h3>Your closet <small>10 modules</small></h3>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- 2 · HELP SHEET -->
+<section id="how" class="sc-section act act--paper act--after-pin" data-sc-act="flow">
+  <div class="sc-wrap sheet" data-sc-in data-sc-stagger="70">
+    <div>
+      <h2>How it works</h2>
+      <ol class="sheet-steps">
+        <li><b>1</b><div><h3>Measure your room</h3><p>Pick a reach-in or walk-in, or draw a custom room. Add the doors, windows, columns and sloped ceilings so the plan matches your space.</p></div></li>
+        <li><b>2</b><div><h3>Fill the walls</h3><p>Choose cabinets for hanging, shelves, drawers and shoes, then drag them into place. The designer tells you when something won&rsquo;t fit.</p></div></li>
+        <li><b>3</b><div><h3>Send it to Artisan</h3><p>Download a PDF, or send the design to Artisan. They check it and reply with a confirmed quote.</p></div></li>
+      </ol>
+    </div>
+    <div class="sheet-get">
+      <h3>What you get</h3>
+      <ul>
+        <li>A 3D view you can turn, open and stand inside</li>
+        <li>Front drawings and a floor plan with every size</li>
+        <li>A parts list with Artisan part numbers</li>
+        <li>A count of hanging space, shelves, drawers and shoes</li>
+        <li>An estimated price now, a confirmed quote from Artisan after</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 3 · BUILD: one wall, cabinet by cabinet, and the one that doesn't fit -->
+<section id="build" class="act" data-sc-act="pin" data-sc-span="2.4">
+  <div data-sc-stage class="lp-stage">
+    <div class="win win--build">
+      <div class="guide">
+        <h2>One wall, one cabinet at a time.</h2>
+        <ol class="log" id="buildLog">
+          <li><b>Back wall, 96" wide</b><span>An empty 8 ft wall.</span></li>
+          <li><b>Glass door over 3 drawers, 24"</b><span>Drawers below, glass doors above.</span></li>
+          <li><b>Double hanging, 30"</b><span>Two rods, one over the other.</span></li>
+          <li><b>Open shelves, 24"</b><span>18" of wall left.</span></li>
+          <li class="bad"><b>Shoe rack, 24"</b><span>Not placed: The back wall would be over by 6".</span></li>
+          <li class="good"><b>Shoe rack, 18"</b><span>The 18" one fits. The wall is full.</span></li>
+        </ol>
+      </div>
+      <figure class="view view--paper">
+        <div class="view-draw" id="buildDraw" role="img" aria-label="Front drawing of the wall as it is built"></div>
+        <figcaption>Drawn by the designer&rsquo;s own code, with catalog sizes and part numbers.</figcaption>
+      </figure>
+      <aside class="summary ledger" id="buildLedger" aria-label="Price so far"></aside>
+    </div>
+  </div>
+</section>
+
+<!-- 4 · QUIET: one line before the wall starts to move -->
+<section class="sc-section act act--paper act--after-pin quiet" data-sc-act="flow">
+  <div class="sc-wrap" data-sc-in>
+    <p class="quiet-line">That wall was 8 ft wide. Yours probably isn&rsquo;t.</p>
+  </div>
+</section>
+
+<!-- 5 · REFIT (the peak): stretch the wall and the closet refits itself -->
+<section id="refit" class="act" data-sc-act="pin" data-sc-span="3.2" data-sc-dwell="0.2">
+  <div data-sc-stage class="lp-stage">
+    <div class="win win--refit">
+      <div class="guide">
+        <h2>Stretch the wall.</h2>
+        <p class="guide-lede">At every width the designer picks the cabinet sizes that fit, and adds a filler strip where they don&rsquo;t.</p>
+        <label class="check"><input type="checkbox" id="refitCrown"> Add crown moulding</label>
+        <p class="refit-note" id="refitNote" role="status"></p>
+      </div>
+      <figure class="view view--paper">
+        <div class="view-draw" id="refitDraw" role="img" aria-label="Front drawing of the wall at the chosen width"></div>
+        <div class="handle">
+          <label for="wallRange">Wall width</label>
+          <output id="wallOut" for="wallRange">96"</output>
+          <input id="wallRange" type="range" min="60" max="168" step="1" value="96">
+        </div>
+      </figure>
+      <aside class="summary ledger" id="refitLedger" aria-label="Price and storage at this width"></aside>
+    </div>
+  </div>
+</section>
+
+<!-- 6 · ROOM: the drawing becomes the room -->
+<section id="room" class="sc-section act act--paper act--after-pin" data-sc-act="flow">
+  <div class="sc-wrap room">
+    <div class="room-copy" data-sc-in data-sc-stagger="70">
+      <h2>Then walk up to it.</h2>
+      <p>The 12 ft wall you just stretched, with crown moulding added, now in 3D. It turns as you scroll and the doors open. On a computer you can drag it round too.</p>
+      <div class="stage-tabs" role="group" aria-label="View of the 12 ft wall">
+        <button type="button" class="on" data-roomview="3d" aria-pressed="true">3D view</button>
+        <button type="button" data-roomview="front" aria-pressed="false">Front drawing</button>
+        <button type="button" data-roomview="plan" aria-pressed="false">Floor plan</button>
+      </div>
+      <a class="lp-link" href="designer.html#eyJ0eXBlIjoicmVhY2giLCJjYWIiOnsibGVmdCI6ZmFsc2UsImJhY2siOnRydWUsInJpZ2h0IjpmYWxzZX0sIndhbGxzIjp7ImJhY2siOnsid2lkdGgiOjE0NCwibW9kdWxlcyI6W3sic3R5bGUiOiIzZ2RyIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiUiJ9LHsic3R5bGUiOiIyaHIiLCJ3IjozMywiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn0seyJzdHlsZSI6IjVzIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiJzaG9lIiwidyI6MzAsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiIyaHIiLCJ3IjozMywiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn1dfSwibGVmdCI6eyJ3aWR0aCI6NzIsIm1vZHVsZXMiOltdfSwicmlnaHQiOnsid2lkdGgiOjcyLCJtb2R1bGVzIjpbXX19LCJjb3JuZXJzIjp7ImxlZnQiOm51bGwsInJpZ2h0IjpudWxsfSwicm9vbSI6eyJ3YWxsIjoid2hpdGUiLCJmbG9vciI6Im9hayIsImRlY29yIjp0cnVlfSwiY3Jvd24iOiJjbGFzc2ljIiwid2FsbFQiOjQuNSwiY2VpbGluZyI6OTYsInNsb3BlIjpudWxsLCJvcGVuaW5ncyI6W10sIm9ic3RhY2xlcyI6W119">Open this wall in the designer</a>
+    </div>
+    <figure class="room-fig" id="roomFig" data-view="3d">
+      <div class="room-layer room-front" id="roomFront"></div>
+      <div class="room-layer room-plan" id="roomPlan"></div>
+      <div class="room-layer room-3d" data-sc-reveal="left" data-sc-reveal-at="0.22 0.5">
+        <img src="img/closet-wall-12ft.jpg" width="1800" height="1200" loading="lazy" alt="The 12 ft reach-in closet in 3D: glass doors over drawers, double hanging at both ends, open shelves and a shoe rack, with crown moulding.">
+        <div class="live3d" id="roomLive" aria-hidden="true"></div>
+      </div>
+    </figure>
+  </div>
+</section>
+
+<!-- 7 · YOUR WALL: the surface hands over a field -->
+<section id="wall" class="act" data-sc-act="pin" data-sc-span="1.2">
+  <div data-sc-stage class="lp-stage lp-stage--close">
+    <form class="yours" id="yours" action="designer.html" novalidate>
+      <h2><label for="yourWidth">How wide is your wall?</label></h2>
+      <div class="yours-field">
+        <input id="yourWidth" type="number" inputmode="decimal" min="24" max="400" step="0.25" value="96" aria-describedby="yourStatus">
+        <span>inches</span>
+      </div>
+      <div class="yours-draw" id="yourDraw" role="img" aria-label="Front drawing of a closet for your wall"></div>
+      <p class="yours-status" id="yourStatus" role="status">Type a width between 24 and 400 inches.</p>
+      <div class="yours-acts">
+        <button class="btn primary">Start designing</button>
+        <span class="hint">Opens the designer with this wall already filled. Change anything there.</span>
+      </div>
+    </form>
+    <p class="samples">Or open a finished one:
+      <a href="designer.html#eyJ0eXBlIjoicmVhY2giLCJjYWIiOnsibGVmdCI6ZmFsc2UsImJhY2siOnRydWUsInJpZ2h0IjpmYWxzZX0sIndhbGxzIjp7ImJhY2siOnsid2lkdGgiOjEwOCwibW9kdWxlcyI6W3sic3R5bGUiOiIzZ2RyIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiIyaHIiLCJ3IjozNiwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn0seyJzdHlsZSI6IjVzIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiJzaG9lIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9XX0sImxlZnQiOnsid2lkdGgiOjcyLCJtb2R1bGVzIjpbXX0sInJpZ2h0Ijp7IndpZHRoIjo3MiwibW9kdWxlcyI6W119fSwiY29ybmVycyI6eyJsZWZ0IjpudWxsLCJyaWdodCI6bnVsbH0sInJvb20iOnsid2FsbCI6ImdyZWlnZSIsImZsb29yIjoid2FsbnV0IiwiZGVjb3IiOnRydWV9LCJjcm93biI6ImNvdmUiLCJ3YWxsVCI6NC41LCJjZWlsaW5nIjo5Niwic2xvcGUiOm51bGwsIm9wZW5pbmdzIjpbXSwib2JzdGFjbGVzIjpbXX0=">a 9 ft reach-in</a>,
+      <a href="designer.html#eyJ0eXBlIjoid2FsayIsImNhYiI6eyJsZWZ0Ijp0cnVlLCJiYWNrIjp0cnVlLCJyaWdodCI6ZmFsc2V9LCJ3YWxscyI6eyJiYWNrIjp7IndpZHRoIjoxMDgsIm1vZHVsZXMiOlt7InN0eWxlIjoiNXMiLCJ3IjoyNCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn0seyJzdHlsZSI6IjJociIsInciOjM2LCJkZXB0aCI6IlMiLCJoaW5nZSI6IkwifSx7InN0eWxlIjoiM2RyIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9XX0sImxlZnQiOnsid2lkdGgiOjkwLCJtb2R1bGVzIjpbeyJzdHlsZSI6InNob2UiLCJ3IjoyNCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn0seyJzdHlsZSI6IjJociIsInciOjMwLCJkZXB0aCI6IlMiLCJoaW5nZSI6IkwifSx7InN0eWxlIjoiZ2xhc3MiLCJ3IjoxOCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn1dfSwicmlnaHQiOnsid2lkdGgiOjkwLCJtb2R1bGVzIjpbXX19LCJjb3JuZXJzIjp7ImxlZnQiOm51bGwsInJpZ2h0IjpudWxsfSwicm9vbSI6eyJ3YWxsIjoic2FnZSIsImZsb29yIjoib2FrIiwiZGVjb3IiOnRydWV9LCJjcm93biI6ImZsYXQiLCJ3YWxsVCI6NC41LCJjZWlsaW5nIjo5Niwic2xvcGUiOm51bGwsIm9wZW5pbmdzIjpbeyJ3YWxsIjoiZnJvbnQiLCJraW5kIjoiZG9vciIsInciOjMwLCJoIjo4MCwic2lsbCI6MCwic3dpbmciOiJvdXQiLCJhdCI6NjB9LHsid2FsbCI6InJpZ2h0Iiwia2luZCI6IndpbmRvdyIsInciOjMwLCJoIjo0MCwic2lsbCI6MzYsImF0IjozMH1dLCJvYnN0YWNsZXMiOltdfQ==">an L-shape walk-in</a>,
+      <a href="designer.html#eyJ0eXBlIjoid2FsayIsImNhYiI6eyJsZWZ0Ijp0cnVlLCJiYWNrIjp0cnVlLCJyaWdodCI6dHJ1ZX0sIndhbGxzIjp7ImJhY2siOnsid2lkdGgiOjEyNiwibW9kdWxlcyI6W3sic3R5bGUiOiIyaHIiLCJ3IjozMCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn0seyJzdHlsZSI6IjVzIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiJzaG9lIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiIzZ2RyIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiUiJ9XX0sImxlZnQiOnsid2lkdGgiOjk2LCJtb2R1bGVzIjpbeyJzdHlsZSI6IjNnZHIiLCJ3IjoyNCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn0seyJzdHlsZSI6IjVzIiwidyI6MzAsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiIyaHIiLCJ3IjoyNCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn1dfSwicmlnaHQiOnsid2lkdGgiOjk2LCJtb2R1bGVzIjpbeyJzdHlsZSI6Im9wZW4iLCJ3IjozMCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn0seyJzdHlsZSI6ImdsYXNzIiwidyI6MjQsImRlcHRoIjoiUyIsImhpbmdlIjoiTCJ9LHsic3R5bGUiOiIyaHIiLCJ3IjoyNCwiZGVwdGgiOiJTIiwiaGluZ2UiOiJMIn1dfX0sImNvcm5lcnMiOnsibGVmdCI6bnVsbCwicmlnaHQiOm51bGx9LCJyb29tIjp7IndhbGwiOiJ3aGl0ZSIsImZsb29yIjoib2FrIiwiZGVjb3IiOnRydWV9LCJjcm93biI6ImNsYXNzaWMiLCJ3YWxsVCI6NC41LCJjZWlsaW5nIjo5Niwic2xvcGUiOm51bGwsIm9wZW5pbmdzIjpbeyJ3YWxsIjoiZnJvbnQiLCJraW5kIjoiZG9vciIsInciOjMyLCJoIjo4MCwic2lsbCI6MCwic3dpbmciOiJpbiIsImF0Ijo0N31dLCJvYnN0YWNsZXMiOltdfQ==">a U-shape walk-in</a>.
+    </p>
+    <footer class="lp-foot">
+      <a class="brand" href="https://artisancabinets.co">artisan.</a>
+      <span>Closet Designer by Artisan Cabinets &middot; <a href="https://artisancabinets.co">artisancabinets.co</a></span>
+    </footer>
+  </div>
+</section>
+
+</main>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script src="vendor/scrollcraft/scrollcraft.js"></script>
+<script type="module" src="js/landing.js"></script>
+</body>
+</html>
