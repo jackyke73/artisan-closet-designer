@@ -3258,9 +3258,9 @@ function printSummary(form) {
   frame.id = "printFrame";
   frame.style.cssText = "position:fixed;width:0;height:0;border:0;right:0;bottom:0";
   frame.srcdoc = `<!doctype html><html><head><title>Artisan closet design${many ? "s" : ""}${form.name ? " · " + esc(form.name) : ""}</title>
-  <link rel="stylesheet" href="${new URL("css/app.css", location.href)}"></head><body class="print">
+  <link rel="stylesheet" href="${document.querySelector('link[href*="css/app.css"]')?.href || new URL("css/app.css", location.href)}"></head><body class="print">
   ${sheets.map((sh, i) => `<section class="sheet${sh.fit ? " fit" : ""}">
-    <header class="print-head"><div class="brand">artisan.</div><div><b>${esc(sh.title)}</b><br>${esc(sh.room)}</div></header>
+    <header class="print-head"><div class="brand">artisan<span>.</span></div><div><b>${esc(sh.title)}</b><br>${esc(sh.room)}</div></header>
     <div class="sheet-body">${sh.body}</div>
     <footer class="tblock"><span><b>Artisan Cabinets</b> · ${!many && docs[0].name ? `${esc(docs[0].name)}` : `Closet design${many ? "s" : ""}`}${form.name ? ` for ${esc(form.name)}` : ""}</span><span>${date}</span><span>Inches · not to scale</span><span>Sheet ${i + 1} of ${sheets.length}</span></footer>
   </section>`).join("")}

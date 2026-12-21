@@ -114,6 +114,23 @@ function woodTexture(vertical, base = "#c9a273") {
   return t;
 }
 
+// Slab Oak is the photo of Artisan's swatch from the catalog (img/3d/slab-oak.jpg), grain running
+// along its height. Loaded the first time a Slab Oak closet is drawn.
+let slabTex = null;
+function slabOak() {
+  if (!slabTex) {
+    slabTex = new THREE.TextureLoader().load(new URL("../img/3d/slab-oak.jpg", import.meta.url).href);
+    slabTex.colorSpace = THREE.SRGBColorSpace;
+    slabTex.wrapS = slabTex.wrapT = THREE.RepeatWrapping;
+    slabTex.anisotropy = 8;
+  }
+  return slabTex;
+}
+
+// One repeat of the wood covers 28" across the grain and 96" along it, about a real panel, so a
+// photo of grain is not squashed onto small parts or stretched over big ones.
+const GRAIN_ACROSS = 28, GRAIN_ALONG = 96;
+
 // false if the object or any parent is hidden (raycasting ignores visibility)
 function shown(o) {
   for (; o; o = o.parent) if (!o.visible) return false;
@@ -192,10 +209,10 @@ export class ClosetScene {
       counter: new THREE.MeshStandardMaterial({ color: "#efece6", roughness: 0.3 }), // the island's countertop: a plain light slab, not something Artisan's list sells
       wall: new THREE.MeshStandardMaterial({ color: "#f3efe8", roughness: 0.95 }),
       ceiling: new THREE.MeshStandardMaterial({ color: "#fbfaf7", roughness: 1 }),
-      select: new THREE.LineBasicMaterial({ color: "#e5322d" }),
+      select: new THREE.LineBasicMaterial({ color: "#ee3c24" }), // Artisan orange
       dimLine: new THREE.LineBasicMaterial({ color: "#1d1d1d", depthTest: false, transparent: true, opacity: 0.85 }),
-      tape: new THREE.LineBasicMaterial({ color: "#e5322d", depthTest: false }),
-      tapeDot: new THREE.MeshBasicMaterial({ color: "#e5322d", depthTest: false }),
+      tape: new THREE.LineBasicMaterial({ color: "#ee3c24", depthTest: false }),
+      tapeDot: new THREE.MeshBasicMaterial({ color: "#ee3c24", depthTest: false }),
       clash: new THREE.MeshBasicMaterial({ color: "#ff2a1f", transparent: true, opacity: 0.32, depthWrite: false, toneMapped: false }),
       clashLine: new THREE.LineBasicMaterial({ color: "#d1150b", toneMapped: false }),
       // sketch mode
@@ -615,6 +632,7 @@ export class ClosetScene {
       }
     }
 
+    if (this.mat.oakV.map) this._grain(); // a wood color (a plain color has no grain to lay)
     this.bounds = { W, D: sideLen, H: Math.max(design.ceiling || 96, H), t: design.wallT || 4.5, walk: layout === "walk" };
     this._buildDims(design, geo, walls);
     const key = `${layout}|${W}|${sideLen}|${this.look}|${custom ? design.shape.pts.join() : ""}`;
@@ -1291,18 +1309,58 @@ export class ClosetScene {
   }
 
   // The cabinet color: wood colors keep a grain, solid colors are plain. Textures are made once per color.
+  // Lay the wood on every cabinet part by where its faces sit in the room, at real size. Parts in
+  // oakV (gables, backs, doors, drawer fronts) run their grain up and down; parts in oakH (shelves,
+  // tops, bottoms, toe kicks, crown) run it along their length. Stacked doors and drawers share one
+  // run of grain, the way matched fronts look.
+  _grain() {
+    const { oakV, oakH } = this.mat;
+    this.root.updateMatrixWorld(true);
+    const toRoot = this.root.matrixWorld.clone().invert();
+    const m = new THREE.Matrix4(), nm = new THREE.Matrix3(), p = new THREE.Vector3(), n = new THREE.Vector3();
+    const box = new THREE.Box3(), size = new THREE.Vector3();
+    this.root.traverse((o) => {
+      if (!o.isMesh || (o.material !== oakV && o.material !== oakH)) return;
+      if (o.geometry.userData.shared) { // a shape other parts use: give this part its own copy
+        o.geometry = o.geometry.clone();
+        delete o.geometry.userData.shared;
+      }
+      const { position: pos, normal: nor } = o.geometry.attributes;
+      if (!pos || !nor) return;
+      let uv = o.geometry.attributes.uv;
+      if (!uv) { uv = new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2); o.geometry.setAttribute("uv", uv); }
+      m.multiplyMatrices(toRoot, o.matrixWorld);
+      nm.getNormalMatrix(m);
+      box.setFromBufferAttribute(pos).applyMatrix4(m).getSize(size);
+      const up = o.material === oakV, longX = size.x >= size.z;
+      for (let i = 0; i < pos.count; i++) {
+        p.fromBufferAttribute(pos, i).applyMatrix4(m);
+        n.fromBufferAttribute(nor, i).applyMatrix3(nm);
+        const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
+        const facesUp = ay >= ax && ay >= az;
+        let u, v; // u across the grain, v along it
+        if (up && !facesUp) { v = p.y; u = az >= ax ? p.x : p.z; }
+        else { v = longX ? p.x : p.z; u = facesUp ? (longX ? p.z : p.x) : p.y; }
+        uv.setXY(i, u / GRAIN_ACROSS, v / GRAIN_ALONG);
+      }
+      uv.needsUpdate = true;
+    });
+  }
+
   _finish(design) {
     const id = design.finish in FINISHES ? design.finish : "oak";
     if (this.finishId === id) return;
     this.finishId = id;
     const f = FINISHES[id];
     this.finishTex ||= {};
-    for (const [key, vertical] of [["oakV", true], ["oakH", false]]) {
+    // _grain lays the wood on each part with the grain along v, so both materials share one
+    // texture: the Slab Oak photo, or a drawn grain for the other wood colors
+    const map = !f.grain ? null : id === "oak" ? slabOak() : (this.finishTex[id] ||= woodTexture(true, f.color));
+    for (const key of ["oakV", "oakH"]) {
       const m = this.mat[key];
-      const map = f.grain ? (this.finishTex[id + key] ||= woodTexture(vertical, f.color)) : null;
       if (m.map !== map) { m.map = map; m.needsUpdate = true; }
       m.color.set(f.grain ? "#ffffff" : f.color);
-      m.roughness = f.grain ? 0.58 : 0.7;
+      m.roughness = f.grain ? (id === "oak" ? 0.53 : 0.58) : 0.7;
     }
   }
 
@@ -1696,7 +1754,7 @@ export class ClosetScene {
     if (look.drawers) {
       const fronts = [[TOE, TOE + 11], [TOE + 11, TOE + 22], [TOE + 22, TOE + DRAWER_ZONE]];
       for (const [y0, y1] of fronts) {
-        this._box(g, oakH, [0.06, w - 0.06], [y0 + 0.06, y1 - 0.06], [d, d + T]);
+        this._box(g, oakV, [0.06, w - 0.06], [y0 + 0.06, y1 - 0.06], [d, d + T]); // vertical grain, as Artisan makes them
         const L = Math.min(12, w * 0.45), yc = (y0 + y1) / 2;
         this._box(g, black, [w / 2 - L / 2, w / 2 + L / 2], [yc - 0.25, yc + 0.25], [d + T + 0.35, d + T + 0.85]);
         this._box(g, black, [w / 2 - L / 2 + 0.5, w / 2 - L / 2 + 1], [yc - 0.25, yc + 0.25], [d + T, d + T + 0.4]);

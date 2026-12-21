@@ -53,7 +53,7 @@ const defaultRoom = () => ({ wall: "white", floor: "oak", decor: true });
 // short pick from Artisan's Betulla door-color catalog (Designer TFL), made to order, priced by Artisan.
 // The swatch colors are read off the catalog's pictures, so they are close, not exact.
 export const FINISHES = {
-  oak: { name: "Slab Oak", code: "", color: "#c39a68", grain: true, stock: true },
+  oak: { name: "Slab Oak", code: "", color: "#d3c9bb", grain: true, stock: true },
   white: { name: "Classic White", code: "W960 ST7", color: "#f3f2ea", grain: false },
   cashmere: { name: "Cashmere Grey", code: "U702 ST9", color: "#d6c8bb", grain: false },
   dust: { name: "Dust Grey", code: "U732 ST9", color: "#7e7e7c", grain: false },

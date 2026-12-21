@@ -3,11 +3,11 @@
   --muted: #625f5b;   /* secondary text: 4.5:1 or better on every background used here */
   --line: #e4e0da;
   --field: #8a857d;   /* the outline of a text field or drop-down: 3:1 or better on white */
-  --bg: #faf9f7;
+  --bg: #f4f1e9;      /* the owner's ivory */
   --panel: #ffffff;
-  --red: #e5322d;      /* brand red: large type, lines and marks */
-  --red-ink: #c4231f;  /* the same red, deep enough for small text and for white text on it */
-  --oak: #c9a273;
+  --red: #ee3c24;      /* Artisan's electric orange, from the building sign: large type, lines and marks */
+  --red-ink: #cc2f17;  /* the same orange, deep enough for small text and for white text on it */
+  --oak: #a59082;      /* the owner's taupe, for the little room drawings and the storage meter */
   --radius: 10px;
   font-family: "Poppins", system-ui, sans-serif;
   color: var(--ink);
@@ -26,7 +26,9 @@ h2, h3 { margin: 0; }
   height: 60px; display: flex; align-items: center; gap: 16px; padding: 0 20px;
   background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5;
 }
-.brand { font-weight: 700; font-size: 26px; letter-spacing: -0.04em; color: var(--ink); text-decoration: none; }
+/* the wordmark as on the building sign: Montserrat ExtraBold, black, with the period in orange */
+.brand { font-family: "Montserrat", "Poppins", system-ui, sans-serif; font-weight: 800; font-size: 25px; letter-spacing: -0.02em; color: var(--ink); text-decoration: none; }
+.brand span { color: var(--red); }
 .product { text-decoration: none; font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--red-ink); font-weight: 500; padding-top: 6px; }
 .top-total { margin-left: auto; color: var(--muted); font-size: 13px; }
 .top-total b { color: var(--ink); font-size: 18px; margin-left: 6px; }
