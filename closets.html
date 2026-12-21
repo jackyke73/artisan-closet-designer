@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <title>Artisan closets · Slab Oak, built better</title>
 <meta name="description" content="Modular Artisan closets in Slab Oak: 3/4 inch plywood, solid wood dovetail drawers, clean side panels and soft-close hardware.">
@@ -11,136 +11,191 @@
   document.documentElement.classList.add("js");
   setTimeout(function () { if (!window.closetsReady) document.documentElement.classList.remove("js"); }, 3000);
 </script>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23141414'/><circle cx='22' cy='21' r='3.2' fill='%23e5322d'/><path d='M8 21V11h6v10' fill='none' stroke='%23fff' stroke-width='2.4'/></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2338281F'/><circle cx='22' cy='21' r='3.2' fill='%23C4A484'/><path d='M8 21V11h6v10' fill='none' stroke='%23fff' stroke-width='2.4'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<noscript><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
-<link rel="preload" as="image" href="img/closets/modules.jpg">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="preload" as="image" href="img/3d/c02-2hr.webp">
 <link rel="stylesheet" href="css/closets.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
 </head>
 <body>
 
-<header class="nav">
-  <div class="wrap">
-    <a class="brand" href="https://artisancabinets.co">artisan.</a>
-    <a class="eyebrow product" href="#top">Closets</a>
-    <nav aria-label="On this page">
-      <a href="#built">Built better</a>
+<header class="nav on-hero">
+  <div class="wrap nav-row">
+    <nav class="nav-left" aria-label="On this page">
+      <a class="here" href="#top" aria-current="page">Closets</a>
+      <a href="#built">Craft</a>
       <a href="#system">The system</a>
       <a href="#finish">Slab Oak</a>
-      <a href="#designer">Designer</a>
     </nav>
-    <a class="btn sm" href="designer.html">Design yours</a>
+    <a class="brand" href="https://artisancabinets.co" aria-label="Artisan Cabinets home">artisan<span>.</span></a>
+    <div class="nav-right">
+      <a class="nav-link" href="#designer">Designer</a>
+      <a class="pill" href="designer.html">Design yours</a>
+    </div>
   </div>
 </header>
 
 <main id="top">
 
-<section class="hero">
-  <div class="wrap">
-    <p class="eyebrow">Artisan closets · Slab Oak, in stock</p>
-    <h1>Modular closets, <em>built better.</em></h1>
-    <div class="hero-row">
-      <p class="lede">Every Artisan closet is a Slab Oak box built from 3/4&quot; plywood, with solid wood dovetail drawers and clean side panels. Mix and match modules for a reach-in, a walk-in or a whole wall.</p>
-      <div class="hero-actions">
-        <a class="btn" href="#built">See how it&rsquo;s built</a>
-        <a class="arrow" href="#designer">Design yours online</a>
-      </div>
+<section class="show" data-sc-act="flow" aria-roledescription="carousel" aria-label="Artisan closet modules in 3D">
+  <figure class="stage" id="stage" data-sc-parallax="0.9">
+    <img class="stage-still" src="img/3d/c02-2hr.webp" width="453" height="1100" alt="A Slab Oak closet module with two hanging rods." fetchpriority="high">
+  </figure>
+
+  <div class="show-text wrap">
+    <p class="kicker" id="slideKicker">Hanging</p>
+    <h1 id="slideTitle">Room for every coat.</h1>
+    <p class="show-lede" id="slideText">Single or double rods, with shelves and drawers around them. Every module is Slab Oak, 3/4&quot; plywood all round.</p>
+    <div class="show-actions">
+      <a class="pill white" href="designer.html">Design yours</a>
+      <a class="line-link" href="#built">See how it&rsquo;s built</a>
     </div>
-    <figure class="hero-pic">
-      <img src="img/closets/modules.jpg" width="2200" height="1045" alt="Six Artisan closet modules in Slab Oak: open shelves, double hanging, a glass door, a shoe rack, two doors and drawers, and a glass door over drawers." fetchpriority="high">
-    </figure>
+  </div>
+
+  <div class="show-foot wrap">
+    <button type="button" class="next-card" id="nextCard">
+      <img id="nextThumb" src="img/3d/c07-3gdr.webp" width="399" height="1100" alt="">
+      <span class="next-words">
+        <small>Up next</small>
+        <strong id="nextName">Drawers</strong>
+        <span class="next-line"><i id="nextFill"></i></span>
+      </span>
+    </button>
+    <div class="show-ctrl">
+      <p class="show-count"><span id="slideNo">01</span> / <span id="slideOf">04</span></p>
+      <button type="button" class="round" id="prev" aria-label="Previous closet">&#8592;</button>
+      <button type="button" class="round" id="pause" aria-label="Pause" aria-pressed="false"><span class="pz"></span></button>
+      <button type="button" class="round" id="next" aria-label="Next closet">&#8594;</button>
+    </div>
+  </div>
+  <p class="stage-hint" aria-hidden="true">Drag to turn</p>
+</section>
+
+<section class="intro" id="intro" data-sc-act="pin" data-sc-span="1.6" aria-label="About Artisan closets">
+  <div class="intro-stage" data-sc-stage>
+    <div class="wrap">
+      <p class="kicker">Artisan closets &middot; Slab Oak, in stock</p>
+      <p class="statement" id="statement">Every Artisan closet is a Slab Oak box built from <em>3/4&quot; plywood</em>, with solid wood dovetail drawers and clean side panels.</p>
+      <p class="intro-sub" data-sc-cue="0.72 1 0.5 0">Mix and match modules for a reach-in, a walk-in or a whole wall.</p>
+    </div>
   </div>
 </section>
 
 <section class="built" id="built" aria-labelledby="builtTitle">
   <div class="wrap">
-    <div class="head reveal">
-      <p class="eyebrow">Built better</p>
-      <h2 id="builtTitle">The parts you open every day are the parts we build best.</h2>
+    <div class="sec-head" data-sc-in>
+      <p class="kicker">Craft</p>
+      <h2 id="builtTitle">The parts you open every day are the parts <em>we build best.</em></h2>
     </div>
 
-    <div class="trio">
-      <article class="card reveal">
-        <figure class="card-pic"><img src="img/closets/dovetail.jpg" width="638" height="931" loading="lazy" alt="Close-up of a dovetailed birch drawer corner."></figure>
-        <div class="card-text">
-          <h3>Solid wood dovetail drawers</h3>
-          <p>Drawer boxes have 5/8&quot; dovetail birch sides and a 3/8&quot; plywood bottom.</p>
-        </div>
+    <div class="trio" data-sc-in data-sc-stagger="140">
+      <article class="feat">
+        <figure class="feat-pic"><img src="img/3d/x-drawer-box.webp" width="1200" height="896" loading="lazy" alt="A solid wood drawer box with dovetailed corners."></figure>
+        <p class="num">01</p>
+        <h3>Solid wood dovetail drawers</h3>
+        <p>Drawer boxes have 5/8&quot; dovetail birch sides and a 3/8&quot; plywood bottom.</p>
       </article>
-      <article class="card reveal">
-        <figure class="card-pic plies" aria-hidden="true">
-          <svg viewBox="0 0 300 220">
-            <rect x="0" y="0" width="300" height="220" fill="#efe7da"/>
-            <g id="plyEdge"></g>
-          </svg>
-          <span class="tag">Drawing</span>
-        </figure>
-        <div class="card-text">
-          <h3>3/4&quot; plywood core</h3>
-          <p>Strong plywood construction. All sides, including the back panel and the shelves, are 3/4&quot; thick plywood.</p>
-        </div>
+      <article class="feat">
+        <figure class="feat-pic"><img src="img/3d/x-ply-edge.webp" width="1200" height="615" loading="lazy" alt="Offcuts of 3/4 inch plywood showing the layers on the cut edge."></figure>
+        <p class="num">02</p>
+        <h3>3/4&quot; plywood core</h3>
+        <p>Strong plywood construction. All sides, including the back panel and the shelves, are 3/4&quot; thick plywood.</p>
       </article>
-      <article class="card reveal">
-        <figure class="card-pic holes" aria-hidden="true">
-          <div class="panel-pair">
-            <div><svg viewBox="0 0 80 300"><rect x="8" y="4" width="64" height="292" rx="2" fill="#e9dfd0" stroke="#c9b8a0"/><g id="lineBored" fill="#8a7458"></g></svg><span>Full line boring</span></div>
-            <div><svg viewBox="0 0 80 300"><rect x="8" y="4" width="64" height="292" rx="2" fill="#dcc39f" stroke="#b79a73"/><g fill="#6b5235"><circle cx="22" cy="140" r="2.6"/><circle cx="22" cy="150" r="2.6"/><circle cx="22" cy="160" r="2.6"/><circle cx="58" cy="140" r="2.6"/><circle cx="58" cy="150" r="2.6"/><circle cx="58" cy="160" r="2.6"/></g></svg><span>Artisan</span></div>
-          </div>
-          <span class="tag">Drawing</span>
-        </figure>
-        <div class="card-text">
-          <h3>Minimum pre-drilled shelf holes</h3>
-          <p>No full line-boring holes, so the panels look clean. Adjustable shelves use limited holes: lower, centre and upper at each support row.</p>
-        </div>
+      <article class="feat">
+        <figure class="feat-pic holes"><img src="img/3d/x-holes.webp" width="591" height="1100" loading="lazy" alt="Two side panels: one drilled the full height, and an Artisan panel with only three holes at each shelf row."><span class="hole-tag l">Full line boring</span><span class="hole-tag r">Artisan</span></figure>
+        <p class="num">03</p>
+        <h3>Minimum pre-drilled shelf holes</h3>
+        <p>No full line-boring holes, so the panels look clean. Adjustable shelves use limited holes: lower, centre and upper at each support row.</p>
       </article>
     </div>
 
-    <div class="more reveal">
-      <figure class="more-pic"><img src="img/closets/drawers.jpg" width="1100" height="1432" loading="lazy" alt="Three open Artisan drawers in a Slab Oak walk-in closet, showing dovetailed corners and undermount glides."></figure>
-      <ol class="more-list">
-        <li><b>Solid dovetail roll-out trays</b><span>For the deep (23.75&quot;) closets, built like the drawers, with spacers so they clear the hinges when opening.</span></li>
-        <li><b>Soft-close undermount glides</b><span>6-way adjustable, so drawers and trays run smooth and sit square.</span></li>
-        <li><b>Soft-close hinges</b><span>Doors close quietly and gently, every time.</span></li>
-        <li><b>Sold by parts</b><span>Closet modules are sold per component, so they are easy to load and unload.</span></li>
-        <li><b>Optional LED lights</b><span>Strips and transformers are sold separately. Side panels can be routed for an LED channel on site or in our shop.</span></li>
+    <div class="more" data-sc-act="flow">
+      <figure class="more-pic" id="morePic" data-sc-reveal="up" data-sc-reveal-at="0.08 0.42"><img src="img/3d/x-roll-outs.webp" width="594" height="1100" loading="lazy" alt="Roll-out trays pulled out of a deep Slab Oak closet with its doors open."></figure>
+      <ol class="more-list" data-sc-in data-sc-stagger="90">
+        <li data-pic="img/3d/x-roll-outs.webp"><span class="num">04</span><div><h3>Solid dovetail roll-out trays</h3><p>For the deep (23.75&quot;) closets, built like the drawers, with spacers so they clear the hinges when opening.</p></div></li>
+        <li data-pic="img/3d/x-drawers-open.webp"><span class="num">05</span><div><h3>Soft-close undermount glides</h3><p>6-way adjustable, so drawers and trays run smooth and sit square.</p></div></li>
+        <li data-pic="img/3d/c04-door-open.webp"><span class="num">06</span><div><h3>Soft-close hinges</h3><p>Doors close quietly and gently, every time.</p></div></li>
+        <li data-pic="img/3d/x-slab-panels.webp"><span class="num">07</span><div><h3>Sold by parts</h3><p>Closet modules are sold per component, so they are easy to load and unload.</p></div></li>
+        <li><span class="num">08</span><div><h3>Optional LED lights</h3><p>Strips and transformers are sold separately. Side panels can be routed for an LED channel on site or in our shop.</p></div></li>
       </ol>
     </div>
   </div>
 </section>
 
-<section class="system" id="system" aria-labelledby="systemTitle">
-  <div class="wrap">
-    <div class="head reveal">
-      <p class="eyebrow">The system</p>
-      <h2 id="systemTitle">Build it module by module.</h2>
-      <p class="lede">Every closet starts with the same Slab Oak module. Choose a width and a depth, add what goes inside, then place modules side by side and turn the corner.</p>
+<section class="assemble" id="system" data-sc-act="pin" data-sc-span="3.2" aria-labelledby="systemTitle">
+  <div class="assemble-stage" data-sc-stage>
+    <figure class="assemble-3d" id="buildStage" aria-hidden="true">
+      <img class="stage-still" src="img/3d/c07-3gdrhr.webp" width="491" height="1100" loading="lazy" alt="">
+    </figure>
+    <div class="assemble-copy wrap">
+      <p class="kicker">The system</p>
+      <h2 id="systemTitle">Build it <em>module by module.</em></h2>
+      <ol class="steps">
+        <li data-sc-cue="-0.2 0.27 0 0.25"><span class="num">01</span>Choose a width and a depth.</li>
+        <li data-sc-cue="0.25 0.52"><span class="num">02</span>Add what goes inside.</li>
+        <li data-sc-cue="0.5 0.78"><span class="num">03</span>Place modules side by side.</li>
+        <li data-sc-cue="0.76 1.2 0.15 0"><span class="num">04</span>Soft-close doors, dovetail drawers.</li>
+      </ol>
     </div>
-    <dl class="stats reveal">
-      <div><dt>8</dt><dd>widths, 15&quot; to 36&quot;</dd></div>
-      <div><dt>2</dt><dd>depths, 15&quot; and 23.75&quot;</dd></div>
-      <div><dt>90&quot;</dt><dd>tall, flush toe kick</dd></div>
+    <div class="assemble-bar wrap" aria-hidden="true"><i></i></div>
+    <p class="stage-hint" aria-hidden="true">Drag to turn</p>
+  </div>
+</section>
+
+<section class="system" aria-label="Module sizes">
+  <div class="wrap">
+    <p class="sec-lede" data-sc-in>Every closet starts with the same Slab Oak module. Choose a width and a depth, add what goes inside, then place modules side by side and turn the corner.</p>
+    <dl class="stats" data-sc-in data-sc-stagger="110">
+      <div><dt><span data-sc-count="0 8">8</span></dt><dd>widths, 15&quot; to 36&quot;</dd></div>
+      <div><dt><span data-sc-count="0 2">2</span></dt><dd>depths, 15&quot; and 23.75&quot;</dd></div>
+      <div><dt><span data-sc-count="0 90">90</span>&quot;</dt><dd>tall, flush toe kick</dd></div>
       <div><dt>3/4&quot;</dt><dd>panels, shelves and back</dd></div>
     </dl>
-    <ul class="modules">
-      <li class="reveal"><img src="img/closets/hanging.jpg" width="460" height="1100" loading="lazy" alt=""><h3>Hanging</h3><p>Single or double rod, with shelves and drawers around it.</p></li>
-      <li class="reveal"><img src="img/closets/shelving.jpg" width="465" height="1022" loading="lazy" alt=""><h3>Shelving</h3><p>Fixed top shelf plus adjustable shelves in 3/4&quot; Slab Oak.</p></li>
-      <li class="reveal"><img src="img/closets/drawers-module.jpg" width="403" height="1032" loading="lazy" alt=""><h3>Drawers</h3><p>Three-drawer stacks under shelves or hanging.</p></li>
-      <li class="reveal"><img src="img/closets/doors.jpg" width="369" height="1030" loading="lazy" alt=""><h3>Doors</h3><p>Solid or black-framed glass doors, one or two per module.</p></li>
-      <li class="reveal"><img src="img/closets/shoe-rack.jpg" width="407" height="877" loading="lazy" alt=""><h3>Shoe rack</h3><p>Angled shoe shelves built into a standard module.</p></li>
-      <li class="reveal"><img src="img/closets/corner.jpg" width="518" height="1100" loading="lazy" alt=""><h3>Corner</h3><p>Easy-reach corner modules turn the corner without losing space.</p></li>
+  </div>
+</section>
+
+<section class="rail-sec" id="collection" data-sc-act="pan" data-sc-span="4.6" aria-labelledby="railTitle">
+  <div class="rail-stage" data-sc-stage>
+    <div class="wrap rail-head">
+      <p class="kicker">The collection &middot; catalog 01 to 09</p>
+      <h2 id="railTitle">Every closet, <em>in 3D.</em></h2>
+    </div>
+    <ul class="modules" data-sc-pan="0">
+      <li><figure><img src="img/3d/c01-open.webp" width="396" height="1100" loading="lazy" alt="Standard module"></figure><span class="num">Catalog 01</span><h3>Standard module</h3><p class="code">C2490</p><p>Comes with 1 shelf. 8 widths, 2 depths.</p></li>
+      <li><figure><img src="img/3d/c02-2hr.webp" width="453" height="1100" loading="lazy" alt="Double hanging"></figure><span class="num">Catalog 02</span><h3>Double hanging</h3><p class="code">C3090-2HR</p><p>Two rods, 24&quot; to 36&quot; wide.</p></li>
+      <li><figure><img src="img/3d/c02-1lhr.webp" width="454" height="1100" loading="lazy" alt="Long hanging"></figure><span class="num">Catalog 02</span><h3>Long hanging</h3><p class="code">C3090-1LHR</p><p>One full-length rod, 24&quot; to 36&quot; wide.</p></li>
+      <li><figure><img src="img/3d/c02-er-2hr.webp" width="963" height="1100" loading="lazy" alt="Corner hanging"></figure><span class="num">Catalog 02</span><h3>Corner hanging</h3><p class="code">ER3690-2HR</p><p>An easy-reach corner with two rods.</p></li>
+      <li><figure><img src="img/3d/c03-5s.webp" width="396" height="1100" loading="lazy" alt="Open shelving"></figure><span class="num">Catalog 03</span><h3>Open shelving</h3><p class="code">C2490-5S</p><p>Fixed top shelf plus 4 adjustable shelves.</p></li>
+      <li><figure><img src="img/3d/c03-er-5s.webp" width="891" height="1100" loading="lazy" alt="Corner shelves"></figure><span class="num">Catalog 03</span><h3>Corner shelves</h3><p class="code">ER3090-5S</p><p>Shelves that turn the corner.</p></li>
+      <li class="opens"><figure><img src="img/3d/c04-door.webp" width="457" height="1100" loading="lazy" alt="Solid doors"><img class="open-pic" src="img/3d/c04-door-open.webp" width="541" height="1100" loading="lazy" alt=""></figure><span class="num">Catalog 04</span><h3>Solid doors</h3><p class="code">C3090-2D</p><p>Slab Oak doors over 4 shelves.</p></li>
+      <li class="opens"><figure><img src="img/3d/c04-door2hr.webp" width="547" height="1100" loading="lazy" alt="Doors with hanging"><img class="open-pic" src="img/3d/c04-door2hr-open.webp" width="644" height="1100" loading="lazy" alt=""></figure><span class="num">Catalog 04</span><h3>Doors with hanging</h3><p class="code">C3690D-2D2HR</p><p>23.75&quot; deep, two rods behind solid doors.</p></li>
+      <li class="opens"><figure><img src="img/3d/c04-er-2d2hr.webp" width="1009" height="1100" loading="lazy" alt="Corner with doors"><img class="open-pic" src="img/3d/c04-er-2d2hr-open.webp" width="1013" height="1100" loading="lazy" alt=""></figure><span class="num">Catalog 04</span><h3>Corner with doors</h3><p class="code">ER4290-2D2HR</p><p>A 42&quot; x 42&quot; corner, hanging behind a door.</p></li>
+      <li class="opens"><figure><img src="img/3d/c05-glass.webp" width="399" height="1100" loading="lazy" alt="Glass doors"><img class="open-pic" src="img/3d/c05-glass-open.webp" width="563" height="1100" loading="lazy" alt=""></figure><span class="num">Catalog 05</span><h3>Glass doors</h3><p class="code">C2490-1GD</p><p>A black-framed glass door over 4 shelves.</p></li>
+      <li class="opens"><figure><img src="img/3d/c05-glasshr.webp" width="491" height="1100" loading="lazy" alt="Glass with hanging"><img class="open-pic" src="img/3d/c05-glasshr-open.webp" width="575" height="1100" loading="lazy" alt=""></figure><span class="num">Catalog 05</span><h3>Glass with hanging</h3><p class="code">C3090D-2GD2HR</p><p>23.75&quot; deep, two rods behind glass.</p></li>
+      <li class="opens"><figure><img src="img/3d/c06-3dr.webp" width="399" height="1100" loading="lazy" alt="Door over drawers"><img class="open-pic" src="img/3d/c06-3dr-open.webp" width="562" height="1100" loading="lazy" alt=""></figure><span class="num">Catalog 06</span><h3>Door over drawers</h3><p class="code">C2490-3DR</p><p>A Slab Oak door over 3 dovetail drawers.</p></li>
+      <li class="opens"><figure><img src="img/3d/c07-3gdr.webp" width="399" height="1100" loading="lazy" alt="Glass over drawers"><img class="open-pic" src="img/3d/c07-3gdr-open.webp" width="563" height="1100" loading="lazy" alt=""></figure><span class="num">Catalog 07</span><h3>Glass over drawers</h3><p class="code">C2490-3GDR</p><p>Black-framed glass over 3 dovetail drawers.</p></li>
+      <li class="opens"><figure><img src="img/3d/c07-3gdrhr.webp" width="491" height="1100" loading="lazy" alt="Glass, hanging, drawers"><img class="open-pic" src="img/3d/c07-3gdrhr-open.webp" width="569" height="1100" loading="lazy" alt=""></figure><span class="num">Catalog 07</span><h3>Glass, hanging, drawers</h3><p class="code">C3090D-3GDR-1HR</p><p>A rod behind glass, 3 drawers below.</p></li>
+      <li><figure><img src="img/3d/c08-shoe.webp" width="396" height="1100" loading="lazy" alt="Shoe rack"></figure><span class="num">Catalog 08</span><h3>Shoe rack</h3><p class="code">C2490 + SR24</p><p>Angled shoe shelves for 15&quot; deep closets.</p></li>
+      <li class="opens"><figure><img src="img/3d/c09-hamper.webp" width="374" height="1100" loading="lazy" alt="Hamper closet"><img class="open-pic" src="img/3d/c09-hamper-open.webp" width="445" height="1100" loading="lazy" alt=""></figure><span class="num">Catalog 09</span><h3>Hamper closet</h3><p class="code">C1890D-HMP</p><p>A pull-out hamper behind a lower door, shelves on top.</p></li>
+      <li class="opens"><figure><img src="img/3d/c09-hamper-1hr.webp" width="374" height="1100" loading="lazy" alt="Hamper with hanging"><img class="open-pic" src="img/3d/c09-hamper-1hr-open.webp" width="445" height="1100" loading="lazy" alt=""></figure><span class="num">Catalog 09</span><h3>Hamper with hanging</h3><p class="code">C1890D-HMP-1HR</p><p>A pull-out hamper with one rod above.</p></li>
     </ul>
   </div>
 </section>
 
-<section class="finish" id="finish" aria-labelledby="finishTitle">
+<section class="finish" id="finish" data-sc-act="flow" aria-labelledby="finishTitle">
   <div class="wrap finish-grid">
-    <figure class="finish-pic reveal"><img src="img/closets/slab-oak.jpg" width="615" height="2100" loading="lazy" alt="A Slab Oak panel: light oak with a straight, quiet grain."></figure>
-    <div class="reveal">
-      <p class="eyebrow">In stock</p>
-      <h2 id="finishTitle">Slab Oak. One warm finish, inside and out.</h2>
-      <p class="lede">A light oak with a straight, quiet grain that pairs with black hardware, black-framed glass and warm metals alike. Because every part is in stock in one finish, modules mix and match freely and orders move fast.</p>
+    <figure class="finish-pic" data-sc-reveal="up" data-sc-reveal-at="0.05 0.4"><img src="img/3d/x-slab-panels.webp" width="582" height="1100" loading="lazy" alt="Three Slab Oak panels: light oak with a straight, quiet grain." data-sc-parallax="-1.2"></figure>
+    <div class="finish-text" data-sc-in>
+      <p class="kicker">In stock</p>
+      <h2 id="finishTitle">Slab Oak. <em>One warm finish,</em> inside and out.</h2>
+      <p class="sec-lede">A light oak with a straight, quiet grain that pairs with black hardware, black-framed glass and warm metals alike. Because every part is in stock in one finish, modules mix and match freely and orders move fast.</p>
       <ul class="chips">
         <li>3/4&quot; Slab Oak plywood</li><li>Slab Oak doors and drawer fronts</li><li>Fillers to match</li><li>Black-framed glass doors</li>
       </ul>
@@ -148,30 +203,31 @@
   </div>
 </section>
 
-<section class="designer" id="designer" aria-labelledby="designerTitle">
-  <div class="wrap designer-band reveal">
-    <figure class="designer-pic"><img src="img/designer-screen.jpg" width="2000" height="1250" loading="lazy" alt="The Artisan closet designer: a walk-in closet in 3D with a priced list of its modules."></figure>
-    <div>
-      <p class="eyebrow">Online closet designer</p>
-      <h2 id="designerTitle">Plan yours in 3D, with the price as you go.</h2>
-      <p class="lede">Measure your room, drop in these modules wall by wall and send the design to us for a confirmed quote.</p>
-      <div class="hero-actions">
-        <a class="btn" href="designer.html">Start designing</a>
-        <a class="arrow" href="index.html">Learn more about the designer</a>
+<section class="designer" id="designer" data-sc-act="flow" aria-labelledby="designerTitle">
+  <div class="wrap designer-grid">
+    <div class="designer-text" data-sc-in>
+      <p class="kicker">Online closet designer</p>
+      <h2 id="designerTitle">Plan yours in 3D, <em>with the price as you go.</em></h2>
+      <p class="sec-lede">Measure your room, drop in these modules wall by wall and send the design to us for a confirmed quote.</p>
+      <div class="show-actions">
+        <a class="pill solid" href="designer.html">Start designing</a>
+        <a class="line-link" href="index.html">Learn more about the designer</a>
       </div>
     </div>
+    <figure class="designer-pic" data-sc-reveal="iris" data-sc-reveal-at="0.1 0.5" data-sc-tilt="3"><img src="img/designer-screen.jpg" width="2000" height="1250" loading="lazy" alt="The Artisan closet designer: a walk-in closet in 3D with a priced list of its modules."></figure>
   </div>
 </section>
 
 </main>
 
 <footer class="foot">
-  <div class="wrap">
-    <a class="brand" href="https://artisancabinets.co">artisan.</a>
-    <p>Artisan Cabinets &middot; <a href="https://artisancabinets.co">artisancabinets.co</a> &middot; <a href="mailto:sales@artisancabinets.co">sales@artisancabinets.co</a> &middot; <a href="tel:6263716861">626-371-6861</a></p>
+  <div class="wrap foot-row">
+    <a class="brand" href="https://artisancabinets.co">artisan<span>.</span></a>
+    <p><a href="https://artisancabinets.co">artisancabinets.co</a> <i>&middot;</i> <a href="mailto:sales@artisancabinets.co">sales@artisancabinets.co</a> <i>&middot;</i> <a href="tel:6263716861">626-371-6861</a></p>
   </div>
 </footer>
 
-<script src="js/closets.js"></script>
+<script src="vendor/scrollcraft/scrollcraft.js"></script>
+<script type="module" src="js/closets.js"></script>
 </body>
 </html>
