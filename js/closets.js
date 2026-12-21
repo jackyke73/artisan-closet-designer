@@ -19,7 +19,7 @@ const SLIDES = [
     text: "Single or double rods, with shelves and drawers around them. Every module is Slab Oak, 3/4\" plywood all round.",
     modules: [{ style: "2hr", w: 30 }, { style: "1lhr", w: 24 }],
     thumb: "img/3d/c02-2hr.webp",
-    bg: "#a8978a",
+    bg: "#9b948e",
   },
   {
     kicker: "Drawers",
@@ -28,7 +28,7 @@ const SLIDES = [
     modules: [{ style: "3dr", w: 24 }, { style: "3gdr", w: 24 }],
     open: true,
     thumb: "img/3d/c07-3gdr.webp",
-    bg: "#9a9888",
+    bg: "#a59082",
   },
   {
     kicker: "Doors",
@@ -36,7 +36,7 @@ const SLIDES = [
     text: "Solid Slab Oak doors or black-framed glass, one or two per module, on soft-close hinges.",
     modules: [{ style: "glass", w: 24 }, { style: "door", w: 30 }],
     thumb: "img/3d/c05-glass.webp",
-    bg: "#a98f7f",
+    bg: "#9b948e",
   },
   {
     kicker: "Shoes & shelves",
@@ -44,7 +44,7 @@ const SLIDES = [
     text: "Angled shoe shelves built into a standard module, next to adjustable shelves. Minimum shelf holes keep the side panels clean.",
     modules: [{ style: "shoe", w: 24 }, { style: "5s", w: 24 }],
     thumb: "img/3d/c08-shoe.webp",
-    bg: "#9d958d",
+    bg: "#a59082",
   },
 ];
 

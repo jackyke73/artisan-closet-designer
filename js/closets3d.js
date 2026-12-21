@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { ClosetScene } from "./scene.js";
 import { defaultDesign } from "./design.js";
+import { TOE } from "./catalog.js";
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const SWAP_MS = 1500;   // the spin from one closet to the next
@@ -26,18 +27,64 @@ function closetOf(modules) {
 const slab = new THREE.TextureLoader().load(new URL("../img/3d/slab-oak.jpg", import.meta.url).href);
 slab.colorSpace = THREE.SRGBColorSpace;
 slab.anisotropy = 8;
-const slabAcross = slab.clone();
-slabAcross.center.set(0.5, 0.5);
-slabAcross.rotation = Math.PI / 2;
+slab.wrapS = slab.wrapT = THREE.RepeatWrapping;
 function wearSlabOak(s) {
-  for (const [key, map] of [["oakV", slab], ["oakH", slabAcross]]) {
+  for (const key of ["oakV", "oakH"]) {
     const m = s.mat[key];
-    if (m.map === map) continue;
-    m.map = map;
+    if (m.map === slab) continue;
+    m.map = slab;
     m.color.set("#ffffff");
     m.roughness = 0.53;
     m.needsUpdate = true;
   }
+}
+
+// The designer stretches its wood once over each face, which squashes a photo of real grain. Here
+// the swatch is laid on at real size instead (28" across, 96" along the grain, as in the GLB
+// library), by where each face sits in the closet. Grain runs up and down on gables, backs, doors
+// and drawer fronts (the owner asked for vertical grain on drawers), and lengthwise on shelves,
+// tops, bottoms and the toe kick. Stacked drawers and doors share one run of grain.
+const ACROSS = 28, ALONG = 96;
+function slabGrain(s) {
+  s.root.updateMatrixWorld(true);
+  const toRoot = s.root.matrixWorld.clone().invert();
+  const oak = new Set([s.mat.oakV, s.mat.oakH]);
+  const uses = new Map();
+  s.root.traverse((o) => { if (o.isMesh && oak.has(o.material)) uses.set(o.geometry, (uses.get(o.geometry) || 0) + 1); });
+  const m = new THREE.Matrix4(), nm = new THREE.Matrix3(), p = new THREE.Vector3(), n = new THREE.Vector3();
+  const box = new THREE.Box3(), size = new THREE.Vector3();
+  s.root.traverse((o) => {
+    if (!o.isMesh || !oak.has(o.material)) return;
+    if (uses.get(o.geometry) > 1) o.geometry = o.geometry.clone(); // never re-grain a shared shape
+    const { position: pos, normal: nor } = o.geometry.attributes;
+    if (!pos || !nor) return;
+    let uv = o.geometry.attributes.uv;
+    if (!uv) { uv = new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2); o.geometry.setAttribute("uv", uv); }
+    m.multiplyMatrices(toRoot, o.matrixWorld);
+    nm.getNormalMatrix(m);
+    box.setFromBufferAttribute(pos).applyMatrix4(m).getSize(size);
+    const flat = size.y < Math.min(size.x, size.z) || box.max.y <= TOE + 0.01;
+    const longX = size.x >= size.z;
+    for (let i = 0; i < pos.count; i++) {
+      p.fromBufferAttribute(pos, i).applyMatrix4(m);
+      n.fromBufferAttribute(nor, i).applyMatrix3(nm);
+      const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
+      const facesUp = ay >= ax && ay >= az;
+      let u, v; // u across the grain, v along it
+      if (flat) {
+        v = longX ? p.x : p.z;
+        u = facesUp ? (longX ? p.z : p.x) : p.y;
+      } else if (facesUp) {
+        v = longX ? p.x : p.z;
+        u = longX ? p.z : p.x;
+      } else {
+        v = p.y;
+        u = az >= ax ? p.x : p.z;
+      }
+      uv.setXY(i, u / ACROSS, v / ALONG);
+    }
+    uv.needsUpdate = true;
+  });
 }
 
 // A studio around the designer's 3D view: the room goes, the closet stands on a soft shadow in
@@ -68,6 +115,7 @@ function studio(stage) {
       cabinets[o.userData.pick.index] = o;
     }
     s.root.traverse((o) => { delete o.userData.pick; if (o.isMesh) o.castShadow = true; });
+    slabGrain(s);
     // measured standing still: not turned, not shrunk, not moved by the last closet's centring
     pivot.updateMatrix();
     const held = pivot.matrix.clone();
@@ -217,7 +265,7 @@ export function mountBuild({ stage, design, progress }) {
   const st = studio(stage);
   const { s, pivot } = st;
   st.setMargin(1.28);
-  s.scene.background.set("#f5f1e8");
+  s.scene.background.set("#f4f1e9"); // the page's ivory behind this scene
   const bgColor = s.scene.background.clone();
   let open = false;
   let cabinets = st.build(design, { doorsOpen: open });
