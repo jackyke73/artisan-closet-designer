@@ -24,7 +24,11 @@ function closetOf(modules) {
 // A studio around the designer's 3D view: the room goes, the closet stands on a soft shadow in
 // front of a plain color, and the camera stays in front of it.
 function studio(stage) {
-  const s = new ClosetScene(stage);
+  // Its own box inside the stage: hiding that box (off screen) stops the 3D view from drawing.
+  const host = document.createElement("div");
+  host.className = "stage-host";
+  stage.appendChild(host);
+  const s = new ClosetScene(host);
   s.controls.enabled = false; // the page turns the closet itself; the camera stays put
   s.renderer.domElement.style.touchAction = "pan-y"; // a sideways swipe turns it, an up-down swipe scrolls
   s.renderer.shadowMap.type = THREE.VSMShadowMap;
@@ -88,7 +92,7 @@ function studio(stage) {
   new ResizeObserver(fit).observe(stage);
 
   let visible = true;
-  new IntersectionObserver(([e]) => { visible = e.isIntersecting; stage.style.visibility = visible ? "" : "hidden"; }, { rootMargin: "100px 0px" }).observe(stage);
+  new IntersectionObserver(([e]) => { visible = e.isIntersecting; host.style.display = visible ? "" : "none"; }, { rootMargin: "100px 0px" }).observe(stage);
   stage.classList.add("live");
   return { s, pivot, build, fit, setMargin: (m) => { margin = m; }, setFrame: (f) => { frame = { ...frame, ...f }; fit(); }, get visible() { return visible; } };
 }
@@ -157,7 +161,7 @@ export function mount({ stage, slides, onSlide }) {
   const t0 = performance.now();
   const tick = (now) => {
     requestAnimationFrame(tick);
-    if (!st.visible) return;
+    if (!st.visible) { shownAt = now; return; } // off screen its turn does not run out
     if (swapping) {
       // half a turn out and half a turn in: the new closet is built while the old one is edge-on
       const p = Math.min(1, (now - swapAt) / SWAP_MS);

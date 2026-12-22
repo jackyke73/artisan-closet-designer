@@ -4,7 +4,7 @@
 // so they are marked `shared` and must not be disposed when the scene is rebuilt.
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { mergeGeometries, toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 
 // ---- textures -----------------------------------------------------------------------
 function canvasTex(size, draw, repeat = 1) {
@@ -185,8 +185,7 @@ function garmentGeo(kind, len, span, thick) {
       const t = 1 - Math.min(1, y / len);
       p.setZ(i, z * (1 + 0.35 * Math.sin(Math.PI * Math.min(1, t * 1.3))) + Math.sin(p.getX(i) * 0.5) * 0.18 * t);
     }
-    g.computeVertexNormals();
-    return g;
+    return toCreasedNormals(g, 1); // smooth cloth, still crisp at the hem
   });
 }
 
@@ -347,48 +346,68 @@ export function shelfItems(parent, { w, z0, z1, top, gap, T, rnd, style }) {
 }
 
 // ---- shoes ---------------------------------------------------------------------------------
-// Side profile in (z, y), toe toward +z, 9.6" long, extruded across x.
+// One shoe, 9.6" long with its toe toward +z, drawn as cross sections from heel to toe: how wide the
+// foot is there, how high the upper stands, and whether it is open at the top (where a foot goes in).
 const SHOE_TYPES = {
-  sneaker: { upper: [[-4.8, 0.9], [-4.8, 2.9], [-4.5, 3.5], [-3.7, 3.5], [-1.6, 2.9], [0.6, 3.0], [1.6, 2.6], [3.6, 1.9], [4.7, 1.5], [4.9, 0.9]], sole: 0.95, soleColor: "#f4f2ee" },
-  loafer: { upper: [[-4.8, 0.45], [-4.8, 2.4], [-4.3, 2.6], [-1.4, 2.0], [0.4, 2.15], [2.6, 1.8], [4.4, 1.25], [4.95, 0.45]], sole: 0.45, soleColor: "#2a211b" },
-  boot: { upper: [[-4.8, 0.7], [-4.8, 5.8], [-4.3, 6.0], [-1.7, 6.0], [-1.6, 3.3], [0.8, 2.6], [3.4, 1.8], [4.7, 1.4], [4.95, 0.7]], sole: 0.7, soleColor: "#1e1a17" },
+  sneaker: { sole: 0.95, soleColor: "#f4f2ee", grow: 0.16, open: [0.07, 0.4], shape: [[0, 1.0, 2.7], [0.05, 1.22, 2.95], [0.2, 1.26, 2.75], [0.34, 1.24, 2.7], [0.46, 1.32, 2.55], [0.6, 1.5, 2.15], [0.76, 1.6, 1.75], [0.88, 1.42, 1.5], [0.96, 0.98, 1.22], [1, 0.45, 1.0]] },
+  loafer: { sole: 0.4, soleColor: "#2a211b", grow: 0.08, open: [0.06, 0.45], shape: [[0, 0.85, 2.0], [0.05, 1.08, 2.25], [0.2, 1.12, 1.95], [0.36, 1.08, 1.7], [0.48, 1.24, 1.75], [0.62, 1.46, 1.55], [0.78, 1.5, 1.25], [0.9, 1.2, 1.0], [0.97, 0.75, 0.8], [1, 0.35, 0.62]] },
+  boot: { sole: 0.7, soleColor: "#1e1a17", grow: 0.12, open: [0.04, 0.33], shape: [[0, 1.0, 5.7], [0.05, 1.25, 5.9], [0.18, 1.34, 5.95], [0.32, 1.26, 5.85], [0.4, 1.22, 4.1], [0.5, 1.34, 2.9], [0.64, 1.5, 2.25], [0.78, 1.55, 1.8], [0.9, 1.3, 1.5], [0.97, 0.85, 1.2], [1, 0.4, 1.0]] },
 };
 const SHOE_LOOKS = [
   ["sneaker", "#f4f2ee", 0.7], ["sneaker", "#dcdad4", 0.7], ["sneaker", "#2a2c31", 0.7],
   ["loafer", "#6b4a31", 0.38], ["loafer", "#1c1b1d", 0.32], ["loafer", "#9c6b43", 0.4],
   ["boot", "#8a6646", 0.85], ["boot", "#2a2624", 0.5],
 ];
+const SHOE_L = 9.6;
+// [half width, height] of the foot at s, 0 at the heel to 1 at the toe, eased between the sections
+function shoeAt(shape, s) {
+  let i = 0;
+  while (i < shape.length - 2 && s > shape[i + 1][0]) i++;
+  const [s0, w0, h0] = shape[i], [s1, w1, h1] = shape[i + 1];
+  const t = Math.min(1, Math.max(0, (s - s0) / (s1 - s0))), e = t * t * (3 - 2 * t) * 0.5 + t * 0.5;
+  return [w0 + (w1 - w0) * e, h0 + (h1 - h0) * e];
+}
 function shoeGeo(type, part) {
   return shared(`shoe|${type}|${part}`, () => {
     const t = SHOE_TYPES[type];
-    const s = new THREE.Shape();
-    if (part === "upper") {
-      const p = t.upper;
-      s.moveTo(p[0][0], p[0][1]);
-      for (let i = 1; i < p.length; i++) {
-        const [x, y] = p[i], [px, py] = p[i - 1];
-        s.quadraticCurveTo(px + (x - px) * 0.15, py + (y - py) * 0.85, x, y);
+    const N = 30, rings = [];
+    for (let k = 0; k <= N; k++) {
+      // closer together at the two ends, where the outline turns
+      const s = 0.5 - 0.5 * Math.cos((Math.PI * k) / N);
+      const z = (s - 0.5) * SHOE_L;
+      const [w, h] = shoeAt(t.shape, s);
+      const ring = [];
+      if (part === "sole") {
+        const o = w + t.grow, z2 = z * (1 + (t.grow * 2) / SHOE_L);
+        ring.push([-o * 0.94, 0, z2], [-o, 0.12, z2], [-o, t.sole, z2], [-w * 0.9, t.sole + 0.02, z2], [w * 0.9, t.sole + 0.02, z2], [o, t.sole, z2], [o, 0.12, z2], [o * 0.94, 0, z2]);
+      } else {
+        const y0 = t.sole - 0.05, H = h - y0, open = s > t.open[0] && s < t.open[1];
+        for (let j = 0; j <= 9; j++) { // up one side
+          const a = (Math.PI / 2) * (j / 9);
+          const lean = open ? 1 - 0.16 * (j / 9) ** 2 : Math.cos(a) ** 0.62;
+          const up = open ? j / 9 : Math.sin(a) ** 0.8;
+          ring.push([-w * lean, y0 + H * up, z]);
+        }
+        if (open) ring.push([-w * 0.74, y0 + H * 0.985, z], [-w * 0.66, y0 + H * 0.5, z], [-w * 0.5, y0 + 0.25, z]);
+        else ring.push([0, y0 + H, z], [0, y0 + H, z], [0, y0 + H, z]);
+        for (let i = ring.length - 1; i >= 0; i--) ring.push([-ring[i][0], ring[i][1], z]); // and down the other
       }
-      s.lineTo(p[0][0], p[0][1]);
-    } else {
-      s.moveTo(-4.95, 0); s.lineTo(4.7, 0); s.quadraticCurveTo(5.15, 0.1, 5.05, t.sole + 0.05); s.lineTo(-4.95, t.sole + 0.05); s.closePath();
+      rings.push(ring);
     }
-    const w = part === "upper" ? 1.7 : 2.7;
-    const g = new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: true, bevelThickness: part === "upper" ? 0.55 : 0.25, bevelSize: part === "upper" ? 0.45 : 0.15, bevelSegments: 3, curveSegments: 6 });
-    g.translate(0, 0, -w / 2);
-    g.rotateY(-Math.PI / 2); // profile z -> world z, extrusion -> x
-    // round it off: narrower at the toe and heel, and the upper narrows toward the top
-    const top = Math.max(...t.upper.map(([, y]) => y));
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const y = p.getY(i), z = p.getZ(i);
-      const toe = z > 1.5 ? 1 - 0.42 * ((z - 1.5) / 3.6) ** 2 : 1;
-      const heel = z < -3 ? 1 - 0.22 * ((-3 - z) / 2) ** 2 : 1;
-      const up = part === "upper" ? 1 - 0.3 * Math.max(0, (y - t.sole) / (top - t.sole)) ** 1.5 : 1;
-      p.setX(i, p.getX(i) * toe * heel * up);
+    const n = rings[0].length, pos = [], uv = [], idx = [];
+    rings.forEach((r, k) => r.forEach(([x, y, z], j) => { pos.push(x, y, z); uv.push(j / n, k / N); }));
+    for (let k = 0; k < N; k++) for (let j = 0; j < n; j++) { const a = k * n + j, a2 = k * n + ((j + 1) % n), b = a + n, b2 = a2 + n; idx.push(a, b, a2, b, b2, a2); }
+    for (const [k, turn] of [[0, 1], [N, -1]]) { // close the heel and the toe
+      const c = pos.length / 3, r = rings[k];
+      pos.push(0, (r[0][1] + Math.max(...r.map((q) => q[1]))) / 2, r[0][2]); uv.push(0.5, k / N);
+      for (let j = 0; j < n; j++) { const a = k * n + j, a2 = k * n + ((j + 1) % n); turn > 0 ? idx.push(c, a, a2) : idx.push(c, a2, a); }
     }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
     g.computeVertexNormals();
-    return g;
+    return part === "sole" ? toCreasedNormals(g, 0.7) : g;
   });
 }
 // A pair on a tilted shoe shelf: x is the middle of the pair, the shelf surface at y = 0.

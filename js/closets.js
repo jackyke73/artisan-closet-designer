@@ -1,14 +1,31 @@
-// The closet features page: the 3D showcase at the top and the wall that builds itself as you
+// The closet features page: the floor plan that becomes the finished room (walkin.js), the 3D showcase and the wall that builds itself as you
 // scroll (closets3d.js, loaded on the side), the two small drawings, and a top bar that turns solid
 // once the page scrolls. Scroll position, pinning, fade-ins, wipes, drift, counters and the
 // sideways module rail come from the scrollcraft engine (vendor/scrollcraft), which is not edited.
 import { fitWall } from "./demo.js";
+import { encode } from "./design.js";
+import { finishedRoom } from "./rooms.js";
+import { spinCards } from "./spin.js";
+import { walkIn } from "./walkin.js";
 
 const $ = (s) => document.querySelector(s);
 const engine = window.ScrollCraft ? window.ScrollCraft.mount(document.body) : null;
 const progress = (id) => engine?.acts.find((a) => a.el.id === id)?.p ?? 0;
-// without the engine nothing would ever fade in, so show it all
-if (!engine) document.querySelectorAll("[data-sc-in], [data-sc-stagger] > *").forEach((el) => el.classList.add("sc-in"));
+// without the engine nothing would ever fade in or stay in place while the page scrolls, so show it all, one below the other
+if (!engine) {
+  document.documentElement.classList.remove("js");
+  document.querySelectorAll("[data-sc-in], [data-sc-stagger] > *").forEach((el) => el.classList.add("sc-in"));
+}
+
+// ---- the walk-in at the top --------------------------------------------------------------------
+const nav = $(".nav");
+if (engine) walkIn({
+  section: $("#walk"),
+  plate: $("#walkPlate"),
+  progress: () => progress("walk"),
+  dark: (on) => nav.classList.toggle("on-paper", !on), // dark words on the plan's paper, white in the room
+});
+$("#openRoom").href = `designer.html#${encode(finishedRoom())}`; // the very room in the pictures
 
 // What the showcase turns through. Each module set uses real catalog modules; the words are the
 // boss's list of features, the same as the sections further down.
@@ -141,6 +158,19 @@ if ("IntersectionObserver" in window) {
   opens.forEach((li) => io.observe(li));
 }
 
+// ...and opens full screen to be turned by hand
+const rail = $("#collection"), track = $(".modules");
+spinCards({
+  dialog: $("#spin"),
+  cards: track.children,
+  // scroll the page to where the sideways rail has this card in the middle
+  reveal: (li) => {
+    const over = track.scrollWidth - innerWidth;
+    const p = Math.max(0, Math.min(1, (li.offsetLeft + li.offsetWidth / 2 - innerWidth / 2) / over));
+    scrollTo({ top: rail.offsetTop + p * (rail.offsetHeight - innerHeight), behavior: "instant" });
+  },
+});
+
 // ---- the opening sentence fills in word by word as the page scrolls --------------------------
 // Done here rather than with the engine's split text, which would drop the highlighted words.
 const statement = $("#statement");
@@ -171,10 +201,10 @@ let lastLit = -1;
 })();
 
 // ---- top bar -----------------------------------------------------------------------------------
-const nav = $(".nav");
 const onScroll = () => {
   nav.classList.toggle("stuck", scrollY > 8);
-  nav.classList.toggle("on-hero", scrollY < show.offsetHeight - 80); // white over the hero, dark after
+  nav.classList.toggle("on-room", scrollY < show.offsetTop - 90);
+  nav.classList.toggle("on-hero", scrollY < show.offsetTop + show.offsetHeight - 80); // white over the hero, dark after
 };
 addEventListener("scroll", onScroll, { passive: true });
 onScroll();
