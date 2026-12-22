@@ -23,7 +23,7 @@ import { messageBand, messageBottom, overtaken, openingWords, ESCAPE_FIRST, ONE_
 import { ico, dressUp } from "./icons.js";
 
 const SALES_EMAIL = "sales@artisancabinets.co", PHONE_NUMBER = "657-888-3713";
-const CATALOG = "files/Artisan-Closet-Catalog-17.pdf"; // Artisan's closet catalog. A newer one gets a new name, or browsers would keep handing out the old one
+const CATALOG = "files/Artisan-Closet-Catalog-17.pdf?v=2"; // Artisan's closet catalog, with the phone number put right. A changed file gets a new number, or browsers would keep handing out the one before (also in index.html and closets.html)
 const STORE_KEY = "artisan-closet-design-v1";
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -1783,7 +1783,7 @@ function colorHtml(d) {
   const more = `<div class="ask"><b>Other colors</b>
       <p>Only for wardrobes, and for closets with doors on every cabinet. Contact us about those:</p>
       <p><a href="tel:+1${PHONE_NUMBER.replace(/\D/g, "")}">${PHONE_NUMBER}</a> (call or text)<br><a href="mailto:${SALES_EMAIL}">${SALES_EMAIL}</a></p></div>
-    <p class="tiny"><a href="${CATALOG}" download>Download our closet catalog</a> (PDF, 13.6 MB)</p>`;
+    <p class="tiny"><a href="${CATALOG}" download>Download our closet catalog</a> (PDF, 13.3 MB)</p>`;
   if (OFFERED.length === 1) return `<h3>Cabinet color <small>in stock</small></h3>
     <div class="now-color"><i style="${colorOf(now, f)}"></i><div><b>${esc(f.name)}</b><span>Artisan’s in-stock color, inside and out. The prices are for it.</span></div></div>
     ${more}`;
