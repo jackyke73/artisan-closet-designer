@@ -11,11 +11,13 @@
   document.documentElement.classList.add("js");
   setTimeout(function () { if (!window.closetsReady) document.documentElement.classList.remove("js"); }, 3000);
 </script>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23111111'/><circle cx='22' cy='21' r='3.2' fill='%23ee3c24'/><path d='M8 21V11h6v10' fill='none' stroke='%23fff' stroke-width='2.4'/></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23141414'/><circle cx='22' cy='21' r='3.2' fill='%23ee3c24'/><path d='M8 21V11h6v10' fill='none' stroke='%23fff' stroke-width='2.4'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet">
-<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@800&text=artisan.&display=swap" rel="stylesheet">
+<!-- The fonts come from Google and are loaded on the side (they only count once they have arrived), so the page shows and starts even while Google does not answer. -->
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@800&text=artisan.&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@800&text=artisan.&display=swap" rel="stylesheet"></noscript>
 <link rel="preload" as="image" href="img/room/d/plan.webp" media="(min-aspect-ratio: 1701/2000)" fetchpriority="high">
 <link rel="preload" as="image" href="img/room/m/plan.webp" media="(max-aspect-ratio: 17/20)" fetchpriority="high">
 <link rel="stylesheet" href="css/closets.css?v=4">

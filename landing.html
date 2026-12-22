@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Design your closet online · Artisan Cabinets</title>
+<meta name="description" content="Measure your room, place Artisan closet cabinets on each wall, and get drawings, a parts list and an estimated price. Try it on this page: stretch a wall and watch the closet refit.">
+<script>
+  // Links to a saved design used to point at this page. Send them on to the designer.
+  if (location.hash.length > 40) location.replace("designer.html" + location.hash);
+  // Fade-ins and pinned sections only switch on when scripts run. If the page's script does not arrive, or not
+  // within eight seconds, the page shows everything, one part below the other.
+  document.documentElement.classList.add("js");
+  function plain() { if (!window.homeReady) document.documentElement.classList.remove("js"); }
+  setTimeout(plain, 8000);
+  addEventListener("error", function (e) { if (e.target === window || e.target.tagName === "SCRIPT") plain(); }, true);
+</script>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23141414'/><circle cx='22' cy='21' r='3.2' fill='%23ee3c24'/><path d='M8 21V11h6v10' fill='none' stroke='%23fff' stroke-width='2.4'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- The fonts come from Google and are loaded on the side (they only count once they have arrived), so the page shows and starts even while Google does not answer. -->
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@800&text=artisan.&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@800&text=artisan.&display=swap" rel="stylesheet"></noscript>
+<link rel="preload" as="image" href="img/opening/d/plan.webp" media="(min-aspect-ratio: 1701/2000)" fetchpriority="high">
+<link rel="preload" as="image" href="img/opening/m/plan.webp" media="(max-aspect-ratio: 17/20)" fetchpriority="high">
+<link rel="stylesheet" href="css/home.css">
+<!-- all of the page's scripts at once, not one after the other as they ask for each other -->
+<link rel="modulepreload" href="js/home.js">
+<link rel="modulepreload" href="js/buildfilm.js">
+<link rel="modulepreload" href="js/buildframes.js">
+<link rel="modulepreload" href="js/buildplan.js">
+<link rel="modulepreload" href="js/design.js">
+<link rel="modulepreload" href="js/catalog.js">
+<link rel="modulepreload" href="js/pricing.js">
+<link rel="modulepreload" href="js/units.js">
+<link rel="modulepreload" href="js/kitchen.js">
+<link rel="modulepreload" href="js/drawplan.js">
+<link rel="modulepreload" href="js/wall.js">
+<link rel="modulepreload" href="js/elevation.js">
+<link rel="modulepreload" href="js/demo.js">
+<link rel="modulepreload" href="js/guide.js">
+<link rel="modulepreload" href="js/wallfit.js">
+<link rel="modulepreload" href="js/plan.js">
+</head>
+<body>
+<a class="skip" href="#wall">Skip to the wall width field</a>
+
+<header class="nav bare">
+  <div class="wrap nav-row">
+    <nav class="nav-left" aria-label="Pages">
+      <a class="here" href="#top" aria-current="page">Designer</a>
+      <a href="closets.html">Closets</a>
+    </nav>
+    <a class="brand" href="https://artisancabinets.co" aria-label="Artisan Cabinets home">artisan<span>.</span></a>
+    <div class="nav-right"><a class="pill" href="designer.html">Start designing</a></div>
+  </div>
+</header>
+
+<main id="top">
+
+<!-- 1 · A floor plan is built into the closet it stands for (js/buildfilm.js) -->
+<section class="film" id="film" data-sc-act="pin" data-sc-span="9" style="--span: 9" aria-labelledby="filmTitle">
+  <div class="film-stage" data-sc-stage>
+    <div class="film-plate" id="filmPlate">
+      <picture>
+        <source media="(max-aspect-ratio: 17/20)" srcset="img/opening/m/plan.webp" width="1080" height="2100">
+        <img class="film-pic film-plan" src="img/opening/d/plan.webp" width="2400" height="1500" fetchpriority="high" alt="The floor plan of a walk-in closet, 12 by 10 feet, with a window in the back wall and a door in front. Corner hanging, a shoe rack, long hanging and open shelves stand along the left wall; glass over drawers and double hanging to the right of the window. As you scroll, the walls and then the cabinets stand up into the finished closet.">
+      </picture>
+      <svg class="film-lines" aria-hidden="true"></svg>
+      <ul class="film-names" aria-hidden="true"></ul>
+    </div>
+    <div class="film-text film-first wrap" data-sc-cue="-0.2 0.052 0 0.2">
+      <h1 id="filmTitle">See your closet before it&rsquo;s built.</h1>
+      <p class="lede">Measure your room, place Artisan cabinets on each wall, and get drawings, a parts list and a price.</p>
+      <div class="acts">
+        <a class="pill solid" href="designer.html">Start designing</a>
+        <a class="line-link" href="designer.html#eyJ0eXBlIjoid2FsayIsImNhYiI6eyJsZWZ0Ijp0cnVlLCJiYWNrIjp0cnVlfSwid2FsbHMiOnsiYmFjayI6eyJ3aWR0aCI6MTQ0LCJtb2R1bGVzIjpbeyJzdHlsZSI6IjNnZHIiLCJ3IjozNiwicG9zIjo0OH0seyJzdHlsZSI6IjJociIsInciOjI0LCJwb3MiOjg0fV19LCJsZWZ0Ijp7IndpZHRoIjoxMjAsIm1vZHVsZXMiOlt7InN0eWxlIjoic2hvZSIsInciOjI0fSx7InN0eWxlIjoiMWxociIsInciOjMwfSx7InN0eWxlIjoiNXMiLCJ3IjozMH1dfSwicmlnaHQiOnsid2lkdGgiOjEyMCwibW9kdWxlcyI6W119fSwiY29ybmVycyI6eyJsZWZ0Ijp7ImNvZGUiOiJFUjM2OTAiLCJpbnRlcmlvciI6IjJociJ9LCJyaWdodCI6bnVsbH0sImNyb3duIjoiZmxhdDYiLCJvcGVuaW5ncyI6W3sid2FsbCI6ImJhY2siLCJraW5kIjoid2luZG93IiwiYXQiOjQwLCJ3Ijo0MCwiaCI6NTYsInNpbGwiOjI4fSx7IndhbGwiOiJmcm9udCIsImtpbmQiOiJkb29yIiwiYXQiOjEwMywidyI6MzYsImgiOjgwLCJzaWxsIjowLCJzd2luZyI6ImluIn1dfQ==">Open this closet</a>
+      </div>
+    </div>
+    <div class="film-text order wrap" data-sc-cue="0.05 0.755 0.03 0.05">
+      <div class="order-sheet" id="order">
+        <h2>The price adds up as you go.</h2>
+        <ol>
+          <li data-part="room"><b>Your room</b><em></em><small>12 &times; 10 ft, one window, one door</small></li>
+          <li data-part="left"><b>Corner hanging</b><em>$1,142</em><small>ER3690-2HR · 36" &times; 36"</small></li>
+          <li data-part="left0"><b>Shoe rack</b><em>$674</em><small>C2490 + SR24 · 24"</small></li>
+          <li data-part="left1"><b>Long hanging</b><em>$603</em><small>C3090-1LHR · 30"</small></li>
+          <li data-part="left2"><b>Open shelves</b><em>$788</em><small>C3090-5S · 30"</small></li>
+          <li data-part="back0"><b>Glass door over 3 drawers</b><em>$2,231</em><small>C3690-3GDR · 36"</small></li>
+          <li data-part="back1"><b>Double hanging</b><em>$569</em><small>C2490-2HR · 24"</small></li>
+          <li data-part="crown"><b>Flat crown moulding</b><em>$236</em><small>CROWN-FLAT6</small></li>
+        </ol>
+        <p class="order-sum"><span>Estimated MSRP</span><b data-total>$6,244</b></p>
+      </div>
+    </div>
+    <div class="film-text film-end wrap" data-sc-cue="0.885 1.3 0.1 0">
+      <h2>Then stand inside it.</h2>
+      <p>Your design opens in 3D. Turn it, open the doors, or look around from the doorway. Shown with optional LED strips, sold separately.</p>
+      <div class="acts">
+        <a class="pill white" href="designer.html#eyJ0eXBlIjoid2FsayIsImNhYiI6eyJsZWZ0Ijp0cnVlLCJiYWNrIjp0cnVlfSwid2FsbHMiOnsiYmFjayI6eyJ3aWR0aCI6MTQ0LCJtb2R1bGVzIjpbeyJzdHlsZSI6IjNnZHIiLCJ3IjozNiwicG9zIjo0OH0seyJzdHlsZSI6IjJociIsInciOjI0LCJwb3MiOjg0fV19LCJsZWZ0Ijp7IndpZHRoIjoxMjAsIm1vZHVsZXMiOlt7InN0eWxlIjoic2hvZSIsInciOjI0fSx7InN0eWxlIjoiMWxociIsInciOjMwfSx7InN0eWxlIjoiNXMiLCJ3IjozMH1dfSwicmlnaHQiOnsid2lkdGgiOjEyMCwibW9kdWxlcyI6W119fSwiY29ybmVycyI6eyJsZWZ0Ijp7ImNvZGUiOiJFUjM2OTAiLCJpbnRlcmlvciI6IjJociJ9LCJyaWdodCI6bnVsbH0sImNyb3duIjoiZmxhdDYiLCJvcGVuaW5ncyI6W3sid2FsbCI6ImJhY2siLCJraW5kIjoid2luZG93IiwiYXQiOjQwLCJ3Ijo0MCwiaCI6NTYsInNpbGwiOjI4fSx7IndhbGwiOiJmcm9udCIsImtpbmQiOiJkb29yIiwiYXQiOjEwMywidyI6MzYsImgiOjgwLCJzaWxsIjowLCJzd2luZyI6ImluIn1dfQ==">Open this closet</a>
+        <a class="line-link" href="closets.html">See how the cabinets are built</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 2 · A wall you can stretch (js/wall.js) -->
+<section class="wall" id="wall" data-sc-act="pin" data-sc-span="3.6" style="--span: 3.6" aria-labelledby="wallTitle">
+  <div class="wall-stage" data-sc-stage>
+    <img class="wall-still" src="img/wall/still.webp" width="1600" height="730" loading="lazy" alt="A closet built into an orange wall: glass over drawers, double hanging, open shelves and a shoe rack.">
+    <canvas class="wall-pic" aria-hidden="true"></canvas>
+    <svg class="wall-draw" preserveAspectRatio="none" aria-hidden="true"></svg>
+    <form class="wall-head wrap" id="yours" action="designer.html" novalidate>
+      <h2 id="wallTitle"><label for="yourWidth">How wide is your wall?</label></h2>
+      <div class="wall-field">
+        <input id="yourWidth" type="number" inputmode="decimal" min="24" max="400" step="0.25" value="100" aria-describedby="yourStatus">
+        <span>inches</span>
+      </div>
+      <p class="wall-price"><span>Estimated MSRP</span><b data-price>$3,548</b></p>
+      <p class="wall-status" id="yourStatus" role="status"></p>
+    </form>
+    <ol class="wall-names" aria-label="Cabinets on this wall"></ol>
+    <div class="wall-grip" role="slider" tabindex="0" aria-label="Wall width in inches" aria-valuemin="60" aria-valuemax="168" aria-valuenow="100"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg></i></div>
+    <div class="wall-dim" aria-hidden="true"><span></span></div>
+    <div class="wall-foot wrap">
+      <p class="wall-hint">Drag the edge or type your own width. <span class="mouse">Click</span><span class="touch">Tap</span> a cabinet to change what is inside.</p>
+      <div class="wall-tools">
+        <label class="tick"><input type="checkbox" id="wallCrown" checked> Crown moulding</label>
+        <div class="look" role="group" aria-label="Show the wall as">
+          <button type="button" data-look="real" aria-pressed="true">Real</button>
+          <button type="button" data-look="drawing" aria-pressed="false">Drawing</button>
+        </div>
+        <button class="pill solid" form="yours" data-go>Design this wall</button>
+      </div>
+      <p class="wall-say" role="status"></p>
+    </div>
+  </div>
+</section>
+
+<!-- 3 · The same wall as drawings and a parts list, from the designer's own code -->
+<section class="papers" id="papers" data-sc-act="flow" aria-labelledby="papersTitle">
+  <div class="wrap">
+    <div class="papers-head" data-sc-in>
+      <h2 id="papersTitle">The same wall, on&nbsp;paper.</h2>
+      <p class="lede">Every design comes with front drawings, a floor plan and a parts list with Artisan part numbers. These are for the wall you just set. <a class="line-link" href="#wall">Change it</a></p>
+    </div>
+    <div class="sheets">
+      <div>
+        <article class="sheet" data-sc-in><h3>Front drawing <small data-size></small></h3><div id="paperFront" role="img" aria-label="Front drawing of your wall"></div></article>
+        <article class="sheet" data-sc-in><h3>Floor plan <small>Seen from above</small></h3><div id="paperPlan" role="img" aria-label="Floor plan of your wall"></div></article>
+      </div>
+      <div>
+        <article class="sheet" data-sc-in><h3>Parts list <small data-count></small></h3><table class="parts"><tbody id="paperParts"></tbody></table></article>
+        <article class="sheet" data-sc-in><h3>What it holds</h3><dl class="holds" id="paperHolds"></dl></article>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 4 · The designer -->
+<section class="app" id="how" data-sc-act="flow" aria-labelledby="appTitle">
+  <div class="wrap">
+    <div class="app-head" data-sc-in>
+      <h2 id="appTitle">Three steps in the&nbsp;designer.</h2>
+      <p class="lede">It runs in your browser on a computer, tablet or phone, with no app to download.</p>
+    </div>
+    <figure class="app-pic" data-sc-in>
+      <img src="img/opening/designer.webp" width="2000" height="1250" loading="lazy" alt="The Artisan closet designer with the walk-in from the top of this page: the room in 3D in the middle, room settings on the left, price and parts on the right.">
+      <span class="app-dot" style="left: 25%; top: 45.4%" aria-hidden="true">1</span>
+      <span class="app-dot" style="left: 60.6%; top: 45%" aria-hidden="true">2</span>
+      <span class="app-dot" style="left: 86.3%; top: 1.2%" aria-hidden="true">3</span>
+    </figure>
+    <ol class="app-steps">
+      <li data-sc-in><i aria-hidden="true">1</i><h3>Measure your room</h3><p>Pick a reach-in or walk-in, or draw a custom room. Add the doors, windows, columns and sloped ceilings so the plan matches your space.</p></li>
+      <li data-sc-in><i aria-hidden="true">2</i><h3>Fill the walls</h3><p>Choose cabinets for hanging, shelves, drawers and shoes, then drag them into place. The designer tells you when something won&rsquo;t fit.</p></li>
+      <li data-sc-in><i aria-hidden="true">3</i><h3>Send it to Artisan</h3><p>Download a PDF, or send the design to Artisan. They check it and reply with a confirmed quote.</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- 5 · Somewhere to start -->
+<section class="begin" id="start" data-sc-act="flow" aria-labelledby="beginTitle">
+  <div class="wrap">
+    <h2 id="beginTitle" data-sc-in>Open one of these and make it yours.</h2>
+    <ul class="begin-list">
+      <li data-sc-in><a href="designer.html#eyJ0eXBlIjoicmVhY2giLCJjYWIiOnsiYmFjayI6dHJ1ZX0sIndhbGxzIjp7ImJhY2siOnsid2lkdGgiOjEwOCwibW9kdWxlcyI6W3sic3R5bGUiOiIzZ2RyIiwidyI6MjR9LHsic3R5bGUiOiIyaHIiLCJ3IjozNn0seyJzdHlsZSI6IjVzIiwidyI6MjR9LHsic3R5bGUiOiJzaG9lIiwidyI6MjR9XX0sImxlZnQiOnsid2lkdGgiOjcyLCJtb2R1bGVzIjpbXX0sInJpZ2h0Ijp7IndpZHRoIjo3MiwibW9kdWxlcyI6W119fSwicm9vbSI6eyJ3YWxsIjoiZ3JlaWdlIiwiZmxvb3IiOiJvYWsiLCJkZWNvciI6dHJ1ZX0sImNyb3duIjoiZmxhdDYifQ=="><img src="img/start/reach.webp" width="1200" height="900" loading="lazy" alt="A model of a reach-in closet, 9 feet wide: glass over drawers, double hanging, open shelves and a shoe rack in Slab Oak."><h3>Reach-in</h3><p><span>9 ft wide, 4 cabinets</span><b>$3,886</b></p><span class="line-link go">Open this closet</span></a></li>
+      <li data-sc-in><a href="designer.html#eyJ0eXBlIjoid2FsayIsImNhYiI6eyJsZWZ0Ijp0cnVlLCJiYWNrIjp0cnVlfSwid2FsbHMiOnsiYmFjayI6eyJ3aWR0aCI6MTIwLCJtb2R1bGVzIjpbeyJzdHlsZSI6ImdsYXNzIiwidyI6MzB9LHsic3R5bGUiOiIzZHIiLCJ3IjozMH0seyJzdHlsZSI6InNob2UiLCJ3IjoyNH1dfSwibGVmdCI6eyJ3aWR0aCI6OTYsIm1vZHVsZXMiOlt7InN0eWxlIjoiMmhyIiwidyI6MzB9LHsic3R5bGUiOiIxbGhyIiwidyI6MzB9XX0sInJpZ2h0Ijp7IndpZHRoIjo5NiwibW9kdWxlcyI6W119fSwiY29ybmVycyI6eyJsZWZ0Ijp7ImNvZGUiOiJFUjM2OTAiLCJpbnRlcmlvciI6IjVzIn0sInJpZ2h0IjpudWxsfSwicm9vbSI6eyJ3YWxsIjoic2FnZSIsImZsb29yIjoib2FrIiwiZGVjb3IiOnRydWV9LCJjcm93biI6ImZsYXQ2Iiwib3BlbmluZ3MiOlt7IndhbGwiOiJmcm9udCIsImtpbmQiOiJkb29yIiwiYXQiOjc2LCJ3IjozMiwiaCI6ODAsInNpbGwiOjAsInN3aW5nIjoib3V0In1dfQ=="><img src="img/start/l.webp" width="1200" height="900" loading="lazy" alt="A model of an L-shaped walk-in with sage green walls: double and long hanging on the left, corner shelves, then glass doors, solid doors over drawers and a shoe rack along the back."><h3>L-shape walk-in</h3><p><span>10 × 8 ft, 6 cabinets</span><b>$7,042</b></p><span class="line-link go">Open this closet</span></a></li>
+      <li data-sc-in><a href="designer.html#eyJ0eXBlIjoid2FsayIsImNhYiI6eyJsZWZ0Ijp0cnVlLCJiYWNrIjp0cnVlLCJyaWdodCI6dHJ1ZX0sIndhbGxzIjp7ImJhY2siOnsid2lkdGgiOjEzMiwibW9kdWxlcyI6W3sic3R5bGUiOiI1cyIsInciOjE1fSx7InN0eWxlIjoiM2dkciIsInciOjMwfSx7InN0eWxlIjoiNXMiLCJ3IjoxNX1dfSwibGVmdCI6eyJ3aWR0aCI6OTYsIm1vZHVsZXMiOlt7InN0eWxlIjoiNXMiLCJ3IjozMH0seyJzdHlsZSI6IjJociIsInciOjMwfV19LCJyaWdodCI6eyJ3aWR0aCI6OTYsIm1vZHVsZXMiOlt7InN0eWxlIjoic2hvZSIsInciOjMwfSx7InN0eWxlIjoiMWxociIsInciOjMwfV19fSwiY29ybmVycyI6eyJsZWZ0Ijp7ImNvZGUiOiJFUjM2OTAiLCJpbnRlcmlvciI6IjJociJ9LCJyaWdodCI6eyJjb2RlIjoiRVIzNjkwIiwiaW50ZXJpb3IiOiIyaHIifX0sInJvb20iOnsid2FsbCI6IndoaXRlIiwiZmxvb3IiOiJ3YWxudXQiLCJkZWNvciI6dHJ1ZX0sImNyb3duIjoiZmxhdDYiLCJvcGVuaW5ncyI6W3sid2FsbCI6ImZyb250Iiwia2luZCI6ImRvb3IiLCJhdCI6NTAsInciOjMyLCJoIjo4MCwic2lsbCI6MCwic3dpbmciOiJvdXQifV19"><img src="img/start/u.webp" width="1200" height="900" loading="lazy" alt="A model of a U-shaped walk-in with cabinets on three walls and a bench in the middle: open shelves around a glass cabinet with drawers at the back, hanging in both corners."><h3>U-shape walk-in</h3><p><span>11 × 8 ft, 9 cabinets</span><b>$8,373</b></p><span class="line-link go">Open this closet</span></a></li>
+    </ul>
+    <div class="begin-own" data-sc-in>
+      <h2>Or start with your own&nbsp;room.</h2>
+      <a class="pill white" href="designer.html">Start designing</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-row">
+    <a class="brand" href="https://artisancabinets.co">artisan<span>.</span></a>
+    <p><a href="https://artisancabinets.co">artisancabinets.co</a> <i>&middot;</i> <a href="mailto:sales@artisancabinets.co">sales@artisancabinets.co</a> <i>&middot;</i> <a href="tel:6263716861">626-371-6861</a></p>
+  </div>
+</footer>
+
+<script src="vendor/scrollcraft/scrollcraft.js"></script>
+<script type="module" src="js/home.js"></script>
+</body>
+</html>

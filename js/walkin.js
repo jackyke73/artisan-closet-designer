@@ -78,7 +78,7 @@ export function walkIn({ section, plate, progress, dark }) {
   // a spot on the plan (inches from the back left corner) in pixels of the plate, in the picture with level `m`
   const spot = (m, [x, , z], w, h) => { const k = m[6] * x + m[7] * z + 1; return [((m[0] * x + m[1] * z + m[2]) / k) * w, ((m[3] * x + m[4] * z + m[5]) / k) * h]; };
   let placed = "", fitted = "", gap = 0;
-  document.fonts?.ready.then(() => { placed = fitted = ""; }); // the names measure differently in the page's own font
+  document.fonts?.addEventListener?.("loadingdone", () => { placed = fitted = ""; }); // the names measure differently in the page's own font
   function place(i, t, drawn) {
     const m = set.level[i], w = plate.offsetWidth, h = plate.offsetHeight, left = plate.offsetLeft, W = stage.clientWidth;
     const now = [kind, i, t, drawn, w, h, left, W].join();
