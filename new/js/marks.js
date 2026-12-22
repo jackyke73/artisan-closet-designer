@@ -1,0 +1,110 @@
+// The outlines over the lifelike picture: the cabinet that is picked, the one under the pointer (with its name)
+// and any that overlap something. The browser draws them, in an SVG over the canvas, so they stay sharp and the
+// finished picture under them does not have to be drawn again for a click.
+import * as THREE from "three";
+
+const SVG = "http://www.w3.org/2000/svg";
+const NEAR = 0.5; // what is closer to the camera than this is cut off (standing inside, part of a cabinet can be behind you)
+
+export class Marks {
+  constructor(container, before = null) {
+    this.svg = document.createElementNS(SVG, "svg");
+    this.svg.setAttribute("class", "marks3d");
+    this.svg.setAttribute("aria-hidden", "true");
+    this.tag = document.createElement("div");
+    this.tag.className = "mark-tag";
+    this.tag.hidden = true;
+    container.insertBefore(this.svg, before);
+    container.insertBefore(this.tag, before);
+    this.list = [];
+    this.over = null; // the one under the pointer
+  }
+  // The 3D view is about to be built anew.
+  clear() {
+    for (const m of this.list) m.el.remove();
+    this.list = [];
+    this.hover(null);
+  }
+  // kind: "pick" or "clash" (css/app.css)
+  add(kind, group) { this.list.push(this._make(kind, group)); }
+  hover(group, name = "") {
+    if ((this.over?.group || null) === (group || null)) return;
+    this.over?.el.remove();
+    this.over = null;
+    this.tag.hidden = true;
+    if (!group || this.list.some((m) => m.kind === "pick" && m.group === group)) return;
+    this.over = this._make("hover", group);
+    if (!name) return;
+    this.tag.textContent = name;
+    this.tag.hidden = false;
+  }
+  _make(kind, group) {
+    const el = document.createElementNS(SVG, "g");
+    el.setAttribute("class", kind);
+    el.innerHTML = `<path class="under"/><path class="line"/>`;
+    this.svg.append(el);
+    return { kind, group, el, d: "" };
+  }
+
+  // Where they are as `camera` sees them now, in a picture of w by h pixels. `top`: the first line that is not under a bar.
+  draw(camera, w, h, top = 0) {
+    if (!this.list.length && !this.over) return;
+    const see = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    for (const m of this.over ? [...this.list, this.over] : this.list) {
+      const pts = m.group.visible ? outline(m.group, camera, see, w, h) : [];
+      const d = pts.length > 2 ? `M${pts.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join("L")}Z` : "";
+      if (d !== m.d) { m.d = d; for (const p of m.el.children) p.setAttribute("d", d); }
+      if (m !== this.over || this.tag.hidden) continue;
+      const high = Math.min(...pts.map((p) => p[1])), ends = pts.filter((p) => p[1] < high + 24), x = ends.reduce((a, p) => a + p[0], 0) / (ends.length || 1);
+      this.tag.style.transform = d ? `translate(${Math.round(x)}px, ${Math.round(Math.max(top + 34, high - 8))}px) translate(-50%, -100%)` : "translate(-999px, 0)";
+    }
+  }
+}
+
+// The line around a cabinet: around its front if the camera looks at that, else around all that shows of it.
+function outline(group, camera, see, w, h) {
+  group.updateWorldMatrix(true, false);
+  const { lo, hi, line } = shape(group), at = (x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(group.matrixWorld), eye = camera.position;
+  const on = (v) => { const p = new THREE.Vector4(v.x, v.y, v.z, 1).applyMatrix4(see); return p; };
+  const flat = (list) => list.map((p) => [(p.x / p.w + 1) / 2 * w, (1 - p.y / p.w) / 2 * h]);
+  if (line) {
+    const mid = at((line[0][0] + line.at(-1)[0]) / 2, (lo.y + hi.y) / 2, (line[0][1] + line.at(-1)[1]) / 2);
+    const to = camera.isOrthographicCamera ? new THREE.Vector3(0, 0, 1).transformDirection(camera.matrixWorld) : eye.clone().sub(mid).normalize();
+    const out = new THREE.Vector3(...(line.length > 2 ? [Math.sign(line[2][0] - line[1][0]), 0, 1] : [0, 0, 1])).transformDirection(group.matrixWorld);
+    if (to.y < 0.86 && to.dot(out) > 0.05) return flat(cut([...line.map(([x, z]) => at(x, lo.y, z)), ...line.slice().reverse().map(([x, z]) => at(x, hi.y, z))].map(on)));
+  }
+  const c = [lo.x, hi.x].flatMap((x) => [lo.y, hi.y].flatMap((y) => [lo.z, hi.z].map((z) => on(at(x, y, z))))), pts = c.filter((p) => p.w > NEAR);
+  for (let i = 0; i < 8; i++) for (const k of [1, 2, 4]) if (!(i & k)) { const a = c[i], b = c[i | k]; if (a.w > NEAR !== b.w > NEAR) pts.push(a.clone().lerp(b, (NEAR - a.w) / (b.w - a.w))); }
+  return hull(flat(pts));
+}
+// The box a cabinet fills, and the line of its front on the floor, in the cabinet's own directions.
+function shape(group) {
+  const u = group.userData;
+  if (u.shape) return u.shape;
+  const box = new THREE.Box3(), part = new THREE.Box3(), m = new THREE.Matrix4(), back = new THREE.Matrix4();
+  group.updateMatrixWorld(true);
+  back.copy(group.matrixWorld).invert();
+  group.traverse((o) => { if (o.isMesh && !o.userData.mark && !o.userData.proxy) { o.geometry.computeBoundingBox(); box.union(part.copy(o.geometry.boundingBox).applyMatrix4(m.multiplyMatrices(back, o.matrixWorld))); } });
+  return (u.shape = { lo: box.min, hi: box.max, line: u.front || null });
+}
+// A shape less what is behind the camera.
+function cut(pts) {
+  const out = [];
+  pts.forEach((b, i) => {
+    const a = pts.at(i - 1), ina = a.w > NEAR, inb = b.w > NEAR;
+    if (ina !== inb) out.push(a.clone().lerp(b, (NEAR - a.w) / (b.w - a.w)));
+    if (inb) out.push(b);
+  });
+  return out;
+}
+export function hull(pts) {
+  const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return [];
+  const turn = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), half = (list) => {
+    const s = [];
+    for (const q of list) { while (s.length > 1 && turn(s.at(-2), s.at(-1), q) <= 0) s.pop(); s.push(q); }
+    s.pop();
+    return s;
+  };
+  return [...half(p), ...half(p.slice().reverse())];
+}
