@@ -3,12 +3,11 @@
 // comes out from the back wall into the room.
 import { DEPTHS, HEIGHT, cornerByCode, doorLeaves } from "./catalog.js";
 import { fitText } from "./units.js";
-import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, roomDepth, isWalk, wallLength, WALL_NAMES, clashSet, isCustom, shapeWalls, shapeBox, insideCornerAt, cabinetTop, cornerFree, picked } from "./design.js";
+import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, roomDepth, isWalk, WALL_NAMES, clashSet, isCustom, shapeWalls, shapeBox, insideCornerAt, cabinetTop, cornerFree, picked } from "./design.js";
 import { obstaclePart, islandOn, islandBox, islandGaps } from "./design.js";
 import { stackerOf, islandStyle, islandDoors, islandLength, islandDepth, WALKWAY } from "./kitchen.js";
 
 let WALL = 4.5;     // drawn wall thickness, set from the design
-const REACH_DEPTH = 30; // drawn depth of a reach-in closet
 
 const n = (v) => +v.toFixed(2);
 
@@ -205,7 +204,7 @@ function dimAt(a, b, label, cls = "") {
 
 // Floor plan of a custom room: the outline's walls (which can be dragged to resize the room),
 // windows and doors, cabinets on any wall, and every wall's length.
-function customPlan(design, selected, { grid = false, drag = null } = {}) {
+function customPlan(design, selected, { grid = false, drag = null, paper = false } = {}) {
   WALL = design.wallT || 4.5;
   const ws = shapeWalls(design);
   const tf = (k, s) => { const f = ws.find((w) => w.k === k); return `matrix(${f.u[0]} ${f.u[1]} ${f.n[0]} ${f.n[1]} ${n(f.A[0] + f.u[0] * s)} ${n(f.A[1] + f.u[1] * s)})`; };
@@ -283,7 +282,7 @@ function customPlan(design, selected, { grid = false, drag = null } = {}) {
     for (let y = 12; y < box.D; y += 12) g.push(`<line x1="0" x2="${box.W}" y1="${y}" y2="${y}" class="${y % 48 ? "" : "major"}"/>`);
     gridLines = `<clipPath id="roomclip"><polygon points="${poly}"/></clipPath><g class="grid" clip-path="url(#roomclip)">${g.join("")}</g>`;
   }
-  return `<figure class="elev plan custom" data-key="plan"><figcaption>Floor plan · custom room${grid ? " · grid 1 ft" : ""} · drag a wall to move it</figcaption>
+  return `<figure class="elev plan custom" data-key="plan"><figcaption>Floor plan · custom room${grid ? " · grid 1 ft" : ""}${paper ? "" : " · drag a wall to move it"}</figcaption>
   <svg viewBox="${x0} ${y0} ${x1 - x0} ${y1 - y0}" preserveAspectRatio="xMidYMid meet">
     <polygon points="${poly}" class="floorarea"/>
     ${gridLines}
@@ -294,8 +293,9 @@ function customPlan(design, selected, { grid = false, drag = null } = {}) {
   </svg></figure>`;
 }
 
-export function planHtml(design, selected, { grid = false, clear = true, drag = null } = {}) {
-  if (isCustom(design)) return customPlan(design, selected, { grid, drag });
+// `paper`: for a sheet to print, where there is nothing to drag.
+export function planHtml(design, selected, { grid = false, clear = true, drag = null, paper = false } = {}) {
+  if (isCustom(design)) return customPlan(design, selected, { grid, drag, paper });
   WALL = design.wallT || 4.5;
   const walls = activeWalls(design);
   const geo = wallGeometry(design);

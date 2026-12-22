@@ -303,5 +303,8 @@ export const priceOf = (part) => PRICE_LIST[part] ?? 0;
 // Prices are added up in whole cents so totals match the price list to the cent.
 export const sumPrices = (lines) => lines.reduce((a, [price, qty]) => a + Math.round(price * 100) * qty, 0) / 100;
 
+// A price on its own is shown in whole dollars. Where prices are listed with their total they are shown to the cent
+// (exact), as on Artisan's own list: rounded one by one they would not add up to it.
 export const money = (n) =>
   n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+export const exact = (n) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });

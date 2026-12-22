@@ -7,11 +7,13 @@ import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer
 import { fmtIn } from "./units.js";
 import { hangClothes, shelfItems, shoePair, rug as decorRug, ottoman as decorOttoman, trimShared } from "./decor.js";
 import { HEIGHT as H, TOE, T, DRAWER_ZONE, DEPTHS, cornerByCode, CROWNS, doorLeaves } from "./catalog.js";
-import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, roomDepth, isWalk, ceilingAt, wallLength, ROOM_WALLS, ROOM_FLOORS, FINISHES, clashSet, crownPlan, isCustom, shapeWalls, shapeBox, insideCornerAt, insideShape, boxInShape, wallFrame, WALL_NAMES, picked } from "./design.js";
-import { obstaclePart, stackTop, islandOn, islandBox, standingSpot, cannotBuild } from "./design.js";
+import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, roomDepth, isWalk, ceilingAt, wallLength, ROOM_WALLS, ROOM_FLOORS, FINISHES, finishOf, clashWords, crownPlan, isCustom, shapeWalls, shapeBox, insideCornerAt, insideShape, boxInShape, wallFrame, WALL_NAMES, picked } from "./design.js";
+import { obstaclePart, stackTop, islandOn, islandBox } from "./design.js";
+import { insideView } from "./inside.js";
 import { stackerOf, islandStyle, islandDoors, islandLength, islandDepth, ISLAND_H, ISLAND_TOP } from "./kitchen.js";
 import { Lifelike } from "./lifelike.js";
 import { Marks } from "./marks.js";
+import { OPEN } from "./real.js";
 import { Things } from "./things.js";
 
 // Dimension marks for one wall's run: every cabinet's two ends (gaps between them show as unlabelled
@@ -60,12 +62,15 @@ function onFrame(o, f, t) {
 }
 
 const CALM = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
-const OPEN_ANGLE = 1.75; // about 100 degrees
+const OPEN_ANGLE = 1.75; // about 100 degrees, in the plain picture; the lifelike one: real.js, OPEN
 const EYE = 63;           // standing eye height for the look-around view, inches
 const ORBIT_FOV = 38, LOOK_FOV = 74;
+const TURN = 0.6;         // how fast a drag turns the closet: across the whole height of the picture it goes a little over half way round
+const LOWEST = Math.PI / 2 - 0.12; // the closet can't be looked at from floor height: a floor seen from its edge is only a line
 const ORBIT_FAR = 900;    // how far the camera can be pulled back from the room, inches (more where the opening view needs it)
 const SNAP_R = 2.5;       // measuring snaps to a corner this close, inches
 const PICTURE = [1600, 1200]; // a picture to keep (the PDF), pixels
+const FILL = 0.93;        // how much of the picture the closet takes up
 // Camera views. dir points from the room toward the camera; flat views start without perspective.
 export const VIEWS = {
   overview: { name: "3D" },
@@ -137,6 +142,9 @@ function slabOak() {
 // photo of grain is not squashed onto small parts or stretched over big ones.
 const GRAIN_ACROSS = 28, GRAIN_ALONG = 96;
 
+// Does a column stand where a rug of w by l would lie?
+const inTheWay = (design, x, z, w, l) => (design.obstacles || []).some((b) => b.kind !== "soffit" && b.x < x + w / 2 + 2 && b.x + b.w > x - w / 2 - 2 && b.z < z + l / 2 + 2 && b.z + b.d > z - l / 2 - 2);
+
 // false if the object or any parent is hidden (raycasting ignores visibility)
 function shown(o) {
   for (; o; o = o.parent) if (!o.visible) return false;
@@ -186,7 +194,9 @@ export class ClosetScene {
     this.ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 8000);
     this.controls = new OrbitControls(this.camera, r.domElement);
     this.controls.enableDamping = true;
-    this.controls.maxPolarAngle = Math.PI / 2;
+    this.controls.dampingFactor = 0.12; // it comes to rest within half a second
+    this.controls.rotateSpeed = TURN;
+    this.controls.maxPolarAngle = Math.PI / 2; // never from below the floor
     this.controls.minZoom = 0.3;
     this.controls.maxZoom = 12;
     // labels for dimensions and measurements
@@ -242,12 +252,14 @@ export class ClosetScene {
     this.flat = false;
     this.cut = true;        // hide walls between the camera and the room
     this.cutters = [];      // wall pieces that can be hidden
-    this.stepOff = new THREE.Vector3(); // look-around: how far the customer has walked from the starting spot
+    this.posts = [];        // columns and beams
+    this.back = this.backNow = 0; // look-around: how far the customer has stepped back (below zero: in), and is by now
     this.showDims = false;
     this.measuring = false;
     this.measures = [];     // [{ a, b }] in world inches
     this.pending = null;    // first point of a measurement in progress
     this.tween = null;
+    this._astray = false;   // whether the closet has been zoomed into or pushed aside, as last told (strayed)
     this.frameKey = "";
     this.look = false;     // look-around (first-person) view
     this.motion = false;   // phone motion drives the look-around view
@@ -274,7 +286,9 @@ export class ClosetScene {
       else {
         if (this.tween) this._stepTween();
         this.controls.update();
+        if (this.look) this._stand(); else this._turntable();
       }
+      if (this.strayed !== this._astray) { this._astray = this.strayed; this.onStep?.(); } // the buttons follow
       if (this._moving?.size) this._stepSlides();
       if (this._inward) this._stepInsets();
       if (container.clientWidth) { // hidden behind the drawings: nothing to draw (pictures for the PDF draw themselves)
@@ -341,9 +355,17 @@ export class ClosetScene {
   }
 
   // One picture on the screen. The lifelike one is only drawn anew when something in it has changed.
-  // straight at a wall, without perspective: nothing of the wall in the way may stay
-  get flatView() { return !this.look && this.viewName !== "top" && !!VIEWS[this.viewName]?.flat; }
+  // Straight at a wall, without perspective: nothing of the wall in the way may stay. Turned by hand it is a view like any other.
+  get flatView() {
+    const v = VIEWS[this.viewName];
+    if (this.look || this.viewName === "top" || !v?.flat) return false;
+    if (this.tween) return true;
+    this.camera.updateMatrixWorld(); // it may have been put here just now, for a picture
+    const m = this.camera.matrixWorld.elements; // its z axis points from the room to the camera
+    return (m[8] * v.dir[0] + m[9] * v.dir[1] + m[10] * v.dir[2]) / Math.hypot(...v.dir) > 0.99;
+  }
   get _real() { return this.life || null; }
+  get _wide() { return this._real ? OPEN : OPEN_ANGLE; } // how far an open door stands
   _paint(cam) {
     if (this._real) this._real.frame(cam, () => this._over(cam));
     else this.renderer.render(this.scene, cam);
@@ -359,7 +381,7 @@ export class ClosetScene {
   _drawMarks() {
     if (!this.marks) return;
     this.marks.svg.style.display = this._real ? "" : "none";
-    if (this._real) { const f = this._free(); this.marks.draw(this.camera, f.W, f.H, this.inset.t); }
+    if (this._real) { const f = this._free(); this.marks.draw(this.camera, f.W, f.H, this.inset.t, this.look || this.flatView ? [] : this._real.cutDown, this.look ? [] : this.posts.filter((o) => !o.visible && o.userData.obstacle.beam)); }
   }
 
   _ray(cx, cy) {
@@ -371,14 +393,15 @@ export class ClosetScene {
     return ray;
   }
 
-  // The first shown cabinet under the pointer: { pick, point, group, ray }.
+  // The first shown cabinet under the pointer: { pick, point, group, ray }. One behind a wall that stands can't be pointed at.
   _hitAt(cx, cy) {
     const rc = this._ray(cx, cy);
     for (const hit of rc.intersectObjects(this.root.children, true)) {
       if (!shown(hit.object)) continue;
-      let o = hit.object;
-      while (o && !o.userData.pick) o = o.parent;
+      let o = hit.object, wall = false;
+      while (o && !o.userData.pick) { wall ||= !!o.userData.side || !!o.userData.obstacle; o = o.parent; }
       if (o) return { pick: o.userData.pick, point: hit.point, group: o, ray: rc.ray };
+      if (wall && this._real) return null;
     }
     return null;
   }
@@ -417,15 +440,17 @@ export class ClosetScene {
     let armed = false;    // touch: held long enough
     let holdTimer = null;
     const canDrag = (p) => p && (!p.corner || !!this.canDragCorner?.(p.wall)) && !this.look && !this.measuring; // a corner unit drags to the other back corner, if there is one
-    const endDrag = (e) => {
+    const stop = () => {
       clearTimeout(holdTimer);
-      const wasDrag = drag;
+      const was = drag;
       drag = null; armed = false;
+      this.carrying = false;
       this.controls.enabled = !this.motion;
       el.style.cursor = "";
-      if (wasDrag) this.onDragEnd?.();
-      return wasDrag;
+      return was;
     };
+    const endDrag = () => { const was = stop(); if (was) this.onDragEnd?.(); return was; };
+    this.dropCarry = () => { if (stop()) down = null; }; // Escape: what is carried goes back (app.js puts it there), and letting go does nothing more
     el.addEventListener("contextmenu", (e) => e.preventDefault());
     box.addEventListener("pointerdown", (e) => {
       if (e.target !== el) return;
@@ -463,7 +488,7 @@ export class ClosetScene {
       if (down.touch && !armed) { if (moved > 8) clearTimeout(holdTimer); return; }
       const ok = down.touch ? armed : down.button === 0 && canDrag(down.pick);
       if (!ok) return;
-      if (!drag && moved > 5 && down.plane) { drag = { ...down.pick }; el.style.cursor = "grabbing"; }
+      if (!drag && moved > 5 && down.plane) { drag = { ...down.pick }; this.carrying = true; el.style.cursor = "grabbing"; }
       if (!drag) return;
       const p = this._planePoint(e.clientX, e.clientY, down.plane);
       if (p) {
@@ -719,7 +744,7 @@ export class ClosetScene {
     const sideLen = roomDepth(design);
     const layout = isWalk(design) || custom ? "walk" : "reach";
     if (custom) this._roomCustom(design, W, sideLen); else this._room(design, W, sideLen);
-    const clash = clashSet(design);
+    const clash = clashWords(design);
     const crowns = crownPlan(design);
 
     this._was = drag ? this._now : null;
@@ -741,13 +766,14 @@ export class ClosetScene {
       if (crowns) this._crown(g, design.crown, crowns[k][i]);
       g.userData.pick = { wall: k, index: i };
       g.userData.front = [[0, d + T], [m.w, d + T]];
+      g.userData.made = m.custom ? JSON.stringify(m.custom) : "";
       g.userData.base = [0, 0, m.w, d];
       this._onWall(g, design, k, m.w, s);
       this._tell(g, `${info.code} ${m.w} ${m.depth}`, m._id, `${k}.${i}`);
       if (drag?.landing?.wall === k && drag.landing.indices.includes(i)) g.userData.float = drag.landing.indices.indexOf(i);
       this.root.add(g);
       if (picked(selected, k, i)) this._outline(g);
-      if (clash.has(`${k}:${i}`)) this._clashMark(g, cannotBuild(m) ? "Can’t be built" : undefined);
+      if (clash.has(`${k}:${i}`)) this._clashMark(g, clash.get(`${k}:${i}`));
       if (m._id && !this._real) this._slide(g, m._id); // after the marks, which are drawn where it ends up
     };
     for (const k of walls) {
@@ -759,7 +785,7 @@ export class ClosetScene {
       this._tell(g, "island");
       this.root.add(g);
       if (selected?.island) this._outline(g);
-      if (clash.has("island")) this._clashMark(g);
+      if (clash.has("island")) this._clashMark(g, clash.get("island"));
     }
     for (const side of ["left", "right"]) {
       const c = cornerOn(design, side);
@@ -773,7 +799,7 @@ export class ClosetScene {
         this._tell(g, `corner ${c.code}`);
         this.root.add(g);
         if (selected?.corner && selected.wall === side) this._outline(g);
-        if (clash.has(`corner:${side}`)) this._clashMark(g);
+        if (clash.has(`corner:${side}`)) this._clashMark(g, clash.get(`corner:${side}`));
       }
     }
 
@@ -781,18 +807,21 @@ export class ClosetScene {
     this.bounds = { W, D: sideLen, H: Math.max(design.ceiling || 96, H), t: design.wallT || 4.5, walk: layout === "walk" };
     this._buildDims(design, geo, walls);
     const key = `${layout}|${W}|${sideLen}|${this.look}|${custom ? design.shape.pts.join() : ""}`;
-    this.eye.set(W / 2, Math.min(EYE, (design.ceiling || 96) - 12), layout === "reach" ? 30 + 84 : Math.max(sideLen - 10, 40));
-    this.way = 0; this.far = this.eye.z; // which way you face there, and how far off what you face is
-    if (custom) {
-      const [ex, ez] = this._insidePoint(design), s = standingSpot(design) || { x: ex, z: ez, far: ez, way: 0 };
-      this.eye.set(s.x, this.eye.y, s.z); this.way = s.way; this.far = s.far;
-    }
+    const v = (this.inside = insideView(design)), [ex, ez] = v.at(v.way);
+    this.eye.set(ex, v.high, ez); // where you stand at first,
+    this.way = v.way; this.far = v.far; // which way you face there, and how far off the wall you face is
     this.design = design;
+    this.roomKey = JSON.stringify([design.type, W, sideLen, design.ceiling, design.slope, design.openings, design.obstacles, design.shape]);
+    if (!drag && !this._holdFrame) this._oldMeasures();
+    const high = `${design.ceiling || 96} ${stackTop(design)}`;
     if (key !== this.frameKey && !this._holdFrame) {
+      const turned = this._real && !this.look && this._fit?.keepDir && this.frameKey.startsWith(`${layout}|`) && this.frameKey.split("|")[3] === "false"; // the same room, only bigger: still seen from where you turned it to
       this.frameKey = key;
-      if (this.look) this._placeEye(); else this._applyView(true);
-    }
-    const round = this._real && !this.look && layout === "reach" ? 1.35 : Infinity; // a reach-in stands against its wall: nothing to see from behind
+      if (layout === "reach" && (this.viewName === "left" || this.viewName === "right")) { this.viewName = "overview"; this.setFlat(false, { reframe: false }); } // it has no cabinets on its sides
+      if (this.look) this._placeEye(); else this._applyView(true, { keepDir: !!turned });
+    } else if (this._real && !this.look && !this._holdFrame && !drag && high !== this.high && !this._fit?.loose) this._applyView(true, { keepDir: !!this._fit?.keepDir }); // a higher ceiling: still all of it in the picture
+    if (!this._holdFrame && !drag) { this.high = high; if (this._real) this._showNew(design, walls); }
+    const round = this._real && layout === "reach" ? 1.35 : Infinity; // a reach-in stands against its wall: nothing to see from behind, nor in the room before it
     this.controls.minAzimuthAngle = -round; this.controls.maxAzimuthAngle = round;
     this._light(W, sideLen);
     if (sketch && !this._real) this._sketchify();
@@ -804,6 +833,28 @@ export class ClosetScene {
       this.scene.background = null;
     } else (this.scene.background ||= new THREE.Color()).set(sketch ? "#ffffff" : "#ece8e1");
     trimShared(this.scene); // the whole scene, so a cabinet being dragged (the ghost) keeps its shapes
+  }
+
+  // A cabinet that was just put where the picture is cut away for the eye would only be an outline: the closet is turned until it shows.
+  _showNew(design, walls) {
+    const had = this.full, now = (this.full = Object.fromEntries(walls.map((k) => [k, design.walls[k].modules.length + (cornerOn(design, k) ? 1 : 0)])));
+    if (!had || this.look || this._downward()) return;
+    const lost = (at) => walls.filter((k) => now[k] > (had[k] || 0)).find((k) => this._behind(k, at));
+    const at = () => (this.tween ? this.tween.p1 : this.camera.position), k = lost(at());
+    if (!k) return;
+    const n = wallFrame(design, k).n, own = ["front", "left", "right"].find((v) => VIEWS[v].dir[0] * n[0] + VIEWS[v].dir[2] * n[1] > 0.9);
+    if (own && this.flatView) return this.setView(own);
+    this.setView("overview");
+    if (lost(at()) !== k) return;
+    // the overview looks at the other side of the room: turn to this wall, seen a little from the side
+    const a = Math.atan2(n[0], n[1]) + 0.5, p = 0.54;
+    this._fit = { keepDir: true };
+    this._whole(new THREE.Vector3(Math.sin(a) * Math.cos(p), Math.sin(p), Math.cos(a) * Math.cos(p)), false);
+  }
+  // Is a camera at `p` behind wall k?
+  _behind(k, p) {
+    const f = wallFrame(this.design, k);
+    return !!f && (p.x - f.A[0]) * f.n[0] + (p.z - f.A[1]) * f.n[1] < -1;
   }
 
   _clear() {
@@ -825,7 +876,7 @@ export class ClosetScene {
     c.enableZoom = c.enablePan = !on;
     c.minDistance = on ? 0 : 30;
     c.maxDistance = on ? Infinity : ORBIT_FAR;
-    c.rotateSpeed = on ? -0.35 : 1;
+    c.rotateSpeed = on ? -0.35 : TURN;
     c.minPolarAngle = on ? 0.15 : 0;
     c.maxPolarAngle = on ? Math.PI - 0.15 : Math.PI / 2;
     if (!on && !forPicture) this.setMotion(false);
@@ -839,35 +890,38 @@ export class ClosetScene {
     return Math.min(105, Math.max(LOOK_FOV, THREE.MathUtils.radToDeg(v)));
   }
 
-  // Look around: walk `inches` the way you are facing (negative steps back), level with the
-  // floor. You can back out through a wall to take in the whole closet; that wall is then left
-  // out, as in the overview. Returns false when there is nowhere further to go.
+  // Look around: walk `inches` the way you are facing (negative steps back). You can back out through a wall to
+  // take in the whole closet; that wall is then left out, as in the overview. Returns false when there is nowhere
+  // further to go.
   step(inches) {
-    if (!this.look || !this.bounds) return false;
-    const dir = new THREE.Vector3();
-    this.camera.getWorldDirection(dir);
-    dir.y = 0;
-    if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
-    dir.normalize();
-    const b = this.bounds, from = this.camera.position;
-    const to = from.clone().addScaledVector(dir, inches);
-    const OUT = 144;                                   // how far outside the room you can stand
-    const near = b.walk ? Math.min(30, b.D / 2) : b.D + 12; // not into the cabinets on the back wall
-    to.z = Math.max(near, Math.min(b.D + OUT, to.z));
-    const side = to.z < b.D && b.walk ? Math.min(28, b.W / 2 - 2) : -OUT; // inside, keep clear of the side cabinets
-    to.x = Math.max(side, Math.min(b.W - side, to.x));
-    const d = to.sub(from);
-    if (d.lengthSq() < 0.01) return false;
-    this.stepOff.add(d);
-    this.camera.position.add(d);
-    this.controls.target.add(d);
-    this.controls.update();
+    if (!this.look || !this.inside) return false;
+    const [least, most] = this.inside.reach(this._facing()), was = Math.min(most, Math.max(least, this.back)), to = Math.min(most, Math.max(least, was - inches));
+    if (Math.abs(to - was) < 0.1) return false;
+    this.back = to;
     return true;
   }
-  get stepped() { return this.stepOff.lengthSq() > 0.01; }
+  get stepped() { return Math.abs(this.back) > 0.1; }
+  // Which way you face, seen from above: 0 looks at the back wall.
+  _facing() {
+    const m = this.camera.matrixWorld.elements; // its z axis points out of the back of your head, its y axis to the top of the picture
+    return Math.abs(m[9]) < 0.98 ? Math.atan2(m[8], m[10]) : Math.atan2(-Math.sign(m[9]) * m[4], -Math.sign(m[9]) * m[6]);
+  }
+  // You stand where the way you face is best seen from (inside.js), and get there at a walk after a step.
+  _stand() {
+    if (!this.inside) return;
+    const t = performance.now(), dt = Math.min(0.05, (t - (this._stoodAt || 0)) / 1000), c = this.camera;
+    this._stoodAt = t;
+    this.backNow = CALM.matches || Math.abs(this.back - this.backNow) < 0.05 ? this.back : this.backNow + (this.back - this.backNow) * (1 - Math.exp(-dt * 9));
+    c.updateMatrixWorld();
+    const way = this._facing(), [least, most] = this.inside.reach(way), [x, z] = this.inside.at(way, Math.min(most, Math.max(least, this.backNow)));
+    const dx = x - c.position.x, dz = z - c.position.z;
+    if (Math.abs(dx) + Math.abs(dz) < 1e-3) return;
+    c.position.x += dx; c.position.z += dz;
+    this.controls.target.x += dx; this.controls.target.z += dz;
+  }
 
   _placeEye() {
-    this.stepOff.set(0, 0, 0);
+    this.back = this.backNow = 0;
     this.camera.position.copy(this.eye);
     this.controls.target.copy(this.eye).add(new THREE.Vector3(-0.1 * Math.sin(this.way), -0.012, -0.1 * Math.cos(this.way)));
     this.camera.quaternion.identity();
@@ -918,8 +972,9 @@ export class ClosetScene {
     const q = new THREE.Quaternion().setFromEuler(euler);
     q.multiply(new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)));
     q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -screenAngle));
-    this.camera.position.copy(this.eye).add(this.stepOff);
+    this.camera.position.y = this.eye.y;
     this.camera.quaternion.copy(q);
+    this._stand();
   }
 
   // ---- sketch mode: white surfaces with ink outlines (the lifelike picture has its own, real.js) ----
@@ -988,14 +1043,16 @@ export class ClosetScene {
     if (!b) return;
     if (this.look) { this._placeEye(); return; }
     this._fit = { keepDir }; // how to fit it again if the picture changes shape (_resize); _moveTo adds where it put the camera
+    this.controls.maxPolarAngle = this._real && !VIEWS[this.viewName].flat ? LOWEST : Math.PI / 2;
     const reach = !b.walk;
     const depth = reach ? 24 : b.D;
     let target, dir;
     if (keepDir) {
       target = this.controls.target.clone();
       dir = this.camera.position.clone().sub(target).normalize();
+      if (this._real) return this._whole(dir, instant);
     } else if (this._real && !this.flat && !VIEWS[this.viewName].flat) {
-      const fill = this.fitMargin ? 0.96 : 0.93, v = VIEWS[this.viewName].dir, o = v ? Lifelike.fit(this.design, new THREE.Vector3(...v).normalize(), 32, this._aspect(), fill) : Lifelike.overview(this.design, this._aspect(), fill);
+      const fill = this.fitMargin ? 0.96 : FILL, v = VIEWS[this.viewName].dir, o = v ? Lifelike.fit(this.design, new THREE.Vector3(...v).normalize(), 32, this._aspect(), fill) : Lifelike.overview(this.design, this._aspect(), fill);
       this.persp.fov = o.fov;
       this._lens();
       this.controls.maxDistance = Math.max(ORBIT_FAR, o.pos.distanceTo(o.target) + 200);
@@ -1052,6 +1109,56 @@ export class ClosetScene {
     this._moveTo(target.clone().addScaledVector(dir, dist), target, instant, 0);
   }
 
+  // All of the closet, in the middle of the picture, from the side the camera is on (dir: from the closet to the camera).
+  _whole(dir, instant) {
+    const o = Lifelike.fit(this.design, dir, this.flat ? 0 : this.persp.fov, this._aspect(), FILL);
+    if (this.flat) { this.halfH = o.half; this._lens(); }
+    this.controls.maxDistance = Math.max(ORBIT_FAR, o.pos.distanceTo(o.target) * 1.6);
+    this._moveTo(o.pos, o.target, instant);
+  }
+  // Turned by hand, the closet stays whole and in the middle, as on a turntable: it neither swings out of the picture nor
+  // under the bars. Once it has been zoomed into or pushed aside it turns about what the customer is looking at.
+  _turntable() {
+    this._hold();
+    const f = this._fit, c = this.camera, t = this.controls.target;
+    if (!f?.pos || f.loose || this.tween || !this._real || !this.bounds) return;
+    const now = c.position.clone().sub(t), was = f.pos.clone().sub(f.target), far = now.length() / was.length();
+    if (t.distanceTo(f.target) > 0.05) { f.loose = true; return; }
+    now.normalize();
+    if (now.distanceTo(was.normalize()) < 1e-5) return;
+    const zoom = c === this.ortho ? c.zoom : 1 / far;
+    if (zoom > 1.12) { f.loose = true; return; }
+    this._whole(now, true);
+    this._fit.keepDir = true;
+    if (c !== this.ortho && Math.abs(zoom - 1) > 1e-3) c.position.sub(t).multiplyScalar(far).add(t); // it keeps the size it was given
+  }
+
+  // However far the picture is pushed aside, its middle stays in the room: the closet can't get lost.
+  _hold() {
+    const b = this.bounds, c = this.camera.position, t = this.controls.target, f = this._fit?.target || t;
+    if (!b || this.tween || !this._real) return;
+    for (const [k, a, z] of [["x", 0, b.W], ["y", 0, b.H], ["z", 0, b.D]]) {
+      const to = Math.min(Math.max(t[k], Math.min(a, f[k])), Math.max(z, f[k]));
+      c[k] += to - t[k]; t[k] = to;
+    }
+  }
+  // The closet has been zoomed into, made small or pushed aside: there is something for Fit to do.
+  get strayed() {
+    const f = this._fit, c = this.camera, t = this.controls.target;
+    if (!f?.pos || this.look || this.tween) return false;
+    if (!this._real) return !this._asFitted();
+    const size = c === this.ortho ? c.zoom : f.pos.distanceTo(f.target) / c.position.distanceTo(t);
+    return !!f.loose || Math.abs(size - 1) > 0.03 || t.distanceTo(f.target) > 0.05;
+  }
+  // All of the closet again: the view that was picked, or, turned since, from the side it is seen from.
+  fit() {
+    const f = this._fit, c = this.camera.position, t = this.controls.target;
+    if (this.look || !f?.pos) return;
+    const way = c.clone().sub(t).normalize(), turned = f.keepDir || way.distanceTo(f.pos.clone().sub(f.target).normalize()) > 0.01;
+    if (turned && !this._real) { const far = c.distanceTo(t); t.copy(f.target); c.copy(t).addScaledVector(way, far); } // the plain picture fits about where it looks
+    this._applyView(false, { keepDir: turned });
+  }
+
   _moveTo(pos, target, instant) {
     if (this._fit) { this._fit.pos = pos.clone(); this._fit.target = target.clone(); }
     if (instant || CALM.matches) { // no camera swing for people who asked their device for less motion
@@ -1094,12 +1201,12 @@ export class ClosetScene {
   // Look around: where the customer stands and which way they face, so that a picture can be taken
   // from outside and the customer put back there (setLook(true) alone starts again at the starting spot).
   _standing() {
-    return { pos: this.camera.position.clone(), q: this.camera.quaternion.clone(), target: this.controls.target.clone(), stepOff: this.stepOff.clone(), frameKey: this.frameKey };
+    return { pos: this.camera.position.clone(), q: this.camera.quaternion.clone(), target: this.controls.target.clone(), back: this.back, frameKey: this.frameKey };
   }
   _standAt(s) {
     this.setLook(true);
     this.frameKey = s.frameKey; // the room is the same one, so the next update() must not re-place the camera
-    this.stepOff.copy(s.stepOff);
+    this.back = this.backNow = s.back;
     this.camera.position.copy(s.pos);
     this.camera.quaternion.copy(s.q);
     this.controls.target.copy(s.target);
@@ -1115,7 +1222,7 @@ export class ClosetScene {
   _renderView(name, size, opts) {
     const stood = this.look ? this._standing() : null;
     const keep = { cam: this.camera, pos: this.camera.position.clone(), q: this.camera.quaternion.clone(), target: this.controls.target.clone(),
-      view: this.viewName, flat: this.flat, halfH: this.halfH, zoom: this.ortho.zoom, fit: this._fit, reach: this.controls.maxDistance, fov: this.persp.fov };
+      view: this.viewName, flat: this.flat, halfH: this.halfH, zoom: this.ortho.zoom, fit: this._fit, reach: this.controls.maxDistance, low: this.controls.maxPolarAngle, fov: this.persp.fov };
     this.sheet = size;
     if (stood) this.setLook(false, { forPicture: true });
     this.tween = null;
@@ -1130,7 +1237,7 @@ export class ClosetScene {
     this.sheet = null;
     // restore
     this.viewName = keep.view; this.flat = keep.flat; this.halfH = keep.halfH;
-    this._fit = keep.fit; this.controls.maxDistance = keep.reach; // the fit was for the picture; the customer's camera is as it was
+    this._fit = keep.fit; this.controls.maxDistance = keep.reach; this.controls.maxPolarAngle = keep.low; // the fit was for the picture; the customer's camera is as it was
     if (!stood) this.persp.fov = keep.fov;
     this._useCamera(keep.cam);
     this.ortho.zoom = keep.zoom; this.ortho.updateProjectionMatrix();
@@ -1161,7 +1268,7 @@ export class ClosetScene {
   _cutaway() {
     const b = this.bounds;
     if (!b) return;
-    const p = this.camera.position;
+    const p = this.camera.position, straight = this._real && this.flatView, across = this.viewName === "front" ? 0 : 1;
     for (const o of this.cutters) {
       const k = o.userData.side;
       const f = o.userData.frame;
@@ -1170,28 +1277,51 @@ export class ClosetScene {
         // From above no wall is in the way (over an L, U or T room the Top camera can hang outside it),
         // unless the Top view has been turned by hand to look across the room.
         const behind = (p.x - f.A[0]) * f.n[0] + (p.z - f.A[1]) * f.n[1] < -1 && (this.look || !this._downward());
-        o.visible = !behind; // looking around from inside, no wall is behind you; step out and that one goes
+        // Straight at a wall, the two outermost walls close the picture at its sides. One in between stands before what is looked at.
+        const between = straight && Math.abs(f.n[across]) > 0.5 && f.A[across] > 1 && f.A[across] < (across ? b.D : b.W) - 1;
+        o.visible = !behind && !between; // looking around from inside, no wall is behind you; step out and that one goes
         continue;
       }
       const behind = k === "back" ? p.z < -1 : k === "front" ? p.z > b.D + 1 : k === "left" ? p.x < -1 : p.x > b.W + 1;
       // looking around a walk-in: a wall you have backed out through is left out. (A reach-in's
       // front wall stays: you are meant to be standing in the room in front of it.)
-      o.visible = !(behind && (this.look ? b.walk : this.cut));
+      o.visible = !(behind && (this.look ? b.walk : this.cut || straight)); // straight at a wall, the one before it would be all there is to see
+    }
+    if (this._real) {
+      const away = new Set(this.cutters.filter((o) => !o.visible).map((o) => o.userData.side));
+      if (!this.look && (p.z > b.D + 1 || (straight && !across))) away.add("front"); // as the lifelike picture cuts it (lifelike.js)
+      for (const o of this.posts) { const at = o.userData.obstacle; o.visible = at.wall ? !away.has(at.wall) : !at.beam || this.look; }
     }
     // Straight at a wall (Front, Left wall, Right wall): the cabinets standing on a wall that is left
     // out go with it. Left standing, their plain backs would be all the picture shows of that side.
     // Not from above (no cabinet shows its back there), and not while the camera is still swinging
     // round: the view's name changes at the click, but the camera is still where it was.
-    // In the lifelike picture they are cut low with their wall from every side (lifelike.js), like a model sliced open.
-    const gone = new Set();
+    // In the lifelike picture they are cut low with their wall from every side (lifelike.js), like a model sliced open,
+    // as long as there is something behind them to see. A closet with cabinets on that side only is seen from behind.
+    const gone = new Set(), leaves = (o) => { const at = o.userData.pick; return !!at?.wall && (gone.has(at.wall) || (!!at.corner && gone.has("back"))); };
     if (!this.look && !this._downward() && (this._real || (!this.tween && VIEWS[this.viewName]?.flat))) {
       for (const o of this.cutters) if (!o.visible) gone.add(o.userData.side);
+      if (this._real && gone.size && !this.flatView && !this.root.children.some((o) => o.userData.pick && !leaves(o))) gone.clear();
     }
-    for (const o of this.root.children) {
-      const k = o.userData.pick?.wall;
-      if (k) o.visible = !gone.has(k) && !(this._real && o.userData.pick.corner && gone.has("back"));
+    if (this.look && this._real) for (const k of this._through(p)) gone.add(k);
+    for (const o of this.root.children) if (o.userData.pick?.wall) o.visible = !(this._real ? leaves(o) : gone.has(o.userData.pick.wall));
+    for (const o of this.root.children) if (o.userData.of) o.visible = o.userData.of.visible;
+    // straight at a wall, the lengths along the walls at its sides are only a point
+    const onEnd = (k) => { const f = straight && wallFrame(this.design, k); return !!f && Math.abs(f.n[across]) > 0.5; };
+    for (const o of this.dimGroup.children) if (o.userData.wall) o.visible = !gone.has(o.userData.wall) && !onEnd(o.userData.wall);
+    this._beside();
+  }
+
+  // Backing out of the closet you pass through what stands behind you: the walls whose cabinets the eye at `p` is in or behind.
+  _through(p) {
+    const d = this.design, out = [];
+    for (const k of activeWalls(d)) {
+      const f = wallFrame(d, k), mods = d.walls[k].modules;
+      if (!f || !mods.length) continue;
+      const off = (p.x - f.A[0]) * f.n[0] + (p.z - f.A[1]) * f.n[1], along = (p.x - f.A[0]) * f.u[0] + (p.z - f.A[1]) * f.u[1];
+      if (off < Math.max(...mods.map((m) => DEPTHS[m.depth].inches)) + 5 && off > -160 && along > -160 && along < f.len + 160) out.push(k);
     }
-    for (const o of this.dimGroup.children) if (o.userData.wall) o.visible = !gone.has(o.userData.wall);
+    return out;
   }
 
   // The Top view still looking down (more than about 45 degrees), not turned by hand to look across.
@@ -1204,33 +1334,56 @@ export class ClosetScene {
 
   // Sizes and "Overlaps" tags are laid over the picture by the browser, and so are the picture's own
   // buttons along its top and foot: a tag that would land on a button is put just below it instead (just above
-  // it, at the foot), and clear of any tag already there, so that they do not pile up on one line. The camera stays where it is (a
-  // picture moved down for the tags would leave less room for the closet).
+  // it, at the foot), and clear of any tag already there, so that they do not pile up on one line. Two that would lie
+  // on each other make room: the smaller one moves up, down or aside, and a cabinet's width that finds no place
+  // is left out. A tag at the edge of the part that shows is moved in until all of it can be read. The camera
+  // stays where it is (a picture moved down for the tags would leave less room for the closet).
   _labelsClear() {
     const layer = this.labels.domElement;
     if (!layer.childElementCount) return;
     const bar = this.container.parentElement?.querySelector(".overlay");
-    const keep = bar ? [...bar.querySelectorAll("button, .picked")].map((b) => b.getBoundingClientRect()).filter((r) => r.width) : [];
-    if (!keep.length) return;
-    const box = layer.getBoundingClientRect();
+    const keep = bar ? [...bar.querySelectorAll("button, select, .picked")].map((b) => b.getBoundingClientRect()).filter((r) => r.width) : [];
+    const box = layer.getBoundingClientRect(), f = this._free(), from = box.left + f.x + 4, to = box.left + f.x + f.w - 4;
     const AT = /translate\(([-\d.e]+)px, ?([-\d.e]+)px\)$/;
-    const tags = [];
+    const tags = [], show = (t, on) => { const v = on ? "" : "hidden"; if (t.el.style.visibility !== v) t.el.style.visibility = v; };
     for (const el of layer.children) {
       const m = el.style.display === "none" ? null : AT.exec(el.style.transform);
       if (!m) continue;
       if (el._text !== el.textContent) { el._text = el.textContent; el._w = el.offsetWidth; el._h = el.offsetHeight; } // size kept: no layout each frame
-      tags.push({ el, mx: m[1], x: box.left + +m[1], y: box.top + +m[2], w: el._w, h: el._h });
+      const off = (0.5 - (el._mid ?? 0.5)) * el._w; // one that does not stand on its middle (_beside)
+      const t = { el, off, at: box.left + +m[1], x: box.left + +m[1] + off, y: box.top + +m[2], w: el._w, h: el._h };
+      if (t.at < from || t.at > to) { show(t, false); continue; } // what it is about lies beside the picture
+      t.x = Math.max(from + t.w / 2, Math.min(to - t.w / 2, t.x)); // it shows, so all of its tag does
+      t.was = [t.x, t.y];
+      tags.push(t);
     }
+    const put = (t) => {
+      const mx = t.x - t.off - box.left, my = t.y - box.top;
+      if (Math.abs(mx - (t.at - box.left)) > 0.01 || t.y !== t.was[1]) t.el.style.transform = t.el.style.transform.replace(AT, `translate(${mx}px,${my}px)`);
+    };
     const hit = (t, r) => t.x + t.w / 2 > r.left && t.x - t.w / 2 < r.right && t.y + t.h / 2 > r.top && t.y - t.h / 2 < r.bottom;
     const rect = (t) => ({ left: t.x - t.w / 2, right: t.x + t.w / 2, top: t.y - t.h / 2, bottom: t.y + t.h / 2 });
     const move = tags.filter((t) => keep.some((r) => hit(t, r))).sort((a, b) => a.y - b.y);
-    const stay = new Set(move);
-    keep.push(...tags.filter((t) => !stay.has(t)).map(rect)); // the tags that stay put are in the way too
+    const stay = new Set(move), strong = (t) => (t.el.classList?.contains("strong") ? 0 : 1);
+    for (const t of tags.filter((t) => !stay.has(t)).sort((a, b) => strong(a) - strong(b) || a.y - b.y)) { // the tags that stay are in the way too
+      const h = t.h + 2, w = t.w * 0.6 + 8, { x, y } = t, inside = x - t.w / 2 >= from && x + t.w / 2 <= to;
+      const free = [[0, 0], [0, -h], [0, h], [w, 0], [-w, 0], [w, -h], [-w, -h], [0, -2 * h], [0, 2 * h]].find(([dx, dy]) => {
+        t.x = x + dx; t.y = y + dy;
+        return !(inside && (t.x - t.w / 2 < from || t.x + t.w / 2 > to)) && !keep.some((r) => hit(t, r));
+      });
+      const must = !strong(t) || t.el.className !== "dim3d "; // only a cabinet's width may be left out
+      show(t, free || must);
+      if (!free && !must) continue;
+      if (!free) { t.x = x; t.y = y; }
+      keep.push(rect(t));
+      put(t);
+    }
     for (const t of move) {
       const up = t.y > box.top + box.height / 2 ? -1 : 1; // over the bars at the foot, not under them
       for (let n = 0, r; n < 40 && (r = keep.find((k) => hit(t, k))); n++) t.y = up < 0 ? r.top - 2 - t.h / 2 : r.bottom + 2 + t.h / 2;
       keep.push(rect(t));
-      t.el.style.transform = t.el.style.transform.replace(AT, `translate(${t.mx}px,${t.y - box.top}px)`);
+      show(t, true);
+      put(t);
     }
   }
 
@@ -1246,7 +1399,10 @@ export class ClosetScene {
   }
 
   _clearGroup(g) {
-    g.traverse((o) => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); });
+    g.traverse((o) => {
+      if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
+      if (o.isCSS2DObject) o.element.remove(); // three.js takes a tag off the page only when it is the tag itself that is removed, not the group it is in
+    });
     g.clear();
   }
 
@@ -1257,10 +1413,9 @@ export class ClosetScene {
     if (isCustom(design)) return this._buildDimsCustom(design, geo, walls);
     const W = design.walls.back.width, RD = roomDepth(design);
     const walk = isWalk(design);
-    const pts = [], byWall = {}; // a wall's own lines go with its cabinets when they are left out (_cutaway)
+    const byWall = {}; // a wall's own lines go with its cabinets when they are left out (_cutaway)
     // wall k: u along the wall, y up, v out from the wall -> world
     const P = (k, u, y, v) => (k === "back" ? new THREE.Vector3(u, y, v) : k === "left" ? new THREE.Vector3(v, y, u) : new THREE.Vector3(W - v, y, u));
-    const seg = (a, b) => pts.push(a, b);
     const chain = (k, marks, y, v, labels, cls) => {
       const on = (byWall[k] ||= []);
       on.push(P(k, marks[0], y, v), P(k, marks[marks.length - 1], y, v));
@@ -1279,24 +1434,48 @@ export class ClosetScene {
       const len = k === "back" ? W : RD;
       chain(k, [0, len], H + stackTop(design) + 11, 1.5, [[len / 2, `${k === "back" ? "Back" : k === "left" ? "Left" : "Right"} wall ${fmtIn(len)}`]], "strong");
     }
-    // heights: cabinets and ceiling
-    const ceil = design.ceiling || 96;
-    // at the front right corner of a walk-in, the back right corner of a reach-in
-    const hx = Math.max(2, W - 3), hz = walk ? Math.max(2, RD - 3) : 2;
-    seg(new THREE.Vector3(hx, 0, hz), new THREE.Vector3(hx, ceil, hz));
-    const up = stackTop(design), tops = up ? [0, H, H + up, ceil] : [0, H, ceil];
-    for (const y of tops) seg(new THREE.Vector3(hx - 1.6, y, hz), new THREE.Vector3(hx + 1.6, y, hz));
-    g.add(this._label(`Ceiling ${fmtIn(ceil)}`, new THREE.Vector3(hx, ceil - 4, hz), "strong"));
-    g.add(this._label(`Cabinets ${H}"`, new THREE.Vector3(hx, H / 2, hz), ""));
-    if (up) g.add(this._label(`With stackers ${H + up}"`, new THREE.Vector3(hx, H + up / 2 - 2, hz), ""));
-    this._dimLines(pts, byWall);
+    this._heights(design);
+    this._dimLines(byWall);
   }
-  // The sizes' lines: one shape for those of no wall (the heights), one for each wall's own.
-  _dimLines(pts, byWall) {
-    for (const [k, on] of [["", pts], ...Object.entries(byWall)]) {
+  // How high the cabinets and the ceiling are: a line that stands beside the closet, wherever that is from here (_beside).
+  _heights(design) {
+    const g = (this.tallness = new THREE.Group()), ceil = design.ceiling || 96, up = stackTop(design), at = (x, y) => new THREE.Vector3(x, y, 0);
+    const pts = [at(0, 0), at(0, ceil), ...(up ? [0, H, H + up, ceil] : [0, H, ceil]).flatMap((y) => [at(-1.6, y), at(1.6, y)])];
+    const line = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), this.mat.dimLine);
+    line.renderOrder = 10;
+    g.add(line, this._label(`Ceiling ${fmtIn(ceil)}`, at(0, ceil - 3), "strong"), this._label(`Cabinets ${H}"`, at(0, H / 2), ""));
+    if (up) g.add(this._label(`With stackers ${H + up}"`, at(0, H + up / 2 - 2), ""));
+    this.dimGroup.add(g);
+  }
+  // Put it at the outer end of the outermost wall that stands, to the right of the closet, or to the left where only there is room for its words.
+  _beside() {
+    const g = this.tallness, b = this.bounds, c = this.camera;
+    if (!g || !g.parent || !b) return;
+    c.updateMatrixWorld();
+    const m = c.matrixWorld.elements, f = this._free(), v = new THREE.Vector3(), ends = [];
+    g.visible = !this.look && Math.abs(m[9]) < 0.94; // from above it would be a dot
+    if (!g.visible) return;
+    const see = (x, z) => { v.set(x, 0, z).project(c); return ((v.x + 1) / 2) * f.W; };
+    for (const o of this.cutters) {
+      if (!o.visible || !o.isMesh) continue;
+      const w = o.userData.frame || wallFrame(this.design, o.userData.side);
+      if (w) for (const u of [0, w.len]) { const x = w.A[0] + w.u[0] * u, z = w.A[1] + w.u[1] * u; ends.push([see(x, z), x, z]); }
+    }
+    if (!ends.length) { g.visible = false; return; }
+    ends.sort((p, q) => p[0] - q[0]);
+    const left = ends[0][0] - f.x, right = f.x + f.w - ends.at(-1)[0];
+    this.besideLeft = this.besideLeft ? !(right > 120 || right > left + 40) : right < 100 && left > right + 40; // it changes sides only for good reason
+    const [, x, z] = this.besideLeft ? ends[0] : ends.at(-1), n = Math.hypot(m[0], m[2]) || 1, out = ((this.besideLeft ? -1 : 1) * (b.t + 5)) / n;
+    g.position.set(x + m[0] * out, 0, z + m[2] * out);
+    g.rotation.y = Math.atan2(-m[2], m[0]); // its marks run across the picture
+    for (const o of g.children) if (o.isCSS2DObject) { o.center.set(this.besideLeft ? 1.08 : -0.08, 0.5); o.element._mid = o.center.x; }
+  }
+  // The sizes' lines: one shape for each wall's own.
+  _dimLines(byWall) {
+    for (const [k, on] of Object.entries(byWall)) {
       const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(on), this.mat.dimLine);
       lines.renderOrder = 10;
-      if (k) lines.userData.wall = k;
+      lines.userData.wall = k;
       this.dimGroup.add(lines);
     }
   }
@@ -1304,8 +1483,7 @@ export class ClosetScene {
   // Custom room: module chains and each wall's length along the top of the walls.
   _buildDimsCustom(design, geo, walls) {
     const g = this.dimGroup;
-    const pts = [], byWall = {};
-    const seg = (a, b) => pts.push(a, b);
+    const byWall = {};
     const P = (f, t, y, v) => new THREE.Vector3(f.A[0] + f.u[0] * t + f.n[0] * v, y, f.A[1] + f.u[1] * t + f.n[1] * v);
     const chain = (f, marks, y, v, labels, cls) => {
       const on = (byWall[f.k] ||= []);
@@ -1321,16 +1499,8 @@ export class ClosetScene {
       }
       chain(f, [0, f.len], H + stackTop(design) + 11, 1.5, [[f.len / 2, `${WALL_NAMES[f.k]} ${fmtIn(f.len)}`]], "strong");
     }
-    const ceil = design.ceiling || 96;
-    let [hx, hz] = this._insidePoint(design);
-    if (islandOn(design)) { const b = islandBox(design); [hx, hz] = [b.x[1] + 12, b.z[1] + 12]; } // the heights stand beside the island, not through it
-    seg(new THREE.Vector3(hx, 0, hz), new THREE.Vector3(hx, ceil, hz));
-    const up = stackTop(design), tops = up ? [0, H, H + up, ceil] : [0, H, ceil];
-    for (const y of tops) seg(new THREE.Vector3(hx - 1.6, y, hz), new THREE.Vector3(hx + 1.6, y, hz));
-    g.add(this._label(`Ceiling ${fmtIn(ceil)}`, new THREE.Vector3(hx, ceil - 4, hz), "strong"));
-    g.add(this._label(`Cabinets ${H}"`, new THREE.Vector3(hx, H / 2, hz), ""));
-    if (up) g.add(this._label(`With stackers ${H + up}"`, new THREE.Vector3(hx, H + up / 2 - 2, hz), ""));
-    this._dimLines(pts, byWall);
+    this._heights(design);
+    this._dimLines(byWall);
   }
 
   // A floor point well inside a custom room: the middle of its outline box if that is inside,
@@ -1361,7 +1531,7 @@ export class ClosetScene {
     for (const hit of this._ray(cx, cy).intersectObjects([...this.root.children], true)) {
       const o = hit.object;
       if (!o.isMesh || !shown(o) || o.userData.proxy || o.material === this.mat.glass || o.material === this.mat.sketchGlass) continue;
-      const p = hit.point.clone();
+      const p = hit.point.clone(), on = this._stoodOn(o);
       const pos = o.geometry.getAttribute("position");
       let best = null, bd = SNAP_R;
       if (pos && pos.count < 4000) {
@@ -1372,10 +1542,28 @@ export class ClosetScene {
           if (dd < bd) { bd = dd; best = v.clone(); }
         }
       }
-      if (best) return { p: best, snapped: true };
-      return { p: new THREE.Vector3(...p.toArray().map((c) => Math.round(c * 8) / 8)), snapped: false };
+      if (best) return { p: best, snapped: true, on };
+      return { p: new THREE.Vector3(...p.toArray().map((c) => Math.round(c * 8) / 8)), snapped: false, on };
     }
     return null;
+  }
+  // What a point of the tape is on: the cabinet, with its place, or the room, with its sizes. When that has changed the length no
+  // longer says anything (_oldMeasures).
+  _stoodOn(o) {
+    while (o && !o.userData.pick) o = o.parent;
+    if (!o) return `room ${this.roomKey}`;
+    const h = o.userData.home;
+    return h ? `${o.userData.code}${o.userData.made || ""} ${h.x.toFixed(2)} ${h.z.toFixed(2)} ${h.r.toFixed(3)}` : "";
+  }
+  _oldMeasures() {
+    if (!this.measures.length && !this.pending) return;
+    const now = new Set(this.root.children.filter((o) => o.userData.pick).map((o) => this._stoodOn(o))), there = (on) => !on || (on.startsWith("room ") ? on === `room ${this.roomKey}` : now.has(on));
+    const left = this.measures.filter((m) => (m.on || []).every(there));
+    if (this.pending && !there(this.pendingOn)) this.pending = null;
+    if (left.length === this.measures.length) return;
+    this.measures = left;
+    this._drawTape();
+    this.onMeasure?.(this.measures);
   }
 
   // Shift keeps the line straight along one direction.
@@ -1398,9 +1586,9 @@ export class ClosetScene {
     const hit = this._tapePoint(cx, cy);
     if (!hit) return;
     const p = this._lock(this.pending, hit.p, shift);
-    if (!this.pending) this.pending = p;
+    if (!this.pending) { this.pending = p; this.pendingOn = hit.on; }
     else {
-      if (p.distanceTo(this.pending) > 0.05) this.measures.push({ a: this.pending, b: p });
+      if (p.distanceTo(this.pending) > 0.05) this.measures.push({ a: this.pending, b: p, on: [this.pendingOn, hit.on] });
       this.pending = null;
       this.onMeasure?.(this.measures);
     }
@@ -1491,10 +1679,9 @@ export class ClosetScene {
   }
 
   _finish(design) {
-    const id = design.finish in FINISHES ? design.finish : "oak";
+    const f = finishOf(design), id = Object.keys(FINISHES).find((k) => FINISHES[k] === f);
     if (this.finishId === id) return;
     this.finishId = id;
-    const f = FINISHES[id];
     this.finishTex ||= {};
     // _grain lays the wood on each part with the grain along v, so both materials share one
     // texture: the Slab Oak photo, or a drawn grain for the other wood colors
@@ -1515,18 +1702,19 @@ export class ClosetScene {
     this.mat.wall.color.set(ROOM_WALLS[room.wall]?.color || "#f3efe8");
     this.mat.floor = this._floorMat(room.floor in ROOM_FLOORS ? room.floor : "oak");
     const g = new THREE.Group();
-    this.cutters = [];
+    this.cutters = []; this.posts = [];
     const plane = (w, h, mat) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
       m.receiveShadow = true;
       return m;
     };
-    const floorD = roomD + 140, floorW = W + 160;
-    const floor = plane(floorW, floorD, this.mat.floor);
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.set(W / 2, 0, floorD / 2);
-    g.add(floor);
     const t = design.wallT || 4.5;
+    // The lifelike picture shows the closet cut out of its house: nothing beyond its walls is there to be measured from.
+    const alone = this._real && !this.look, floorD = roomD + 140, floorW = W + 160;
+    const floor = alone ? plane(W + 2 * t, roomD + t, this.mat.floor) : plane(floorW, floorD, this.mat.floor);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(W / 2, 0, alone ? (roomD + t) / 2 : floorD / 2);
+    g.add(floor);
     const ceil = design.ceiling || 96;
     const openings = (design.openings || []).filter((o) => (walk ? true : o.wall === "back"));
 
@@ -1580,7 +1768,7 @@ export class ClosetScene {
       if (this.look) wallMesh("front", -t, W + t);
     } else {
       // reach-in: the closet's back and short sides, and the bedroom wall with the opening
-      wallMesh("back", -80, W + 80);
+      wallMesh("back", ...(alone ? [-t, W + t] : [-80, W + 80]));
       wallMesh("left", 0, roomD);
       wallMesh("right", 0, roomD);
       const header = Math.min(ceil, 92);
@@ -1593,7 +1781,7 @@ export class ClosetScene {
       };
       if (ceil > header) slab(W + 160, ceil - header, W / 2, header + (ceil - header) / 2);
       for (const x of [-40 - t / 2, W + 40 + t / 2]) slab(80 - t, ceil, x, ceil / 2);
-      g.add(front);
+      if (!alone) g.add(front);
     }
     for (const o of openings) this._openingFill(g, design, o, W, roomD, t);
     // Columns and soffits: only the part under the ceiling (obstaclePart, as the clash test), cut where a
@@ -1609,7 +1797,7 @@ export class ClosetScene {
         for (let i = 0; i < pos.count; i++) if (pos.getY(i) > 0) pos.setY(i, ceilingAt(design, m.position.x + pos.getX(i), m.position.z + pos.getZ(i)) - m.position.y);
         m.geometry.computeVertexNormals();
         m.geometry.computeBoundingSphere();
-        m.userData.obstacle = true;
+        this._post(m, design, b);
       }
     }
     if (design.slope) this._slopeCeiling(g, design, W, roomD, walk);
@@ -1625,7 +1813,7 @@ export class ClosetScene {
     this.mat.wall.color.set(ROOM_WALLS[room.wall]?.color || "#f3efe8");
     this.mat.floor = this._floorMat(room.floor in ROOM_FLOORS ? room.floor : "oak");
     const g = new THREE.Group();
-    this.cutters = [];
+    this.cutters = []; this.posts = [];
     const floorW = W + 200, floorD = roomD + 200;
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(floorW, floorD), this.mat.floor);
     floor.receiveShadow = true;
@@ -1663,7 +1851,7 @@ export class ClosetScene {
     for (const o of design.openings) this._openingFill(g, design, o, W, roomD, t);
     for (const b of design.obstacles || []) {
       const y0 = b.kind === "soffit" ? b.bottom : 0;
-      if (ceil - y0 > 0.5) this._box(g, this.mat.wall, [b.x, b.x + b.w], [y0, ceil], [b.z, b.z + b.d]).userData.obstacle = true;
+      if (ceil - y0 > 0.5) this._post(this._box(g, this.mat.wall, [b.x, b.x + b.w], [y0, ceil], [b.z, b.z + b.d]), design, b);
     }
     if (this.look) {
       // ceiling over the outline
@@ -1681,7 +1869,7 @@ export class ClosetScene {
       for (const [w, l] of [[60, 84], [48, 60], [36, 48]]) {
         const rug = { x: [cx - w / 2, cx + w / 2], z: [cz - l / 2, cz + l / 2] };
         const clear = (b) => boxInShape(pts, { x: [b.x[0] - 18, b.x[1] + 18], z: [b.z[0] - 18, b.z[1] + 18] });
-        if (!clear(rug)) continue;
+        if (!clear(rug) || (this._real && inTheWay(design, cx, cz, w, l))) continue;
         if (this._real) { if (!islandOn(design)) this._note([{ kind: "rug", x: cx, z: cz, w, l }, ...(l < 60 ? [] : [{ kind: "bench", x: cx, z: cz, w: 19, l: Math.min(42, l * 0.6) }])]); break; }
         const d = new THREE.Group();
         d.userData.soft = true;
@@ -1691,6 +1879,20 @@ export class ClosetScene {
       }
     }
     this.root.add(g);
+  }
+
+  // A column or a beam belongs to the wall it stands against, and is cut away with it. One on its own: a column stands, and a
+  // beam, which would hang in the air over a room without a ceiling, is only drawn as an outline (_cutaway, marks.js).
+  _post(m, design, b) {
+    let wall = null, most = 0;
+    for (const k of isCustom(design) ? shapeWalls(design).map((f) => f.k) : isWalk(design) ? ["back", "left", "right", "front"] : ["back", "left", "right"]) {
+      const f = wallFrame(design, k), ends = [[b.x, b.z], [b.x + b.w, b.z], [b.x, b.z + b.d], [b.x + b.w, b.z + b.d]].map(([x, z]) => [x - f.A[0], z - f.A[1]]);
+      const off = ends.map(([x, z]) => x * f.n[0] + z * f.n[1]), on = ends.map(([x, z]) => x * f.u[0] + z * f.u[1]);
+      const touch = Math.min(...off) < 1 && Math.max(...off) > 0 ? Math.min(f.len, Math.max(...on)) - Math.max(0, Math.min(...on)) : 0;
+      if (touch > most + 0.5) { most = touch; wall = k; }
+    }
+    m.userData.obstacle = { of: (design.obstacles || []).indexOf(b), wall, beam: b.kind === "soffit" };
+    this.posts.push(m);
   }
 
   // Glass in a window opening, a door leaf in a door opening, with trim on the room side.
@@ -1809,8 +2011,8 @@ export class ClosetScene {
     if (layout === "reach") return;
     const deep = (k) => (design.cab[k] ? Math.max(0, ...design.walls[k].modules.map((m) => DEPTHS[m.depth].inches), cornerOn(design, k) ? 15 : 0) + T : 0);
     const x0 = deep("left") + 5, x1 = W - deep("right") - 5, z0 = deep("back") + 6, z1 = roomD - 8, w = Math.min(x1 - x0, 84), l = Math.min(z1 - z0, 96);
-    if (w < 30 || l < 28) return;
     const x = (x0 + x1) / 2, z = (z0 + z1) / 2, list = [{ kind: "rug", x, z, w, l }];
+    if (w < 30 || l < 28 || inTheWay(design, x, z, w, l)) return;
     if (seat && w >= 44 && l >= 40) list.push(w > l * 1.05 ? { kind: "bench", x, z, w: Math.min(42, w * 0.56), l: 19 } : { kind: "bench", x, z, w: 19, l: Math.min(42, l * 0.6) });
     this._note(list);
   }
@@ -1873,6 +2075,7 @@ export class ClosetScene {
     m.castShadow = false;
   }
   _garments(parent, axis, a0, a1, y, c, span, avail, rnd) {
+    if (!this.decor) return;
     if (this._real) {
       const along = [Math.min(a0, a1) + 1, Math.max(a0, a1) - 1], across = [c - span / 2, c + span / 2];
       return this._fill(parent, { kind: "hang", axis, a0: Math.min(a0, a1), a1: Math.max(a0, a1), y, c, span, avail, seed: Math.floor(rnd() * 1e9) }, axis === "x" ? along : across, [y - Math.min(avail - 4, 32), y - 2], axis === "x" ? across : along);
@@ -1900,7 +2103,7 @@ export class ClosetScene {
     const shelves = look.shelves || [];
     for (const y of shelves) this._box(g, oakH, [T, w - T], [y - T / 2, y + T / 2], [T, d - 0.4]);
 
-    const floorUnder = (y) => Math.max(TOE + T, ...[TOE + T, ...shelves].filter((s) => s < y - 1));
+    const floorUnder = (y) => Math.max(TOE + T, ...[...shelves, ...(look.rods || []).map((r) => r + 2)].filter((s) => s < y - 1)); // the shelf, or the hooks on the rod, under it
     const rodZ = Math.min(d / 2, 11);
     for (const y of look.rods || []) {
       this._rod(g, "x", T, w - T, y, rodZ);
@@ -1919,7 +2122,7 @@ export class ClosetScene {
         if (this._real) this._box(tray, this.mat.black, [-(w / 2 - T), w / 2 - T], [-0.3, 0.5], [d / 2 - 1.1, d / 2 - 0.8]);
         const inner = w - 2 * T, pairs = Math.floor(inner / 7.4);
         const pitch = inner / Math.max(1, pairs);
-        for (let p = 0; p < pairs; p++) {
+        for (let p = 0; p < pairs && this.decor; p++) {
           if (rnd() < 0.1 && !this._real) continue;
           if (this._real) { (tray.userData.fill ||= []).push({ kind: "shoes", x: -inner / 2 + pitch * (p + 0.5), seed: Math.floor(rnd() * 1e9) }); continue; }
           shoePair(tray, -inner / 2 + pitch * (p + 0.5) + (rnd() - 0.5) * 0.6, rnd);
@@ -1969,7 +2172,7 @@ export class ClosetScene {
         this._box(pivot, black, hx, [hy[0] + 0.5, hy[0] + 1], [T, T + 0.4]);
         this._box(pivot, black, hx, [hy[1] - 1, hy[1] - 0.5], [T, T + 0.4]);
         pivot.userData.swing = -sign;
-        pivot.rotation.y = doorsOpen ? (sign > 0 ? -OPEN_ANGLE : OPEN_ANGLE) : 0;
+        pivot.rotation.y = doorsOpen ? -sign * this._wide : 0;
         g.add(pivot);
       });
     }
@@ -1989,7 +2192,7 @@ export class ClosetScene {
       this._box(pivot, this.mat.black, hx, hy, [T + 0.35, T + 0.85]);
       for (const y of [hy[0] + 0.4, hy[1] - 0.9]) this._box(pivot, this.mat.black, hx, [y, y + 0.5], [T, T + 0.4]);
       pivot.userData.swing = -sign;
-      pivot.rotation.y = open ? -sign * OPEN_ANGLE : 0;
+      pivot.rotation.y = open ? -sign * this._wide : 0;
       g.add(pivot);
     }
   }
@@ -2146,11 +2349,14 @@ export class ClosetScene {
       this._garments(g, "z", d + 1, S - T, y, mirrorAt == null ? c : mirrorAt - c, span, y - below, rnd);
     }
     if (this._real && this.decor) this._cornerShelves(g, look, S, d, mirrorAt, rnd);
-    if (look.doors && !doorsOpen) {
-      box(oakV, [d, S - 0.06], [TOE + 0.06, H - 0.06], [d, d + T]);
-      box(oakV, [d, d + T], [TOE + 0.06, H - 0.06], [d + T, S - 0.06]);
-      const hx = mx([d + 1.7, d + 2.2]);
-      this._box(g, this.mat.black, hx, [38, 50], [d + T + 0.35, d + T + 0.85]);
+    if (look.doors) { // one on each leg, hinged at the far ends: they meet in the corner
+      const way = mirrorAt == null ? 1 : -1, L = S - d, tall = [TOE + 0.06, H - 0.06], span = (a, b) => (way > 0 ? [-b, -a] : [a, b]);
+      const leaf = (x, z, swing) => { const p = new THREE.Group(); p.position.set(mx([x, x])[0], 0, z); p.userData.swing = swing; p.rotation.y = doorsOpen ? swing * this._wide : 0; g.add(p); return p; };
+      const a = leaf(S, d, way), b = leaf(d, S, -way);
+      this._box(a, oakV, span(0.06, L), tall, [0, T]).userData.front = true;
+      this._box(b, oakV, way > 0 ? [0, T] : [-T, 0], tall, [-(L - T), -0.06]).userData.front = true;
+      this._box(a, this.mat.black, span(L - 2.2, L - 1.7), [38, 50], [T + 0.35, T + 0.85]);
+      for (const y of [38.5, 49]) this._box(a, this.mat.black, span(L - 2.2, L - 1.7), [y, y + 0.5], [T, T + 0.4]);
     }
     return g;
   }
@@ -2161,7 +2367,9 @@ export class ClosetScene {
     const box = new THREE.Box3().setFromObject(group).expandByScalar(0.3);
     if (this._real) {
       this.marks.add("clash", group);
-      this.root.add(this._label(word, new THREE.Vector3((box.min.x + box.max.x) / 2, box.max.y + 4, (box.min.z + box.max.z) / 2), "clash"));
+      const tag = this._label(word, new THREE.Vector3((box.min.x + box.max.x) / 2, box.max.y + 4, (box.min.z + box.max.z) / 2), "clash");
+      tag.userData.of = group; // it comes and goes with its cabinet (_cutaway)
+      this.root.add(tag);
       return;
     }
     const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());

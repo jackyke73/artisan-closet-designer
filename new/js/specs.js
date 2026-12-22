@@ -19,7 +19,7 @@ export function insideWords(look, w, wMax = w) {
   if (look.shoe) out.push("Shoe rack with 5 slanted shelves");
   if (look.doors) {
     const n = doorLeaves(w, look.drawers), most = doorLeaves(wMax, look.drawers); // one door or a pair
-    const door = look.doors === "glass" ? "glass door" : "solid oak door";
+    const door = look.doors === "glass" ? "glass door" : "solid door";
     out.push(`${n === most ? count(n, door, `${door}s`) : `${n} or ${most} ${door}s`}${look.drawers ? " above the drawers" : ""}`);
   }
   return out.length ? out : ["Open, no shelves"];

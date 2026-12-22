@@ -18,8 +18,6 @@ export const DEPTHS = {
 };
 const SHOE_WIDTHS = [15, 18, 21, 24, 30, 36];
 const ROD_WIDTHS = [24, 27, 30, 33, 36];
-const NARROW = [15, 18, 21, 24];
-const WIDE = [27, 30, 33, 36];
 
 // --- part-number helpers (catalog p.6, codes as on the price list) ---------------
 const side = (d) => (d === "D" ? "SO SP2490" : "SO SP1590");
@@ -351,6 +349,6 @@ export function customProblems(w, d, c) {
     const below = Math.max(...floors.filter((y) => y < r), ...c.rods.filter((y) => y < r));
     if (r - below < ROD_DROP) { out.push(`A rod needs ${ROD_DROP}" of hanging space below it (the rod at ${+(r - INSIDE_FLOOR).toFixed(2)}" has ${+(r - below).toFixed(2)}").`); break; }
   }
-  if (c.shelves.length > MAX_SHELVES) out.push(`Up to ${MAX_SHELVES} shelves per module.`);
+  if (c.shelves.length > MAX_SHELVES) out.push(`Up to ${MAX_SHELVES} shelves per cabinet.`);
   return out;
 }

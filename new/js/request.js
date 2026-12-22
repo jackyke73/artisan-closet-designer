@@ -11,7 +11,7 @@
 //   base,     the designer's address, to which each design's link is added
 // }
 import { WALL_NAMES, wallGeometry, layoutName, finishText, isCustom, isWalk, shapeWalls, shapeBox, roomDepth, wallRef, activeWalls, problems, lineItems, partsList, totalPrice, encode, isModuleLine, islandOn, islandBox } from "./design.js";
-import { money, PRICES_ARE_SAMPLE } from "./pricing.js";
+import { money, exact, PRICES_ARE_SAMPLE } from "./pricing.js";
 import { fmtIn } from "./units.js";
 import { fitMailto } from "./mail.js";
 
@@ -63,10 +63,10 @@ export function designLines(d, { parts = true, modules = true } = {}) {
     ...(islandOn(d) ? [islandLine(d)] : []),
     ...activeWalls(d).map((k) => `${WALL_NAMES[k]} cabinets: ${+geo[k].space.toFixed(2)}" of wall (${geo[k].free}" left open)`),
     ...(problems(d).length ? [``, `PROBLEMS TO SORT OUT`, ...problems(d).map((p) => `- ${p}`)] : []),
-    ...(modules ? [``, `MODULES`, ...lineItems(d).map((it) => `- ${it.code}  (${it.wall}, ${it.name})  ${money(it.price)}`)] : []),
+    ...(modules ? [``, `CABINETS`, ...lineItems(d).map((it) => `- ${it.code}  (${it.wall}, ${it.name})  ${exact(it.price)}`)] : []),
     ...(parts ? [``, `PARTS`, ...partsList(d).map((p) => `- ${p.part} x${p.qty}`)] : []),
     ``,
-    `Estimated MSRP: ${money(totalPrice(d))}${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}`,
+    `Estimated MSRP: ${exact(totalPrice(d))}${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}`,
   ];
 }
 
@@ -89,13 +89,13 @@ export function summaryText(form, req, { parts = true, modules = true, details =
     ``,
     `Name: ${form.name}`, `Email: ${form.email}`, `Phone: ${form.phone || "-"}`, `ZIP: ${form.zip || "-"}`,
     ``,
-    n > 1 ? `TOTAL FOR ALL ${n} CLOSETS: ${money(sending.total)}${sample}` : `Estimated MSRP: ${money(sending ? sending.total : totalPrice(design))}${sample}`,
+    n > 1 ? `TOTAL FOR ALL ${n} CLOSETS: ${exact(sending.total)}${sample}` : `Estimated MSRP: ${exact(sending ? sending.total : totalPrice(design))}${sample}`,
     !sending && shots ? `Views saved for the PDF: ${shots}` : "",
     form.notes ? `Notes: ${form.notes}` : "",
     ...(n > 1
       ? [`OPEN THE DESIGNS`, ...sending.cards.map((c, i) => `${i + 1}. ${c.name}: ${link(c.design)}`)]
       : [`Open the design: ${link(sending ? sending.cards[0].design : design)}`]),
-    ...(parts && modules ? [] : [``, `(The ${!details ? "closet details are" : modules ? "parts lists are" : "module and parts lists are"} left out to keep this email short. The design ${n > 1 ? "links above have" : "link above has"} everything.)`]),
+    ...(parts && modules ? [] : [``, `(The ${!details ? "closet details are" : modules ? "parts lists are" : "cabinet and parts lists are"} left out to keep this email short. The design ${n > 1 ? "links above have" : "link above has"} everything.)`]),
     ``,
     ...(!details ? [one ? `\nDesign: ${one}` : "", ...(!issues.length ? [] : listed ? [`PROBLEMS TO SORT OUT`, ...issues.map((p) => `- ${p}`)] : [problemCount(req)])] : sending
       ? [
@@ -104,10 +104,10 @@ export function summaryText(form, req, { parts = true, modules = true, details =
         ]
       : [name ? `Design: ${name}` : "", ...designLines(design, { parts, modules })]),
   ];
-  return lines.filter((l) => l !== "").join("\n").replace(/\n(TOTAL FOR ALL|OPEN THE|Open the design|PROBLEMS|MODULES|PARTS|Layout|Estimated|CLOSET \d|\(The )/g, "\n\n$1");
+  return lines.filter((l) => l !== "").join("\n").replace(/\n(TOTAL FOR ALL|OPEN THE|Open the design|PROBLEMS|CABINETS|PARTS|Layout|Estimated|CLOSET \d|\(The )/g, "\n\n$1");
 }
 
-// The versions of the email, fullest first: without the parts lists, then without the module
+// The versions of the email, fullest first: without the parts lists, then without the cabinet
 // lists too, then with the contact details, the total, the notes, the design links and the
 // problems alone, and last with the problems counted instead of listed (Artisan rebuilds the rest
 // from the links, which every version carries).

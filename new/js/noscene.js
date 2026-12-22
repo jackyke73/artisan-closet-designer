@@ -5,6 +5,8 @@
 export const NO_SCENE = {
   motion: false,
   stepped: false,
+  strayed: false,
+  carrying: false,
   measures: [],
   pending: null,
   viewName: "overview",
@@ -12,6 +14,8 @@ export const NO_SCENE = {
   update() {},
   unveil() {},
   setGhost() {},
+  dropCarry() {},
+  fit() {},
   setView() {},
   setFlat() {},
   setCut() {},

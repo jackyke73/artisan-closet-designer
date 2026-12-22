@@ -21,11 +21,14 @@ const linear = (hex) => [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i
 
 // What a board is made of. The number says how the shader paints it.
 export const SKIN = { woodUp: 1, woodLong: 2, wall: 3, trim: 4, metal: 5, steel: 6, plain: 7, gloss: 8, planks: 9, carpet: 10, paper: 11, dark: 12, rug: 13, glow: 14, outdoors: 15, cloth: 20 };
+// A column's or a beam's skin: a wall's, and which of its four sides stand against a wall (left, right, back, front).
+export const postSkin = (left, right, back, front) => SKIN.wall + (1 + left + 2 * right + 4 * back + 8 * front) / 40;
 // Fabrics, in the order they lie in the cloth picture (things.js draws it).
 export const CLOTH = { plain: 0, poplin: 1, stripe: 2, knit: 3, wool: 4, twill: 5, linen: 6, terry: 7, leather: 8, wicker: 9 };
 
 const PAPER = [0.9545, 0.9425, 0.9115]; // the page's own color, sRGB
-const STRIDE = 24, UNITS = 128, OPEN = 1.75; // how far a door swings, radians
+const STRIDE = 24, UNITS = 128; export const OPEN = 1.42; // how far a door swings, radians: a little short of square, so that it clears the wall beside it and the open door next to it
+export const CELLS = 40; // rectangles a room's floor can be made of
 const LAMPS = 16; // spots of light looked at in one go
 
 // ---- shaders --------------------------------------------------------------------------------------------------
@@ -39,7 +42,7 @@ const TURN = `
 const BOARD = `${TURN}
   in vec3 position, normal; in vec4 a0, a1, a2, a3, a4, a5;
   uniform float square;
-  vec3 local, rest, restN, here, hereN; bool gone;
+  vec3 local, onPatch, rest, restN, here, hereN; bool gone;
   void place() {
     int u = int(a0.w + 0.5);
     vec4 s0 = texelFetch(units, ivec2(u, 0), 0), s1 = texelFetch(units, ivec2(u, 1), 0);
@@ -50,6 +53,9 @@ const BOARD = `${TURN}
     if (a4.w > 1.5 && position.y > 0.0) here.y = mix(a4.x, a4.y, position.x * 0.5 + 0.5); // under a sloped ceiling
     if (here.y > s1.w) here.y = s1.w; // a wall cut low
     if (a4.w > 1.5 || s1.w < 9000.0) local.y = here.y - a0.y;
+    // Its light is laid out from its foot to its top, wherever that is: under a slope that is not the height of the whole board.
+    onPatch = local;
+    if (a4.w > 1.5) { float low = a0.y - h.y, top = mix(a4.x, a4.y, position.x * 0.5 + 0.5); onPatch.y = ((here.y - low) / max(0.01, top - low) * 2.0 - 1.0) * h.y; }
     rest = here; restN = hereN;
     if (a4.w > 0.5 && a4.w < 1.5) { float t = a4.z * s1.z * ${OPEN.toFixed(3)}; here.xz = a4.xy + spin(here.xz - a4.xy, t); hereN.xz = spin(hereN.xz, t); }
     here.xz = spin(here.xz, s0.w); hereN.xz = spin(hereN.xz, s0.w); here += s0.xyz;
@@ -106,9 +112,9 @@ const SEEN = `${HEAD}
   }`;
 
 const boardVs = `${HEAD}${BOARD}
-  out vec3 vLocal, vRest, vRestN, vHere, vN, vLn; flat out vec4 fHalf, fPatch, fPaint; flat out vec3 fSpots;
+  out vec3 vLocal, vAt, vRest, vRestN, vHere, vN, vLn; flat out vec4 fHalf, fPatch, fPaint; flat out vec3 fSpots;
   void main() {
-    place(); vLocal = local; vRest = rest; vRestN = restN; vHere = here; vN = hereN; vLn = normal; fHalf = a1; fPatch = a3; fPaint = a5; fSpots = spots();
+    place(); vLocal = local; vAt = onPatch; vRest = rest; vRestN = restN; vHere = here; vN = hereN; vLn = normal; fHalf = a1; fPatch = a3; fPaint = a5; fSpots = spots();
     gl_Position = gone ? vec4(2.0, 2.0, 2.0, 1.0) : view * vec4(here, 1.0);
   }`;
 // The light on a board: each face has its patch; on a rounded edge the two faces are mixed.
@@ -121,29 +127,47 @@ const PATCH = `
     if (w.y > 0.002) c += w.y * texture(light, (at + vec2(t.x + (n.y < 0.0 ? s.x : 0.0), s.y + t.z)) * atlas).rgb;
     return c / max(0.002, dot(w, vec3(1.0)));
   }`;
-const boardFs = `${SEEN}${PATCH}
-  in vec3 vLocal, vRest, vRestN, vHere, vN, vLn; flat in vec4 fHalf, fPatch, fPaint; flat in vec3 fSpots;
+// The paper the room stands on, darkened softly round the room's outline (cells: its floor as rectangles) and a little
+// more on the side away from the light. How far a spot is from the room, and how much light is left there.
+const PAGE = `
+  uniform vec4 cells[${CELLS}]; uniform int cellCount; uniform float openTop; uniform vec3 paperOpen, sliced;
+  vec2 onPaper(vec2 p, vec3 soft) {
+    float d = 1e5, e = 1e5; vec2 q = p - sunWay.xz * 26.0;
+    for (int i = 0; i < cellCount; i++) { vec4 c = cells[i]; d = min(d, length(max(max(c.xy - p, p - c.zw), 0.0))); e = min(e, length(max(max(c.xy - q, q - c.zw), 0.0))); }
+    float touch = exp(-d / 3.0) * 0.12 + exp(-d / 13.0) * 0.07, dim = clamp(lum(soft) / lum(paperOpen), 0.0, 1.0);
+    return vec2(d, (1.0 - touch) * mix(1.0, dim, 0.15 * exp(-d / 30.0)) * (1.0 - 0.07 * exp(-e / 13.0)));
+  }
+  // Where a wall or the floor is cut through it is drawn dark, as on a plan: the tops of the walls, and looked at
+  // straight (sliced: the way to the eye) the ends of the walls beside the one you look at, with a line for the floor and
+  // one along the ceiling. A column or a beam is cut through only where it runs on into the wall that is left out (postSkin).
+  // l, n: the way this face points, on its board and in the room; under: inches below the board's top; y: above the floor.
+  bool cutFace(float skin, vec3 l, vec3 n, float under, float y) {
+    bool flatOn = dot(sliced, sliced) > 0.5; int ends = int(floor((skin - 3.0) * 40.0 + 0.5)) - 1;
+    bool end = ends < 0 ? abs(l.x) > 0.9 : (l.x < -0.9 && (ends & 1) > 0) || (l.x > 0.9 && (ends & 2) > 0) || (l.z < -0.9 && (ends & 4) > 0) || (l.z > 0.9 && (ends & 8) > 0);
+    return openTop > 0.5 && (skin > 2.5 && skin < 3.5 ? l.y > 0.9 || (end && dot(n, sliced) > 0.9) || (flatOn && under < 0.6 && y > 58.0) : skin > 8.5 && skin < 10.5 && l.y < 0.5 && flatOn);
+  }`;
+const boardFs = `${SEEN}${PATCH}${PAGE}
+  in vec3 vLocal, vAt, vRest, vRestN, vHere, vN, vLn; flat in vec4 fHalf, fPatch, fPaint; flat in vec3 fSpots;
   uniform vec4 gaps[8]; uniform vec2 gapOf[8]; uniform int gapCount;
-  uniform vec4 room; uniform float openTop, paperSun; uniform vec3 paperOpen; uniform sampler2D rugTex, viewTex; uniform vec4 rugAt; uniform vec4 glowing;
+  uniform sampler2D rugTex, viewTex; uniform vec4 rugAt; uniform vec4 glowing;
   float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
   // Every wood is Artisan's own Slab Oak photo, one repeat 28" across the grain and 96" along it, tinted to its color.
   vec3 grain(vec2 at, vec3 tint) { return tint * pow(texture(wood, at / vec2(28.0, 96.0)).rgb / woodMean, vec3(woodDepth)); }
   void main() {
     float skin = abs(fPaint.w), rough = 0.9, metal = 0.0; vec3 paint = fPaint.rgb, n = normalize(vN), a = abs(vRestN), ln = normalize(vLn);
     bool only = (skin > 8.5 && skin < 11.5) || (skin > 12.5 && skin < 13.5);
-    vec3 soft = fromPatch(vLocal, ln, fHalf.xyz, fSpots, fPatch.xy, only);
+    vec3 soft = fromPatch(vAt, ln, fHalf.xyz, fSpots, fPatch.xy, only);
     // where a row of cabinets is cut away for the eye, the wall and the floor behind it never saw any light: they are shown as light as a shady spot
     if (skin < 10.5) for (int i = 0; i < gapCount; i++) { vec4 g = gaps[i]; if (all(greaterThan(vRest.xz, g.xy)) && all(lessThan(vRest.xz, g.zw)) && vRest.y < gapOf[i].x) soft = max(soft, paperOpen * vec3(1.05, 1.0, 0.92) * gapOf[i].y); }
+    if (cutFace(skin, ln, n, fHalf.y - vLocal.y, vRest.y)) { color = vec4(plainOut > 0.5 ? vec3(0.0105, 0.0095, 0.0085) : vec3(0.107, 0.1, 0.093), 1.0); return; }
     if (skin < 2.5) { // wood: up and down on what stands, along the length on what lies
       bool faceUp = a.y >= a.x && a.y >= a.z, longX = fHalf.x >= fHalf.z; float shift = fPatch.w;
       vec2 at;
       if (skin < 1.5 && !faceUp) at = vec2(a.z >= a.x ? vRest.x : vRest.z, vRest.y);
       else { vec3 l = vLocal; float along = fHalf.x >= fHalf.z ? l.x : l.z; at = vec2(faceUp ? (longX ? l.z : l.x) : l.y, along + 48.0); }
       paint = grain(at + (shift < 0.0 ? vec2(11.0, (-shift - 1.0) * 1000.0) : vec2(shift * 28.0, shift * 61.0)), paint); rough = 0.5; // below zero: a run of boards, so many inches along
-    } else if (skin < 3.5) { // painted wall; its cut top is drawn dark, as on a plan
-      rough = 0.92;
-      if (openTop > 0.5 && ln.y > 0.9) { color = vec4(plainOut > 0.5 ? vec3(0.0105, 0.0095, 0.0085) : vec3(0.107, 0.1, 0.093), 1.0); return; }
-    } else if (skin < 4.5) rough = 0.45;
+    } else if (skin < 3.5) rough = 0.92; // painted wall
+    else if (skin < 4.5) rough = 0.45;
     else if (skin < 5.5) { rough = 0.34; metal = 0.6; }
     else if (skin < 6.5) { rough = 0.3; metal = 1.0; }
     else if (skin < 7.5) rough = 0.85;
@@ -156,10 +180,8 @@ const boardFs = `${SEEN}${PATCH}
       paint *= mix(mix(1.0, 0.45, clamp(0.12 / max(w.x, w.y), 0.0, 1.0)), 1.0, gap); rough = 0.42;
       if (ln.y < 0.5) paint = fPaint.rgb * 0.7;
     } else if (skin < 10.5) { paint *= 0.72 + 0.36 * texture(cloth, vec3(vRest.xz / 3.0, 7.0)).r; rough = 1.0; }
-    else if (skin < 11.5) { // the paper the room stands on: exactly the page's color, darkened only by shadow
-      vec2 o = max(max(room.xy - vRest.xz, vRest.xz - room.zw), 0.0); float d = length(o), touch = exp(-d / 3.5) * 0.22 + exp(-d / 16.0) * 0.08;
-      float dim = clamp(lum(soft) / lum(paperOpen), 0.0, 1.0), sun = sunlit(vHere, vec3(0.0, 1.0, 0.0));
-      float k = (1.0 - touch) * mix(1.0, dim, 0.5 * exp(-d / 55.0)) * (1.0 - 0.17 * paperSun * (1.0 - sun)), far = smoothstep(160.0, 260.0, d); k = mix(k, 1.0, far);
+    else if (skin < 11.5) { // the paper: exactly the page's color, darkened only by shadow
+      vec2 o = onPaper(vRest.xz, soft); float k = mix(o.y, 1.0, smoothstep(160.0, 260.0, o.x));
       vec3 page = vec3(${PAPER.join(", ")}) * mix(vec3(1.0), vec3(1.0, 0.985, 0.965), 1.0 - k) * k;
       if (plainOut > 1.5) { color = vec4(vec3(0.62, 0.6, 0.56) * k, 1.0); return; }
       color = vec4(plainOut > 0.5 ? mix(page / 12.92, pow((page + 0.055) / 1.055, vec3(2.4)), step(0.04045, page)) : page + (grainy(gl_FragCoord.yx) - 0.5) / 255.0, 1.0); return;
@@ -172,7 +194,7 @@ const boardFs = `${SEEN}${PATCH}
   }`;
 // Smoked glass: a little darker than nothing, and the room in it.
 const glassFs = `${SEEN}
-  in vec3 vLocal, vRest, vRestN, vHere, vN, vLn; flat in vec4 fHalf, fPatch, fPaint; flat in vec3 fSpots;
+  in vec3 vLocal, vAt, vRest, vRestN, vHere, vN, vLn; flat in vec4 fHalf, fPatch, fPaint; flat in vec3 fSpots;
   void main() {
     vec3 n = normalize(vN), v = normalize(eye - vHere); if (dot(n, v) < 0.0) n = -n;
     float f = 0.04 + 0.96 * pow(1.0 - max(dot(n, v), 0.0), 5.0); vec3 back = textureLod(around, reflect(-v, n), 0.6).rgb * f * 1.3, c = neutral((back + fPaint.rgb * 0.02) * exposure);
@@ -232,22 +254,21 @@ const TOLD = `
   float clay(vec3 p, vec3 n, vec3 soft) { if (dot(n, eye - p) < 0.0) n = -n; float d = dot(n, -sunWay), sun = d > 0.0 ? sunlit(p, n) * d : 0.0; return coded(neutral(vec3(lum((soft + fill + sunColor * sun) * balance) * 0.84 * exposure))).r; }`;
 const numbered = (vs, more = "") => vs.replace("out vec3 v", "flat out float fNo; out vec3 v").replace("place();", `place(); fNo = float(gl_InstanceID);${more}`);
 const penBoardVs = numbered(boardVs).replace("square > 0.5", "a1.w < 0.2"); // sharp corners make clean lines; rods stay round
-const penBoardFs = `${SEEN}${PATCH}${TOLD}
-  in vec3 vLocal, vRest, vRestN, vHere, vN, vLn; flat in vec4 fHalf, fPatch, fPaint; flat in vec3 fSpots; flat in float fNo;
-  uniform vec4 gaps[8]; uniform vec2 gapOf[8]; uniform int gapCount; uniform vec4 room, rugAt; uniform float openTop, paperSun; uniform vec3 paperOpen; uniform sampler2D rugTex;
+const penBoardFs = `${SEEN}${PATCH}${TOLD}${PAGE}
+  in vec3 vLocal, vAt, vRest, vRestN, vHere, vN, vLn; flat in vec4 fHalf, fPatch, fPaint; flat in vec3 fSpots; flat in float fNo;
+  uniform vec4 gaps[8]; uniform vec2 gapOf[8]; uniform int gapCount; uniform vec4 rugAt; uniform sampler2D rugTex;
   float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
   void main() {
     float skin = abs(fPaint.w), what = 10.0 + mod(fNo * 7.0, 990.0); vec3 n = normalize(vN), ln = normalize(vLn);
     bool only = (skin > 8.5 && skin < 11.5) || (skin > 12.5 && skin < 13.5);
-    vec3 soft = fromPatch(vLocal, ln, fHalf.xyz, fSpots, fPatch.xy, only);
+    vec3 soft = fromPatch(vAt, ln, fHalf.xyz, fSpots, fPatch.xy, only);
     if (skin < 10.5) for (int i = 0; i < gapCount; i++) { vec4 g = gaps[i]; if (all(greaterThan(vRest.xz, g.xy)) && all(lessThan(vRest.xz, g.zw)) && vRest.y < gapOf[i].x) soft = max(soft, paperOpen * vec3(1.05, 1.0, 0.92) * gapOf[i].y); }
     if (skin > 10.5 && skin < 11.5) { // the paper
-      vec2 o = max(max(room.xy - vRest.xz, vRest.xz - room.zw), 0.0); float d = length(o), touch = exp(-d / 3.5) * 0.22 + exp(-d / 16.0) * 0.08;
-      float dim = clamp(lum(soft) / lum(paperOpen), 0.0, 1.0), k = (1.0 - touch) * mix(1.0, dim, 0.5 * exp(-d / 55.0)) * (1.0 - 0.17 * paperSun * (1.0 - sunlit(vHere, vec3(0.0, 1.0, 0.0))));
-      color = vec4(faces(n), 0.0, mix(k, 1.0, smoothstep(160.0, 260.0, d))); return;
+      vec2 o = onPaper(vRest.xz, soft); color = vec4(faces(n), 0.0, mix(o.y, 1.0, smoothstep(160.0, 260.0, o.x))); return;
     }
     if (skin > 13.5 && skin < 15.5) { color = vec4(faces(n), 6.0, 1.0); return; } // a lamp, and what is outside the window
-    if (skin > 2.5 && skin < 3.5) { what = 2.0; if (openTop > 0.5 && ln.y > 0.9) { color = vec4(faces(n), 1.0, 0.0); return; } }
+    if (cutFace(skin, ln, n, fHalf.y - vLocal.y, vRest.y)) { color = vec4(faces(n), 1.0, 0.0); return; }
+    if (skin > 2.5 && skin < 3.5) what = 2.0;
     float light = clay(vHere, n, soft);
     if (skin < 2.5 && fPatch.w < 0.0) what = 3.0; // the crown runs on from cabinet to cabinet
     else if (skin > 4.5 && skin < 5.5) light = light * 0.25 - 0.25; else if (skin > 5.5 && skin < 6.5) light *= 0.75; else if (skin > 11.5 && skin < 12.5) light *= 0.4;
@@ -407,7 +428,7 @@ export class Real {
       units: { value: this.now }, view: { value: new THREE.Matrix4() }, square: { value: 0 }, light: { value: null }, sunMap: { value: null }, wood: { value: null }, cloth: { value: null }, around: { value: null },
       sunView: { value: new THREE.Matrix4() }, eye: { value: new THREE.Vector3() }, sunWay: { value: new THREE.Vector3(0, -1, 0) }, sunColor: { value: new THREE.Vector3() }, atlas: { value: new THREE.Vector2() },
       sunFit: { value: new THREE.Vector4() }, exposure: { value: 1.2 }, fill: { value: new THREE.Vector3() }, balance: { value: new THREE.Vector3(1, 1, 1) }, still: { value: 0 }, plainOut: { value: 0 }, woodDepth: { value: 1 }, woodMean: { value: new THREE.Vector3(0.45, 0.3907, 0.3157) }, wide: { value: this.wide },
-      room: { value: new THREE.Vector4() }, openTop: { value: 1 }, paperSun: { value: 1 }, paperOpen: { value: new THREE.Vector3(1, 1, 1) }, rugTex: { value: null }, viewTex: { value: null }, rugAt: { value: new THREE.Vector4(0, 0, 1, 1) }, glowing: { value: new THREE.Vector4(1, 1, 0, 0) },
+      cells: { value: nums(CELLS, () => new THREE.Vector4()) }, cellCount: { value: 0 }, openTop: { value: 1 }, sliced: { value: new THREE.Vector3() }, paperOpen: { value: new THREE.Vector3(1, 1, 1) }, rugTex: { value: null }, viewTex: { value: null }, rugAt: { value: new THREE.Vector4(0, 0, 1, 1) }, glowing: { value: new THREE.Vector4(1, 1, 0, 0) },
       clothSize: { value: [1, 3, 3, 2, 5, 2, 4, 2, 3, 4] },
       gaps: { value: nums(8, () => new THREE.Vector4()) }, gapOf: { value: nums(8, () => new THREE.Vector2()) }, gapCount: { value: 0 }, // cabinets cut away (lifelike.js): their place on the floor, how high, how light it is there
     };
@@ -523,8 +544,8 @@ export class Real {
   // Something the bounced light should run into without looking at every fold of it.
   bulk(c, h, color, unit, q = null) { this.solid.push({ c, h, q, color, unit }); }
 
-  // Everything is in. `lightIn`: { inside, sun: [round, up] in degrees, middle, reach }.
-  end({ room, open = true, light }) {
+  // Everything is in. cells: the room's outline, walls included, as rectangles [x0, z0, x1, z1]. light: see model.js.
+  end({ cells, open = true, light }) {
     // lay the patches out in rows, tall ones first; the things' points follow, in one long line
     const patches = this.blocks.filter((b) => !b.points).sort((a, b) => b.t - a.t), W = this.wide;
     let x = 0, y = 0, row = 0;
@@ -548,7 +569,7 @@ export class Real {
     this.recipe = light;
     this.openTop = open;
     this.u.openTop.value = open ? 1 : 0;
-    this.u.room.value.set(...room);
+    cells.slice(0, CELLS).forEach((c, i) => this.u.cells.value[i].set(...c)); this.u.cellCount.value = Math.min(CELLS, cells.length);
     this._size(tall);
     this._start();
   }
@@ -652,8 +673,8 @@ export class Real {
   _insideRound(i) {
     const L = this.recipe, out = [], add = (l, k) => l && out.push({ ...l, color: l.color.map((c) => c * k) }), N = L.windows.length ? 3 : 6, W = L.windows.length ? 3 : 0;
     for (let k = 0; k < N; k++) {
-      const q = i * N + k + 1, [x0, z0, x1, z1] = L.lampAt, a = 2 * Math.PI * halton(q, 3), lean = k % 3 ? 1.15 : 0, way = unitOf([Math.cos(a) * lean, -1, Math.sin(a) * lean]);
-      const at = [x0 + (x1 - x0) * halton(q, 2), L.lampY, z0 + (z1 - z0) * halton(q, 5)];
+      const q = i * N + k + 1, [x0, z0, x1, z1, y = L.lampY + 3] = L.lampAt[(k + i) % L.lampAt.length], a = 2 * Math.PI * halton(q, 3), lean = k % 3 ? 1.15 : 0, way = unitOf([Math.cos(a) * lean, -1, Math.sin(a) * lean]);
+      const at = [x0 + (x1 - x0) * halton(q, 2), y - 3, z0 + (z1 - z0) * halton(q, 5)];
       add({ at, way, color: L.lamp, size: 14 }, 1 / N);
       const b = this._bounce(at, this._off(way, halton(q, 7), halton(q, 11)), L.lamp, 18);
       add(b, 1 / N);
@@ -716,11 +737,18 @@ export class Real {
     m.lookAt(e, e.clone().add(new THREE.Vector3(...way)), up).setPosition(e).invert();
     return new THREE.Matrix4().makePerspective(-t, t, t, -t, n, 700).multiply(m);
   }
-  _sun() {
-    const L = this.recipe, R = L.reach + 8, v = this._from(L.middle, L.sunWay, R), px = 1 / this.sunRt.width;
+  // The sun comes from another side (the closet is turned under it): only its own shadows are drawn anew.
+  sunFrom(way) {
+    const s = this.u.sunWay.value;
+    if (Math.abs(s.x - way[0]) + Math.abs(s.y - way[1]) + Math.abs(s.z - way[2]) < 0.003) return false;
+    this._sun(way);
+    return true;
+  }
+  _sun(way = this.recipe.sunWay) {
+    const L = this.recipe, R = L.reach + 8, v = this._from(L.middle, way, R), px = 1 / this.sunRt.width;
     this.sunU.view.value.copy(v);
     this.u.sunView.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(v);
-    this.u.sunWay.value.set(...L.sunWay);
+    this.u.sunWay.value.set(...way);
     this.u.sunFit.value.set(2.6 / (2 * R), (4 * R * 0.03) / (2 * R), 0.9 * px, 0); // widest blur, blur for each step of depth, narrowest
     this.sunOld = true;
   }
@@ -743,7 +771,8 @@ export class Real {
     this.u.fill.value.set(...(this.recipe.fill || [0, 0, 0])); this.u.balance.value.set(...(this.recipe.balance || [1, 1, 1]));
   }
 
-  get most() { return this.fine > 1 ? 26 : 16; } // rounds until the light is done
+  // Rounds until the light is done. In a room with a window or with several lamps each of them gets its share of the rounds.
+  get most() { const L = this.recipe, more = L?.inside && (L.windows.length || L.lampAt.length > 1) ? 1.7 : 1; return Math.round((this.fine > 1 ? 26 : 16) * more); }
   get done() { return this.rounds.day >= this.most && (!this.level.warm || this.rounds.warm >= 8) && this.blend >= 1; }
   // Carry on with the light for one picture. True while there is more to do.
   work(rounds = 2) {

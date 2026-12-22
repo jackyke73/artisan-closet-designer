@@ -1,5 +1,5 @@
-// The outlines over the lifelike picture: the cabinet that is picked, the one under the pointer (with its name)
-// and any that overlap something. The browser draws them, in an SVG over the canvas, so they stay sharp and the
+// The outlines over the lifelike picture: the cabinet that is picked, the one under the pointer (with its name),
+// any that overlap something, and a thin one of each cabinet that is cut away for the eye. The browser draws them, in an SVG over the canvas, so they stay sharp and the
 // finished picture under them does not have to be drawn again for a click.
 import * as THREE from "three";
 
@@ -18,6 +18,9 @@ export class Marks {
     container.insertBefore(this.tag, before);
     this.list = [];
     this.over = null; // the one under the pointer
+    this.ghost = document.createElementNS(SVG, "path"); // the cabinets that are cut away
+    this.ghost.setAttribute("class", "ghost");
+    this.svg.append(this.ghost);
   }
   // The 3D view is about to be built anew.
   clear() {
@@ -47,9 +50,14 @@ export class Marks {
   }
 
   // Where they are as `camera` sees them now, in a picture of w by h pixels. `top`: the first line that is not under a bar.
-  draw(camera, w, h, top = 0) {
-    if (!this.list.length && !this.over) return;
+  // `cut`: the cabinets that are cut away; `beams`: the beams that hang where no ceiling is drawn.
+  draw(camera, w, h, top = 0, cut = [], beams = []) {
+    if (!this.list.length && !this.over && !cut.length && !beams.length && !this.ghosts) return;
     const see = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    if (cut.length || beams.length || this.ghosts) {
+      const d = [...rows(cut), ...beams.map(beamBox)].map((b) => frame(b, see, w, h)).join("");
+      if (d !== this.ghosts) this.ghost.setAttribute("d", (this.ghosts = d));
+    }
     for (const m of this.over ? [...this.list, this.over] : this.list) {
       const pts = m.group.visible ? outline(m.group, camera, see, w, h) : [];
       const d = pts.length > 2 ? `M${pts.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join("L")}Z` : "";
@@ -76,6 +84,27 @@ function outline(group, camera, see, w, h) {
   const c = [lo.x, hi.x].flatMap((x) => [lo.y, hi.y].flatMap((y) => [lo.z, hi.z].map((z) => on(at(x, y, z))))), pts = c.filter((p) => p.w > NEAR);
   for (let i = 0; i < 8; i++) for (const k of [1, 2, 4]) if (!(i & k)) { const a = c[i], b = c[i | k]; if (a.w > NEAR !== b.w > NEAR) pts.push(a.clone().lerp(b, (NEAR - a.w) / (b.w - a.w))); }
   return hull(flat(pts));
+}
+// Where cabinets stand in the room, [x0, z0, x1, z1, top]: those side by side on a wall as one box.
+function rows(groups) {
+  const out = [], same = (a, b) => Math.abs(a - b) < 3; // a door stands out a little further than a shelf
+  for (const g of groups) {
+    g.updateWorldMatrix(true, false);
+    const { lo, hi } = shape(g), a = lo.clone().applyMatrix4(g.matrixWorld), b = hi.clone().applyMatrix4(g.matrixWorld);
+    const n = [Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z), hi.y];
+    const to = out.find((o) => same(o[4], n[4]) && ((same(o[1], n[1]) && same(o[3], n[3]) && n[0] < o[2] + 1 && n[2] > o[0] - 1) || (same(o[0], n[0]) && same(o[2], n[2]) && n[1] < o[3] + 1 && n[3] > o[1] - 1)));
+    if (to) for (const k of [0, 1, 2, 3, 4]) to[k] = Math[k < 2 ? "min" : "max"](to[k], n[k]); else out.push(n);
+  }
+  return out;
+}
+const beamBox = (m) => { const p = m.position, { width, height, depth } = m.geometry.parameters; return [p.x - width / 2, p.z - depth / 2, p.x + width / 2, p.z + depth / 2, p.y + height / 2, p.y - height / 2]; };
+// The upright edges and the top of such a box, as lines. One that hangs (from `y0` up) has its underside drawn as well.
+function frame([x0, z0, x1, z1, y, y0 = null], see, w, h) {
+  const at = (x, y, z) => new THREE.Vector4(x, y, z, 1).applyMatrix4(see), feet = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+  const top = feet.map(([x, z]) => at(x, y, z)), low = feet.map(([x, z]) => at(x, y0 ?? 5.4, z));
+  if ([...top, ...low].some((p) => p.w < NEAR)) return "";
+  const s = (p) => `${((p.x / p.w + 1) / 2 * w).toFixed(1)} ${((1 - p.y / p.w) / 2 * h).toFixed(1)}`;
+  return `M${top.map(s).join("L")}Z${low.map((p, i) => `M${s(p)}L${s(top[i])}`).join("")}${y0 == null ? "" : `M${low.map(s).join("L")}Z`}`;
 }
 // The box a cabinet fills, and the line of its front on the floor, in the cabinet's own directions.
 function shape(group) {

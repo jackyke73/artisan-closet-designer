@@ -6,7 +6,7 @@ import { stretchWall } from "./wall.js";
 import { partsList, storageSummary, totalPrice } from "./design.js";
 import { wallSvg } from "./elevation.js";
 import { planHtml } from "./plan.js";
-import { money } from "./pricing.js";
+import { exact } from "./pricing.js";
 import { feet, wallFor } from "./wallfit.js";
 
 const $ = (s) => document.querySelector(s);
@@ -62,9 +62,9 @@ function papers() {
   const row = (cls, ...cells) => { const tr = document.createElement("tr"); tr.className = cls; for (const c of cells) tr.append(Object.assign(document.createElement("td"), { textContent: c })); return tr; };
   const rest = parts.slice(most);
   $("#paperParts").replaceChildren(
-    ...parts.slice(0, most).map((p) => row("", p.part, `× ${p.qty}`, money(p.total))),
-    ...(rest.length ? [row("more", `and ${rest.length} more`, `× ${rest.reduce((n, p) => n + p.qty, 0)}`, money(rest.reduce((n, p) => n + p.total, 0)))] : []),
-    row("sum", "Estimated MSRP", "", money(totalPrice(d))),
+    ...parts.slice(0, most).map((p) => row("", p.part, `× ${p.qty}`, exact(p.total))),
+    ...(rest.length ? [row("more", `and ${rest.length} more`, `× ${rest.reduce((n, p) => n + p.qty, 0)}`, exact(rest.reduce((n, p) => n + p.total, 0)))] : []),
+    row("sum", "Estimated MSRP", "", exact(totalPrice(d))),
   );
   const st = storageSummary(d), ft = (n) => `${+(n / 12).toFixed(1)} ft`;
   const holds = [["Hanging", st.rods && ft(st.hangIn), st.rods === 1 ? "1 rod" : `${st.rods} rods`], ["Shelves", st.shelves, `${ft(st.shelfIn)} of shelf`], ["Drawers", st.drawers, ""], ["Shoes", st.shoePairs && `about ${st.shoePairs} pairs`, `${st.shoeShelves} slanted shelves`]].filter((h) => h[1]);

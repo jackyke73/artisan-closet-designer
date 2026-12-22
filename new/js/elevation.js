@@ -4,7 +4,17 @@ import { fitText } from "./units.js";
 import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, ceilingAt, roomDepth, isWalk, WALL_NAMES, clashSet, isCustom, wallFrame, wallLength, crownPlan, picked, obstaclePart, stackTop, islandOn } from "./design.js";
 import { stackerOf, islandStyle, islandDoors, islandLength, ISLAND_H, ISLAND_TOP } from "./kitchen.js";
 
-const PAD = { l: 34, r: 14, t: 15, b: 46 };
+const PAD = { l: 38, r: 14, t: 15, b: 46 };
+// A word written in the middle of what it names (a window, a column), where there is room for it: upright in something tall
+// and narrow, the short form where the long one is too wide, and nothing where neither fits (its size stands under the wall).
+function inside(x, y, w, h, ...words) {
+  const long = (s) => s.length * 2.6 * 0.84 + 1; // .olabel in css/app.css: 2.6 high, spaced out
+  for (const s of words) {
+    if (long(s) <= w) return `<text x="${x}" y="${y}" class="olabel">${s}</text>`;
+    if (w >= 4 && long(s) <= h) return `<text x="${x}" y="${y}" class="olabel" transform="rotate(-90 ${x} ${y})">${s}</text>`;
+  }
+  return "";
+}
 
 function fmt(inches) {
   const n = +inches.toFixed(2);
@@ -124,10 +134,12 @@ function crownSvg(cr, x0, x1, outLo, outHi) {
     steps.map((y) => `<line x1="${a}" x2="${b}" y1="${-y}" y2="${-y}"/>`).join("") + `</g>`;
 }
 
+// (a label longer than its line is written under it, clear of the line's end marks and of the labels beside it)
 function dim(x0, x1, yy, label, cls = "") {
+  const under = label.length * 1.65 > x1 - x0 + 1;
   return `<g class="dim ${cls}"><line x1="${x0}" x2="${x1}" y1="${yy}" y2="${yy}"/>` +
     `<line x1="${x0}" x2="${x0}" y1="${yy - 2.5}" y2="${yy + 2.5}"/><line x1="${x1}" x2="${x1}" y1="${yy - 2.5}" y2="${yy + 2.5}"/>` +
-    `<text x="${(x0 + x1) / 2}" y="${yy - 1.6}">${label}</text></g>`;
+    `<text x="${(x0 + x1) / 2}" y="${under ? yy + 5.4 : yy - 1.6}">${label}</text></g>`;
 }
 
 export function wallSvg(design, k, selected) {
@@ -208,13 +220,15 @@ export function wallSvg(design, k, selected) {
   us.sort((a, b) => a - b);
   const top = us.map((u) => [X(u), ceilingAt(design, ...pt(u))]).sort((a, b) => a[0] - b[0]);
   const C = Math.max(...top.map(([, h]) => h));
-  room.push(`<polyline points="${top.map(([u, h]) => `${u},${H - h}`).join(" ")}" class="ceil"/>`);
+  const ceil = `<polyline points="${top.map(([u, h]) => `${u},${H - h}`).join(" ")}" class="ceil"/>`; // under the cabinets' codes, which can reach it
   // The label is written just above the right end of the line. Where a cabinet stands under it with
   // its code above the line as well (a ceiling close over the cabinets or their crown), the label
   // goes above that code.
   const ceilText = `Ceiling ${+top[top.length - 1][1].toFixed(2)}"`;
   const ceilLeft = W - 1 - ceilText.length * 2.6 * 0.64; // 2.6 is the label's font size in css/app.css
-  let ceilY = H - top[top.length - 1][1] - 1.5;
+  // (a line that slopes down to that end runs over the words: they go above its highest point there)
+  const over = top.map(([u, h], i) => (u >= ceilLeft ? Math.max(h, i ? h + (top[i - 1][1] - h) * Math.min(1, (u - ceilLeft) / Math.max(u - top[i - 1][0], 0.01)) : h) : 0));
+  let ceilY = H - Math.max(...over) - 1.5;
   for (const [x0, x1, up] of codes) {
     const base = -4 - up, cap = base - 0.75 * 3.1; // the code's letters, bottom and top
     if (x1 > ceilLeft && x0 < W - 1 && ceilY + 0.9 > cap && ceilY - 2.3 < base) ceilY = Math.min(ceilY, cap - 1.2);
@@ -225,7 +239,7 @@ export function wallSvg(design, k, selected) {
     const y0 = o.kind === "door" ? 0 : o.sill;
     const ox = X(o.at, o.w);
     room.push(`<rect x="${ox}" y="${H - y0 - o.h}" width="${o.w}" height="${o.h}" class="opening-${o.kind}"/>`);
-    room.push(`<text x="${ox + o.w / 2}" y="${H - y0 - o.h / 2}" class="olabel">${o.kind === "window" ? "WINDOW" : "DOOR"} ${o.w}"×${o.h}"</text>`);
+    room.push(inside(ox + o.w / 2, H - y0 - o.h / 2, o.w, o.h, `${o.kind === "window" ? "WINDOW" : "DOOR"} ${o.w}"×${o.h}"`, `${o.w}"×${o.h}"`));
     parts.push(dim(ox, ox + o.w, H + 38, `${o.kind} ${o.w}" at ${o.at}"${rev ? " from the back" : ""}`, "muted"));
   }
   for (const b of design.obstacles) {
@@ -253,17 +267,17 @@ export function wallSvg(design, k, selected) {
     const us = [u0, u1, ...(design.slope && !custom ? [design.slope.run, BW - design.slope.run] : [])].filter((u) => u >= u0 && u <= u1).sort((a, c) => a - c);
     const yTop = Math.max(...us.map(topAt));
     room.push(`<polygon points="${[[u1, y0], [u0, y0], ...us.map((u) => [u, topAt(u)])].map(([u, y]) => `${X(u)},${H - y}`).join(" ")}" class="obst"/>`);
-    room.push(`<text x="${X((u0 + u1) / 2)}" y="${H - (y0 + yTop) / 2}" class="olabel">${b.kind === "column" ? "COLUMN" : "SOFFIT"}</text>`);
+    room.push(inside(X((u0 + u1) / 2), H - (y0 + yTop) / 2, u1 - u0, yTop - y0, b.kind === "column" ? "COLUMN" : "SOFFIT"));
   }
   const runEnd = Math.max(0, ...wall.modules.map((m, i) => geo.xs[i] + m.w));
   const L = rev ? Math.min(0, W - runEnd) : 0; // left edge of what is drawn: a run too long for a reversed wall runs off its left end
   parts.push(`<g class="dim"><line x1="${L - 12}" x2="${L - 12}" y1="0" y2="${H}"/><line x1="${L - 14.5}" x2="${L - 9.5}" y1="0" y2="0"/><line x1="${L - 14.5}" x2="${L - 9.5}" y1="${H}" y2="${H}"/>` +
     `<text x="${L - 14}" y="${H / 2}" transform="rotate(-90 ${L - 14} ${H / 2})">90"</text></g>`);
-  // what is on top of the cabinets: the tallest stacker here, then the crown, each marked with its height from the floor
+  // what is on top of the cabinets: the tallest stacker here, then the crown, each with how high from the floor it goes
   const stack = Math.max(0, ...wall.modules.map((m) => stackerOf(m)?.h || 0));
   const above = [[0, stack, "stackers"], [stack, stack + lift, "crown"]].filter(([a, b]) => b > a);
   if (wall.modules.length) for (const [a, b, name] of above) parts.push(`<g class="dim"><line x1="${L - 12}" x2="${L - 12}" y1="${-b}" y2="${-a}"/><line x1="${L - 14.5}" x2="${L - 9.5}" y1="${-b}" y2="${-b}"/>` +
-    `<text x="${L - 15}" y="${-(a + b) / 2 + 1}" style="text-anchor: end"${name === "stackers" ? ` textLength="18" lengthAdjust="spacingAndGlyphs"` : ""}>${name} ${H + b}"</text></g>`);
+    `<text x="${L - 15}" y="${-(a + b) / 2 + 1}" style="text-anchor: end"${name === "stackers" ? ` textLength="22" lengthAdjust="spacingAndGlyphs"` : ""}>${name} to ${H + b}"</text></g>`);
   const vbW = Math.max(W, runEnd) + PAD.l + PAD.r;
   const extra = Math.max(0, C - H, stackTop(design) + lift); // every wall to the same scale, also where the ceiling is too low
   // a box room's side wall says which end is the back corner, as the plan says "back wall at top"
@@ -271,11 +285,17 @@ export function wallSvg(design, k, selected) {
   return `<figure class="elev" data-key="elev-${k}"><figcaption>${WALL_NAMES[k]}${backAt}</figcaption>
   <svg viewBox="${L - PAD.l} ${-PAD.t - extra} ${vbW} ${H + PAD.t + PAD.b + extra}" preserveAspectRatio="xMidYMid meet">
     <line x1="${L - PAD.l}" x2="${vbW}" y1="${H}" y2="${H}" class="floor"/>
+    ${ceil}
     ${parts.join("")}
     ${room.join("")}
   </svg></figure>`;
 }
 
+// The walls in the order they are drawn: those with cabinets first, so that the drawings do not open on an empty wall.
+export function wallOrder(design) {
+  const empty = (k) => !design.walls[k].modules.length && !["left", "right"].some((side) => (k === side || k === "back") && cornerOn(design, side));
+  return [...activeWalls(design)].sort((a, b) => empty(a) - empty(b));
+}
 export function elevationsHtml(design, selected, opts) {
-  return activeWalls(design).map((k) => wallSvg(design, k, selected, opts)).join("") + islandViews(design).map((key) => islandSvg(design, key, selected)).join("");
+  return wallOrder(design).map((k) => wallSvg(design, k, selected, opts)).join("") + islandViews(design).map((key) => islandSvg(design, key, selected)).join("");
 }

@@ -1,9 +1,9 @@
 // First visit: a welcome that asks how the customer wants to start, the guided questions that
 // build a closet for them (guide.js does the building), and a short spotlight tour of the screen.
-import { PRESETS, totalPrice, lineItems, activeWalls, wallRef } from "./design.js";
+import { PRESETS, totalPrice, lineItems, activeWalls, wallRef, isModuleLine } from "./design.js";
 import { CROWNS, HEIGHT } from "./catalog.js";
 import { money } from "./pricing.js";
-import { KEEP, AMOUNTS, DOORS, SIZES, defaultAnswers, buildFromAnswers, crownFits } from "./guide.js";
+import { KEEP, AMOUNTS, DOORS, SIZES, defaultAnswers, buildFromAnswers, crownFits, leftOut } from "./guide.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -13,30 +13,41 @@ const SEEN_KEY = "artisan-closet-welcomed";
 export const welcomed = () => { try { return localStorage.getItem(SEEN_KEY) === "1"; } catch { return false; } };
 const markWelcomed = () => { try { localStorage.setItem(SEEN_KEY, "1"); } catch { /* private mode */ } };
 
-// hooks: { build(design), pro(), standard(), settle(), draw(), show(selector) }: show opens the part of the page
-// that a stop of the tour points at (nothing: back to what was open before the tour)
+// hooks: { build(design, first), pro(), standard(), settle(), draw(first), show(selector), now() }: show opens the part
+// of the page that a stop of the tour points at (nothing: back to what was open before the tour); now says what the
+// screen has: { pro, walls } (how many walls the panel can switch between). `first`: it is the first visit
 let hooks = {};
+let first = false; // the questions were opened from the first visit's welcome: leaving them goes back there
 export function initOnboard(h) {
   hooks = h;
   $("#welcomeDlg").addEventListener("click", (e) => {
     const b = e.target.closest("[data-start]");
     if (!b) return;
     if (b.dataset.start === "pro") hooks.pro(); else hooks.standard(); // picking an option is a choice, whatever was remembered
+    if (b.dataset.start === "guide") first = true;
     $("#welcomeDlg").close();
-    if (b.dataset.start === "guide") openGuide();
+    if (first) openGuide(true);
     else setTimeout(startTour, 50);
   });
-  // However it closes, the welcome isn't shown again, and anyone who didn't pick Pro starts in Standard.
-  $("#welcomeDlg").addEventListener("close", () => { markWelcomed(); hooks.settle(); });
+  // However it closes, the welcome isn't shown again, and anyone who didn't pick Pro starts in Standard. (On the way
+  // into the questions it isn't over yet: a page loaded again before they are answered begins with the welcome.)
+  $("#welcomeDlg").addEventListener("close", () => { if (!first) markWelcomed(); hooks.settle(); });
   $("#guideDlg").addEventListener("click", onGuideClick);
   $("#guideDlg").addEventListener("input", onGuideInput);
+  $("#guideDlg").addEventListener("cancel", (e) => { e.preventDefault(); leaveGuide(); }); // Escape
+  $("#guideDlg").addEventListener("keydown", (e) => { // Enter in a size goes on, as Next does
+    if (e.key !== "Enter" || !e.target.dataset?.ans) return;
+    e.preventDefault();
+    next();
+  });
   $("#helpBtn").addEventListener("click", () => startTour());
 }
 
 export function showWelcome() {
   if ($("#welcomeDlg").open) return;
   $("#welcomeDlg").showModal();
-  $("#welcomeDlg [data-start=guide]").focus();
+  $("#welcomeDlg [data-start=guide]").focus({ preventScroll: true });
+  $("#welcomeDlg").scrollTop = 0; // it opens at its title, however small the window
 }
 
 // ---- guided questions ---------------------------------------------------------------
@@ -45,11 +56,29 @@ let step = 0;
 const STEPS = ["Closet", "Size", "Storage", "Finish"];
 const walkIn = () => PRESETS[ans.layout]?.type === "walk";
 
-export function openGuide() {
-  ans = defaultAnswers();
+// The answers stay while the page is open, so nothing is asked twice; a closet that was built from them ends that.
+export function openGuide(fromWelcome = false) {
+  first = fromWelcome;
   step = 0;
   drawGuide();
   $("#guideDlg").showModal();
+  $("#guideDlg").scrollTop = 0;
+}
+function leaveGuide() {
+  const back = first;
+  first = false;
+  $("#guideDlg").close();
+  if (back) showWelcome();
+}
+function next() {
+  if (step === 1 && !sizesOk()) return;
+  if (step < STEPS.length - 1) { step++; return redraw(); }
+  const was = first, design = buildFromAnswers(ans);
+  first = false;
+  ans = defaultAnswers();
+  markWelcomed();
+  $("#guideDlg").close();
+  hooks.build(design, was);
 }
 
 const picture = (name, w, h) => `<img src="img/pick/${name}.webp" alt="" width="${w}" height="${h}">`;
@@ -87,12 +116,12 @@ function stepHtml(d) {
         <div class="g-amt" role="group" aria-label="${k.name}">${AMOUNTS.map((a, i) => `<button type="button" class="${(ans.keep[k.id] || 0) === i ? "on" : ""}" data-keep="${k.id}" data-amt="${i}" aria-pressed="${(ans.keep[k.id] || 0) === i}">${a}</button>`).join("")}</div></div>`).join("")}</div>
       <h3>Doors</h3>
       <div class="g-doors" role="group" aria-label="Doors">${Object.entries(DOORS).map(([k, v]) => `<button type="button" class="g-seg ${ans.doors === k ? "on" : ""}" data-doors="${k}" aria-pressed="${ans.doors === k}">${v}</button>`).join("")}</div>
-      <p class="tiny">${ans.doors !== "open" && !ans.deep ? "Doors over hanging clothes need the deep cabinets (step 2), so shirts stay open here. Shelves and drawers get doors." : "Long hanging and shoe racks stay open; everything else gets the doors you pick."}</p>`;
+      <p class="tiny">${ans.doors === "open" ? "Everything stays open, except that the drawer cabinet comes with a door above its drawers." : !ans.deep ? "Doors over hanging clothes need the deep cabinets (step 2), so shirts stay open here. Shelves and drawers get doors." : "Long hanging and shoe racks stay open; everything else gets the doors you pick."}</p>`;
   }
-  const n = lineItems(d).length;
-  const bare = activeWalls(d).filter((k) => !d.walls[k].modules.length).map(wallRef);
+  const n = lineItems(d).filter(isModuleLine).length;
+  const bare = activeWalls(d).filter((k) => !d.walls[k].modules.length).map(wallRef), out = leftOut(ans, d).map((k) => k.said);
   const ready = n
-    ? `<b>${n} item${n === 1 ? "" : "s"} · ${money(totalPrice(d))}</b><small>Estimated MSRP. You can change any cabinet next.${bare.length ? ` Nothing fits on ${bare.join(" or ")}: the entry door’s swing, or the cabinets opposite, are in the way.` : ""}</small>`
+    ? `<b>${n} cabinet${n === 1 ? "" : "s"} · ${money(totalPrice(d))}</b><small>Estimated MSRP. You can change any cabinet next.${bare.length ? ` Nothing fits on ${bare.join(" or ")}: the entry door’s swing, or the cabinets opposite, are in the way.` : ""}</small>${out.length ? `<small class="g-out">There was no room left for ${out.length > 1 ? `${out.slice(0, -1).join(", ")} or ${out.at(-1)}` : out[0]}. To get ${out.length > 1 ? "them" : "it"} in, go back and ask for less of something else.</small>` : ""}`
     : `<b>No cabinet fits yet</b><small>The entry door swings into the closet, and in a room this size that leaves no wall clear for a cabinet. Go back to change the size or the shape. If your door opens outwards or slides, carry on: under Room, in “Windows and doors”, set it to “Out / sliding”, then add cabinets.</small>`;
   return `<h2 id="guideTitle">Finishing touch</h2>
     <p>Crown moulding runs along the tops of the cabinets. It needs room under the ceiling.</p>
@@ -120,15 +149,9 @@ function onGuideClick(e) {
   const b = e.target.closest("button");
   if (!b) return;
   const d = b.dataset;
-  if (d.nav === "back") { if (!step) return $("#guideDlg").close(); step--; return redraw(); }
-  if (d.nav === "next") {
-    if (step === 1 && !sizesOk()) return;
-    if (step < STEPS.length - 1) { step++; return redraw(); }
-    $("#guideDlg").close();
-    hooks.build(buildFromAnswers(ans));
-    return;
-  }
-  if (d.draw != null) { $("#guideDlg").close(); hooks.draw(); return; }
+  if (d.nav === "back") { if (!step) return leaveGuide(); step--; return redraw(); }
+  if (d.nav === "next") return next();
+  if (d.draw != null) { const was = first; first = false; markWelcomed(); $("#guideDlg").close(); hooks.draw(was); return; }
   if (d.layout) ans.layout = d.layout;
   if (d.deep) ans.deep = d.deep === "1";
   if (d.keep) ans.keep[d.keep] = +d.amt;
@@ -164,7 +187,7 @@ function sizesOk() {
 function redraw(focusFrom) {
   const key = focusFrom && ["layout", "deep", "keep", "amt", "doors", "crown"].map((k) => focusFrom.dataset[k] != null ? `[data-${k}="${focusFrom.dataset[k]}"]` : "").join("");
   drawGuide();
-  const el = (key && $("#guideDlg").querySelector(key)) || $("#guideDlg .g-body input, #guideDlg .g-body button.on, #guideDlg .g-body button");
+  const el = (key && $("#guideDlg").querySelector(key)) || ["input", "button.on", "button"].map((q) => $(`#guideDlg .g-body ${q}`)).find(Boolean); // what is chosen already, not the choice before it
   if (key) return el?.focus(); // a choice on the same step: the window stays where it was
   // A new step opens at its question. On a small phone its first field is further down, and
   // focusing it the usual way scrolled the question out of sight.
@@ -178,11 +201,11 @@ const TOUR = [
   { at: "#overlay", title: "Your closet in 3D", text: "Drag to turn it around, scroll or pinch to zoom. Click a cabinet to change it, or drag it to another place (on a phone, hold it first)." },
   { at: ".dock", title: "Walk in and look around", text: "Step inside the closet, open the doors, show the sizes, or take a finished photo of it to keep." },
   { at: ".stage-tabs", title: "Drawings and floor plan", text: "Switch views to check sizes from the front or from above." },
-  { at: "#sideTabs", title: "Room, cabinets, finish", text: "Set the size of your room, choose the cabinets, then the color and crown. Extras has stacker cabinets and an island." },
-  { at: "#panel .cards", title: "Add cabinets", text: "Pick a cabinet and a width, then add it to the wall you are on. The buttons above switch walls." },
+  { at: "#sideTabs", title: "Room, cabinets, finish", text: (now) => `Set the size of your room, choose the cabinets, then the crown and the look of the room.${now.pro ? " Extras has stacker cabinets and an island." : ""}` },
+  { at: "#panel .cards", title: "Add cabinets", text: (now) => `Pick a cabinet and a width, then add it to the wall${now.walls > 1 ? " you are on. The buttons above switch walls." : "."}` },
   { at: "#panel .mods", title: "Change any cabinet", text: "Click a cabinet in the picture, or here in the list, to change its type and width. “Interior…” lets you move shelves and rods." },
   { at: ".buy", title: "The price, and sending it", text: "The estimated price updates as you go; press it to see every cabinet and part. When you like the closet, send it to Artisan for a quote, or save it and come back later." },
-  { at: ".mode-switch", title: "Standard or Pro", text: "Pro mode adds every tool: exact positions, stacker cabinets up to the ceiling, an island, filler strips, sloped ceilings, columns, measuring and cabinet colors. Switch back any time." },
+  { at: ".mode-switch", title: "Standard or Pro", text: "Pro mode adds every tool: exact positions, stacker cabinets up to the ceiling, an island, filler strips, sloped ceilings, columns and measuring. Switch back any time." },
 ];
 let tourAt = -1, stops = [], laidOut = 0; // laidOut: the window width the target was last scrolled into view at
 const visible = (el) => el && el.getClientRects().length > 0;
@@ -259,7 +282,7 @@ function showStop() {
   hooks.show?.(s.at);
   t.innerHTML = `<div class="tour-hole"></div>
     <div class="tour-tip" role="dialog" aria-modal="false" aria-labelledby="tourTitle" aria-describedby="tourText">
-      <small>${tourAt + 1} of ${stops.length}</small><h3 id="tourTitle">${esc(s.title)}</h3><p id="tourText">${esc(s.text)}</p>
+      <small>${tourAt + 1} of ${stops.length}</small><h3 id="tourTitle">${esc(s.title)}</h3><p id="tourText">${esc(typeof s.text === "function" ? s.text(hooks.now?.() || {}) : s.text)}</p>
       <div class="tour-nav"><button type="button" class="link" data-tour="skip">Skip the tour</button>
         <span>${tourAt ? `<button type="button" class="btn ghost sm" data-tour="back">Back</button>` : ""}<button type="button" class="btn primary sm" data-tour="next">${tourAt === stops.length - 1 ? "Done" : "Next"}</button></span></div></div>`;
   t.onclick = (e) => {
@@ -301,7 +324,7 @@ export function tipSpot(r, tw, th, vw, vh) {
   if (y + th > vh - 8) y = r.top - th - 14;
   if (y < 8) {
     if (r.right + 14 + tw <= vw - 8) { x = r.right + 14; y = r.top; }
-    else y = r.bottom - th - 14;
+    else { y = r.bottom - th - 14; if (r.width > tw * 1.6) x = r.right - tw - 14; } // at the end of a wide one: what it is about is in the middle
   }
   return { x: Math.max(8, Math.min(vw - tw - 8, x)), y: Math.max(8, Math.min(vh - th - 8, y)) };
 }
@@ -314,7 +337,9 @@ function placeTour(e) {
   const hole = $("#tour .tour-hole"), tip = $("#tour .tour-tip");
   const top = Math.max(0, r.top - pad), left = Math.max(0, r.left - pad);
   hole.style.transition = tip.style.transition = e?.type === "scroll" ? "none" : ""; // keeping up with a scroll: no glide
-  Object.assign(hole.style, { top: `${top}px`, left: `${left}px`, width: `${Math.max(0, Math.min(vw, r.right + pad) - left)}px`, height: `${Math.max(0, Math.min(vh, r.bottom + pad) - top)}px` });
+  // on a phone the price stays along the bottom of the window: the light doesn't run on over it
+  const bar = $(".buy"), low = bar && el !== bar && globalThis.getComputedStyle?.(bar).position === "fixed" ? Math.min(vh, bar.getBoundingClientRect().top) : vh;
+  Object.assign(hole.style, { top: `${top}px`, left: `${left}px`, width: `${Math.max(0, Math.min(vw, r.right + pad) - left)}px`, height: `${Math.max(0, Math.min(low, r.bottom + pad) - top)}px` });
   const { x, y } = tipSpot(r, tip.offsetWidth, tip.offsetHeight, vw, vh);
   Object.assign(tip.style, { top: `${y}px`, left: `${x}px` });
 }

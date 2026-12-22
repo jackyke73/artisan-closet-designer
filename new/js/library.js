@@ -41,7 +41,7 @@ export function parseLibrary(text) {
 }
 
 // A design as it is stored: the same text whether it comes from the editor or back out of storage.
-const pack = (design) => { const text = encode(design); const clean = decode(text); return clean ? encode(clean) : text; };
+export const pack = (design) => { const text = encode(design); const clean = decode(text); return clean ? encode(clean) : text; };
 
 export const find = (lib, id) => lib.items.find((it) => it.id === id) || null;
 export const designOf = (item) => (item ? decode(item.hash) : null);

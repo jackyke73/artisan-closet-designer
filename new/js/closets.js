@@ -19,11 +19,12 @@ if (!engine) {
 
 // ---- the walk-in at the top --------------------------------------------------------------------
 const nav = $(".nav");
+let paper = true; // the plan's paper stands behind the top bar
 if (engine) walkIn({
   section: $("#walk"),
   plate: $("#walkPlate"),
   progress: () => progress("walk"),
-  dark: (on) => nav.classList.toggle("on-paper", !on), // dark words on the plan's paper, white in the room
+  dark: (on) => { paper = !on; onScroll(); }, // dark words on the plan's paper, white in the room
 });
 $("#openRoom").href = `designer.html#${encode(finishedRoom())}`; // the very room in the pictures
 
@@ -66,7 +67,7 @@ const SLIDES = [
 ];
 
 // ---- showcase words and controls ---------------------------------------------------------------
-const show = $(".show");
+const show = $(".show"), oak = $("#finish");
 const pad = (n) => String(n + 1).padStart(2, "0");
 $("#slideOf").textContent = pad(SLIDES.length - 1);
 const textBits = [$("#slideKicker"), $("#slideTitle"), $("#slideText")];
@@ -201,11 +202,13 @@ let lastLit = -1;
 })();
 
 // ---- top bar -----------------------------------------------------------------------------------
-const onScroll = () => {
+function onScroll() {
+  const room = scrollY < show.offsetTop - 90;
   nav.classList.toggle("stuck", scrollY > 8);
-  nav.classList.toggle("on-room", scrollY < show.offsetTop - 90);
-  nav.classList.toggle("on-hero", scrollY < show.offsetTop + show.offsetHeight - 80); // white over the hero, dark after
-};
+  nav.classList.toggle("on-room", room);
+  nav.classList.toggle("on-paper", paper && room); // the walk-in stops saying what is behind the bar once it is out of sight, also after a jump past it
+  nav.classList.toggle("on-hero", scrollY < oak.offsetTop + oak.offsetHeight - 80); // white over the pictures and the black Slab Oak part, dark after
+}
 addEventListener("scroll", onScroll, { passive: true });
 onScroll();
 

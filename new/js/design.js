@@ -27,7 +27,7 @@ export const WALL_NAMES = new Proxy(BASE_NAMES, {
 export const REACH_DEPTH = 30;   // depth of a reach-in closet, inches
 export const CEILING = { min: 72, max: 144, def: 96 };
 export const OPENING_DEFAULTS = {
-  window: { w: 36, h: 48, sill: 36 },
+  window: { w: 36, h: 48, sill: 36, swing: "in" },
   door: { w: 32, h: 80, sill: 0, swing: "in" },
 };
 export const OBSTACLE_DEFAULTS = {
@@ -52,6 +52,8 @@ const defaultRoom = () => ({ wall: "white", floor: "oak", decor: true });
 // Cabinet colors. Slab Oak is Artisan's in-stock color and what the price list is for; the others are a
 // short pick from Artisan's Betulla door-color catalog (Designer TFL), made to order, priced by Artisan.
 // The swatch colors are read off the catalog's pictures, so they are close, not exact.
+// The made-to-order ones are for wardrobes and closets with doors on every cabinet, so for now the designer
+// offers Slab Oak alone and sends the customer to Artisan for the rest. To offer one here again, add it to OFFERED.
 export const FINISHES = {
   oak: { name: "Slab Oak", code: "", color: "#d3c9bb", grain: true, stock: true },
   white: { name: "Classic White", code: "W960 ST7", color: "#f3f2ea", grain: false },
@@ -62,7 +64,8 @@ export const FINISHES = {
   rovato: { name: "Light Natural Rovato Oak", code: "H3322 ST17", color: "#bb9f7d", grain: true },
   walnut: { name: "Natural Dimaro Walnut", code: "H7604 ST17", color: "#97806d", grain: true },
 };
-export const finishOf = (design) => FINISHES[design.finish] || FINISHES.oak;
+export const OFFERED = ["oak"];
+export const finishOf = (design) => FINISHES[OFFERED.includes(design.finish) ? design.finish : "oak"];
 export const madeToOrder = (design) => !finishOf(design).stock;
 export const finishText = (design) => {
   const f = finishOf(design);
@@ -138,7 +141,15 @@ export function applyPreset(design, key) {
   }
   design.type = p.type;
   for (const k of SIDES) design.cab[k] = p.cab.includes(k);
-  if (p.type === "reach") design.openings = design.openings.filter((o) => o.wall === "back");
+  if (p.type === "reach") {
+    // The windows and doors in walls that a reach-in doesn't have wait until the closet is a walk-in again.
+    const gone = design.openings.filter((o) => o.wall !== "back");
+    if (gone.length) design.aside = gone;
+    design.openings = design.openings.filter((o) => o.wall === "back");
+  } else if (design.aside) {
+    design.openings.push(...design.aside);
+    delete design.aside;
+  }
   if (p.type === "walk" && !design.openings.some((o) => o.wall === "front")) {
     const W = design.walls.back.width;
     design.openings.push({ wall: "front", kind: "door", ...OPENING_DEFAULTS.door, at: +Math.max(0, (W - 32) / 2).toFixed(2) });
@@ -766,13 +777,14 @@ export function keepPlaces(before, design) {
   return design;
 }
 // Swap cabinets i and i + 1: the pair keeps the stretch of wall it had and the gap between them.
-export function swapPlaces(design, k, i) {
+// With n and m given, the n cabinets from i on change places with the m after them, each lot staying as it stood together.
+export function swapPlaces(design, k, i, n = 1, m = 1) {
   const mods = design.walls[k]?.modules, g = wallGeometry(design)[k];
-  if (!mods || !g || i < 0 || i + 1 >= mods.length) return false;
-  const a = g.xs[i], gap = g.xs[i + 1] - (a + mods[i].w);
-  const xs = g.xs.slice();
-  [mods[i], mods[i + 1]] = [mods[i + 1], mods[i]];
-  xs[i] = a; xs[i + 1] = a + mods[i].w + gap;
+  if (!mods || !g || i < 0 || i + n + m > mods.length) return false;
+  const xs = g.xs.slice(), end = (j) => xs[j] + mods[j].w, a = xs[i], b = xs[i + n], gap = b - end(i + n - 1), long = end(i + n + m - 1) - b;
+  const first = xs.slice(i, i + n).map((x) => x + long + gap), second = xs.slice(i + n, i + n + m).map((x) => x - b + a);
+  mods.splice(i, n + m, ...mods.slice(i + n, i + n + m), ...mods.slice(i, i + n));
+  xs.splice(i, n + m, ...second, ...first);
   setPlaces(design, k, xs);
   return true;
 }
@@ -1005,6 +1017,19 @@ function clearStretches(design, k, depth, clean) {
   }
   return out;
 }
+// What is open on wall k for a cabinet this deep: { free, longest, by }. `free` is the wall less its cabinets and less what a
+// window, a door, a column or a low ceiling takes of it (`by` names it where it can only be one kind of thing), `longest` its longest open stretch.
+export function openWall(design, k, depth) {
+  const g = wallGeometry(design)[k], plain = { free: g.free, longest: g.free, by: "" };
+  if (g.free <= 0 || design.ceiling < cabinetTop(design) || !(design.openings.some((o) => openingShown(design, o)) || design.obstacles.length || design.slope)) return plain;
+  const was = fixPlaces(JSON.parse(JSON.stringify(design))), before = collisions(was);
+  const clear = clearStretches(was, k, depth, (t) => !newProblems(before, collisions(keepPlaces(was, t))).length).map(([, len]) => len);
+  const free = +clear.reduce((a, b) => a + b, 0).toFixed(2);
+  if (g.free - free < 1) return plain; // nothing in the way but the quarter inches it was looked for in
+  const on = [...design.openings.filter((o) => o.wall === k && openingShown(design, o)), ...design.obstacles].map((o) => o.kind).concat(design.slope ? "low ceiling" : []);
+  return { free, longest: Math.max(0, ...clear), by: new Set(on).size !== 1 ? "" : on.length > 1 ? `${on[0]}s` : on[0] };
+}
+
 // What commit() in app.js does with a change before it looks for problems.
 const settled = (before, design) => fixPlaces(keepPlaces(before, design));
 
@@ -1141,7 +1166,7 @@ export function lineItems(design) {
   const walls = activeWalls(design);
   for (const side of ["left", "right"]) {
     if (cornerOn(design, side)) {
-      items.push({ wall: `${WALL_NAMES[side]} corner`, ...cornerInfo(design.corners[side]) });
+      items.push({ wall: `${WALL_NAMES[side]} corner`, interior: design.corners[side].interior, ...cornerInfo(design.corners[side]) });
     }
   }
   for (const k of walls) {
@@ -1585,8 +1610,11 @@ export function onlyTakenAway(before, now) {
 // An interior of the customer's own that Artisan can't make (a rod too low, a shelf in the drawers).
 export const cannotBuild = (m) => !!m?.custom && !!moduleInfo(m).custom && customProblems(m.w, m.depth, m.custom).length > 0;
 // Which cabinets are in trouble, for drawing them red: "back:2", "corner:left", "island".
-export function clashSet(design) {
-  const out = new Set();
+// What is marked red, by cabinet, and the word on it: "Overlaps", "Too tall" where only the ceiling is too low for it,
+// "Can’t be built" for an interior that doesn't work.
+export const clashSet = (design) => new Set(clashWords(design).keys());
+export function clashWords(design) {
+  const words = new Map(), out = { add: (k, word = "Overlaps") => { if (word === "Overlaps" || !words.has(k)) words.set(k, word); } };
   const key = (b) => (b.wall.startsWith("c") && b.index == null ? `corner:${b.wall.slice(1)}` : `${b.wall}:${b.index}`);
   const geo = wallGeometry(design);
   for (const [k, g] of Object.entries(geo)) {
@@ -1596,15 +1624,16 @@ export function clashSet(design) {
   const boxes = footprints(design), blocks = roomBlocks(design);
   boxes.forEach((a, i) => {
     const ls = levels(design, a);
-    if (ls.some((l) => design.ceiling < l.top || (design.slope && lowestCeiling(design, l) < l.top - 0.01) || blocks.some((b) => l.top > b.from && overlap(l, b)))) out.add(key(a));
+    if (ls.some((l) => blocks.some((b) => l.top > b.from && overlap(l, b)))) out.add(key(a));
+    if (ls.some((l) => design.ceiling < l.top || (design.slope && lowestCeiling(design, l) < l.top - 0.01))) out.add(key(a), "Too tall");
     for (let j = i + 1; j < boxes.length; j++) if (a.wall !== boxes[j].wall && overlap(a, boxes[j])) { out.add(key(a)); out.add(key(boxes[j])); }
     if (isCustom(design) && !boxInShape(design.shape.pts, a)) out.add(key(a));
   });
   if (islandProblems(design, boxes, blocks).length) out.add("island");
   for (const k of activeWalls(design)) {
-    design.walls[k].modules.forEach((m, i) => { if (cannotBuild(m)) out.add(`${k}:${i}`); });
+    design.walls[k].modules.forEach((m, i) => { if (cannotBuild(m)) words.set(`${k}:${i}`, "Can’t be built"); });
   }
-  return out;
+  return words;
 }
 
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
@@ -1618,7 +1647,8 @@ export function problemText(m) {
   if (/ cabinets with stackers/.test(m)) return `${said} Take the stackers off or raise the ceiling.`;
   if (m.startsWith("The custom interior")) return `${said} Change it in the interior editor.`;
   if (m.includes("crown moulding")) return `${said} Pick no crown or raise the ceiling.`;
-  return `${said} Move, narrow or remove that module, or change the room.`;
+  if (/^The [\d.]+" ceiling is lower than the /.test(m)) return `${said} Check the ceiling height under Room: the cabinets come in one height.`;
+  return `${said} Move, narrow or remove that cabinet, or change the room.`;
 }
 export const problems = (design) => collisions(design).map(problemText);
 
@@ -1666,6 +1696,7 @@ function slim(design) {
   if (d.ceiling === CEILING.def) delete d.ceiling;
   if (d.slope == null) delete d.slope;
   if (!isObj(d.island)) delete d.island;
+  delete d.aside; // windows and doors waiting for the closet to be a walk-in again (applyPreset): no part of the closet as it is
   if (Array.isArray(d.openings) && !d.openings.length) delete d.openings;
   if (Array.isArray(d.obstacles) && !d.obstacles.length) delete d.obstacles;
   return d;
@@ -1798,7 +1829,7 @@ export function decode(text) {
   d.room = { wall: own(ROOM_WALLS, room.wall) ? room.wall : "white", floor: own(ROOM_FLOORS, room.floor) ? room.floor : "oak", decor: room.decor !== false };
   // Artisan sells one crown for closets. Designs saved with an earlier profile keep a crown: the flat one.
   d.crown = own(CROWNS, raw.crown) ? raw.crown : RETIRED_CROWNS.includes(raw.crown) ? "flat" : null;
-  if (own(FINISHES, raw.finish) && raw.finish !== "oak") d.finish = raw.finish;
+  if (OFFERED.includes(raw.finish) && raw.finish !== "oak") d.finish = raw.finish; // one that is no longer offered: Slab Oak
   d.wallT = num(raw.wallT, WALL_T.min, WALL_T.max, WALL_T.def);
   d.ceiling = typeof raw.ceiling === "number" && raw.ceiling >= CEILING.min && raw.ceiling <= CEILING.max ? raw.ceiling : CEILING.def;
   d.slope = shape ? null : cleanSlope(raw.slope, d.ceiling);

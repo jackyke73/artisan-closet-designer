@@ -10,69 +10,73 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- The font comes from Google and is loaded on the side (it only counts once it has arrived), so the page shows and starts even while Google does not answer. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Montserrat:wght@800&display=swap" rel="stylesheet" media="print" id="fontCss">
-<link rel="stylesheet" href="css/app.css?v=4">
+<link rel="stylesheet" href="css/app.css?v=5">
 <!-- Every file of the designer carries the same number. Raise all of them at each publishing (test/startup.test.js checks): a browser
      that still has last week's files would otherwise mix them with the new ones, and the page would not start. -->
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
-  "./js/auth.js": "./js/auth.js?v=4",
-  "./js/catalog.js": "./js/catalog.js?v=4",
-  "./js/controls.js": "./js/controls.js?v=4",
-  "./js/decor.js": "./js/decor.js?v=4",
-  "./js/design.js": "./js/design.js?v=4",
-  "./js/elevation.js": "./js/elevation.js?v=4",
-  "./js/guide.js": "./js/guide.js?v=4",
-  "./js/icons.js": "./js/icons.js?v=4",
-  "./js/kitchen.js": "./js/kitchen.js?v=4",
-  "./js/library.js": "./js/library.js?v=4",
-  "./js/lifelike.js": "./js/lifelike.js?v=4",
-  "./js/mail.js": "./js/mail.js?v=4",
-  "./js/marks.js": "./js/marks.js?v=4",
-  "./js/messages.js": "./js/messages.js?v=4",
-  "./js/model.js": "./js/model.js?v=4",
-  "./js/noscene.js": "./js/noscene.js?v=4",
-  "./js/onboard.js": "./js/onboard.js?v=4",
-  "./js/plan.js": "./js/plan.js?v=4",
-  "./js/pricing.js": "./js/pricing.js?v=4",
-  "./js/real.js": "./js/real.js?v=4",
-  "./js/request.js": "./js/request.js?v=4",
-  "./js/scene.js": "./js/scene.js?v=4",
-  "./js/specs.js": "./js/specs.js?v=4",
-  "./js/stats.js": "./js/stats.js?v=4",
-  "./js/things.js": "./js/things.js?v=4",
-  "./js/units.js": "./js/units.js?v=4"
+  "./js/auth.js": "./js/auth.js?v=5",
+  "./js/catalog.js": "./js/catalog.js?v=5",
+  "./js/controls.js": "./js/controls.js?v=5",
+  "./js/decor.js": "./js/decor.js?v=5",
+  "./js/design.js": "./js/design.js?v=5",
+  "./js/elevation.js": "./js/elevation.js?v=5",
+  "./js/guide.js": "./js/guide.js?v=5",
+  "./js/icons.js": "./js/icons.js?v=5",
+  "./js/inside.js": "./js/inside.js?v=5",
+  "./js/kitchen.js": "./js/kitchen.js?v=5",
+  "./js/library.js": "./js/library.js?v=5",
+  "./js/lifelike.js": "./js/lifelike.js?v=5",
+  "./js/mail.js": "./js/mail.js?v=5",
+  "./js/marks.js": "./js/marks.js?v=5",
+  "./js/messages.js": "./js/messages.js?v=5",
+  "./js/model.js": "./js/model.js?v=5",
+  "./js/noscene.js": "./js/noscene.js?v=5",
+  "./js/onboard.js": "./js/onboard.js?v=5",
+  "./js/plan.js": "./js/plan.js?v=5",
+  "./js/pricing.js": "./js/pricing.js?v=5",
+  "./js/real.js": "./js/real.js?v=5",
+  "./js/request.js": "./js/request.js?v=5",
+  "./js/scene.js": "./js/scene.js?v=5",
+  "./js/specs.js": "./js/specs.js?v=5",
+  "./js/stats.js": "./js/stats.js?v=5",
+  "./js/things.js": "./js/things.js?v=5",
+  "./js/units.js": "./js/units.js?v=5",
+  "./js/views.js": "./js/views.js?v=5"
 } }
 </script>
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js">
-<link rel="modulepreload" href="js/app.js?v=4">
-<link rel="modulepreload" href="js/auth.js?v=4">
-<link rel="modulepreload" href="js/catalog.js?v=4">
-<link rel="modulepreload" href="js/controls.js?v=4">
-<link rel="modulepreload" href="js/decor.js?v=4">
-<link rel="modulepreload" href="js/design.js?v=4">
-<link rel="modulepreload" href="js/elevation.js?v=4">
-<link rel="modulepreload" href="js/guide.js?v=4">
-<link rel="modulepreload" href="js/icons.js?v=4">
-<link rel="modulepreload" href="js/kitchen.js?v=4">
-<link rel="modulepreload" href="js/library.js?v=4">
-<link rel="modulepreload" href="js/lifelike.js?v=4">
-<link rel="modulepreload" href="js/mail.js?v=4">
-<link rel="modulepreload" href="js/marks.js?v=4">
-<link rel="modulepreload" href="js/messages.js?v=4">
-<link rel="modulepreload" href="js/model.js?v=4">
-<link rel="modulepreload" href="js/noscene.js?v=4">
-<link rel="modulepreload" href="js/onboard.js?v=4">
-<link rel="modulepreload" href="js/plan.js?v=4">
-<link rel="modulepreload" href="js/pricing.js?v=4">
-<link rel="modulepreload" href="js/real.js?v=4">
-<link rel="modulepreload" href="js/request.js?v=4">
-<link rel="modulepreload" href="js/scene.js?v=4">
-<link rel="modulepreload" href="js/specs.js?v=4">
-<link rel="modulepreload" href="js/stats.js?v=4">
-<link rel="modulepreload" href="js/things.js?v=4">
-<link rel="modulepreload" href="js/units.js?v=4">
+<link rel="modulepreload" href="js/app.js?v=5">
+<link rel="modulepreload" href="js/auth.js?v=5">
+<link rel="modulepreload" href="js/catalog.js?v=5">
+<link rel="modulepreload" href="js/controls.js?v=5">
+<link rel="modulepreload" href="js/decor.js?v=5">
+<link rel="modulepreload" href="js/design.js?v=5">
+<link rel="modulepreload" href="js/elevation.js?v=5">
+<link rel="modulepreload" href="js/guide.js?v=5">
+<link rel="modulepreload" href="js/icons.js?v=5">
+<link rel="modulepreload" href="js/inside.js?v=5">
+<link rel="modulepreload" href="js/kitchen.js?v=5">
+<link rel="modulepreload" href="js/library.js?v=5">
+<link rel="modulepreload" href="js/lifelike.js?v=5">
+<link rel="modulepreload" href="js/mail.js?v=5">
+<link rel="modulepreload" href="js/marks.js?v=5">
+<link rel="modulepreload" href="js/messages.js?v=5">
+<link rel="modulepreload" href="js/model.js?v=5">
+<link rel="modulepreload" href="js/noscene.js?v=5">
+<link rel="modulepreload" href="js/onboard.js?v=5">
+<link rel="modulepreload" href="js/plan.js?v=5">
+<link rel="modulepreload" href="js/pricing.js?v=5">
+<link rel="modulepreload" href="js/real.js?v=5">
+<link rel="modulepreload" href="js/request.js?v=5">
+<link rel="modulepreload" href="js/scene.js?v=5">
+<link rel="modulepreload" href="js/specs.js?v=5">
+<link rel="modulepreload" href="js/stats.js?v=5">
+<link rel="modulepreload" href="js/things.js?v=5">
+<link rel="modulepreload" href="js/units.js?v=5">
+<link rel="modulepreload" href="js/views.js?v=5">
 </head>
 <body>
 <a class="skip" href="#panel">Skip to the room settings</a>
@@ -159,7 +163,13 @@
     <div class="shots-field" id="shotsField"></div>
     <label>Notes<textarea name="notes" rows="3" placeholder="Ceiling height, door location, timing…"></textarea></label>
     <div class="note-box" id="sendLong" role="alert" hidden></div>
+    <address class="send-ways">
+      <p><a href="https://www.google.com/maps/search/?api=1&amp;query=1400+E+Walnut+Ave%2C+Fullerton%2C+CA+92831" target="_blank" rel="noopener">1400 E Walnut Ave, Fullerton, CA 92831</a></p>
+      <p><a href="tel:+16578883713">657-888-3713</a> (<a href="tel:+16578883713">Call</a> and <a href="sms:+16578883713">Text</a>)</p>
+      <p><a href="mailto:sales@artisancabinets.co">sales@artisancabinets.co</a></p>
+    </address>
     <div class="dlg-actions">
+      <p class="pdf-say" id="pdfSay" role="status"></p>
       <button type="button" class="btn ghost" id="printBtn">Download PDF</button>
       <button type="button" class="btn ghost" data-close>Cancel</button>
       <button class="btn primary">Send</button>
@@ -169,9 +179,12 @@
 
 <dialog id="drawDlg" class="draw-dlg" aria-labelledby="drawTitle">
   <h2 id="drawTitle">Draw your room</h2>
-  <p>Looking down from above, click to place each corner. Walls stay square to each other. Click the first corner again to close the room.</p>
+  <p id="drawIntro">Looking down from above, click to place each corner. Walls stay square to each other. Click the first corner again to close the room.</p>
   <div class="draw-wrap">
-    <svg id="drawSvg" class="draw-svg" role="img" aria-label="Drawing area"></svg>
+    <div class="draw-main">
+      <svg id="drawSvg" class="draw-svg" role="img" aria-label="Drawing area"></svg>
+      <p id="drawMsg" class="draw-msg" role="status"></p>
+    </div>
     <div class="draw-side">
       <form id="drawForm" class="draw-type">
         <h3 id="drawTypeTitle">Or type a wall</h3>
@@ -184,7 +197,6 @@
       <ol id="drawList" class="draw-list"></ol>
     </div>
   </div>
-  <p id="drawMsg" class="draw-msg" role="status"></p>
   <div class="dlg-actions">
     <button type="button" class="btn ghost" id="drawUndo">Undo</button>
     <button type="button" class="btn ghost" id="drawClear">Start again</button>
@@ -241,7 +253,7 @@
   <p>Pick how you’d like to start. You can switch between Standard and Pro at the top at any time.</p>
   <div class="start-opts">
     <button type="button" class="start-opt" data-start="guide"><img src="img/pick/room-U.webp" alt="" width="400" height="300"><b>Help me build it</b><span>Answer 4 quick questions about your closet and what you keep in it. We lay it out for you, then show you around.</span><em>Standard mode</em></button>
-    <button type="button" class="start-opt" data-start="pro"><img src="img/pick/x-island.webp" alt="" width="480" height="360"><b>I know what I want</b><span>Every tool from the start: exact sizes and positions, stacker cabinets, an island, filler strips, sloped ceilings, columns, measuring and cabinet colors.</span><em>Pro mode</em></button>
+    <button type="button" class="start-opt" data-start="pro"><img src="img/pick/x-island.webp" alt="" width="480" height="360"><b>I know what I want</b><span>Every tool from the start: exact sizes and positions, stacker cabinets, an island, filler strips, sloped ceilings, columns and measuring.</span><em>Pro mode</em></button>
   </div>
   <form method="dialog"><button class="link">Skip, I’ll look around myself</button></form>
 </dialog>
@@ -257,7 +269,7 @@
     <button type="button" class="btn primary" id="bootAgain">Load the page again</button>
   </div>
 </div>
-<script type="module" src="js/app.js?v=4" id="appScript"></script>
+<script type="module" src="js/app.js?v=5" id="appScript"></script>
 <script>
   // Start-up watchdog. A plain script in old syntax on purpose: it has to run when js/app.js, or a file
   // it imports (the 3D library comes from another server), does not. The designer has started once

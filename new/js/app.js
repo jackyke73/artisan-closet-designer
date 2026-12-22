@@ -1,32 +1,34 @@
-import { CROWNS, STYLES, GROUPS, DEPTHS, WIDTHS, CORNERS, CORNER_INTERIORS, cornerByCode, styleById, allowedWidths, fillWidths, HEIGHT, FILLER_MIN, FILLER_MAX, clampFiller, customFromLook, normalizeCustom, customProblems, customLook, customParts, customCode, customName, SNAP, DRAWER_TOP, SHOE_TOP, TOE, T, CUSTOM_SHOE_WIDTHS, ROD_DROP, MIN_GAP, INSIDE_FLOOR, INSIDE_H, doorLeaves } from "./catalog.js";
-import { clashSet, cannotBuild, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, DOORS_OFF, dropTarget, moveModule, fillerPlan, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, FINISHES, finishOf, finishText, madeToOrder, tidyOpening, tidyObstacle, fitOpenings, problemText, newProblems, decodeLink, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall, setRunLead, gapFillers, dragPreview, alongWall, fixPlaces, swapPlaces, picked, cornerFree, moveCorner, cornerOn } from "./design.js";
+import { CROWNS, STYLES, GROUPS, DEPTHS, WIDTHS, CORNERS, CORNER_INTERIORS, cornerByCode, styleById, allowedWidths, HEIGHT, FILLER_MIN, FILLER_MAX, clampFiller, customFromLook, normalizeCustom, customProblems, customLook, customCode, SNAP, DRAWER_TOP, SHOE_TOP, TOE, T, CUSTOM_SHOE_WIDTHS, ROD_DROP, INSIDE_FLOOR, INSIDE_H, doorLeaves } from "./catalog.js";
+import { clashWords, matchStyle, openWall, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, DOORS_OFF, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, FINISHES, OFFERED, wallFrame, finishOf, finishText, madeToOrder, tidyOpening, tidyObstacle, fitOpenings, problemText, newProblems, decodeLink, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall, setRunLead, gapFillers, dragPreview, alongWall, fixPlaces, swapPlaces, picked, cornerFree, moveCorner, cornerOn } from "./design.js";
 import { keepPlaces, placeNew, fillRest, fitFiller } from "./design.js";
 import { keptFillRest, onlyTakenAway, aroundCorner } from "./design.js";
 import { topLabel, stackTop, stackInfo, stackFits, stackAll, islandOn, islandBox, islandGaps, islandItems, islandProblems, firstIsland, placeIsland, reshapeIsland } from "./design.js";
 import { STACK_HEIGHTS, ISLAND_STYLES, ISLAND_WIDTHS, ISLAND_MAX, ISLAND_H, WALKWAY } from "./kitchen.js";
-import { priceOf } from "./pricing.js";
-import { money, PRICES_ARE_SAMPLE } from "./pricing.js";
-import { elevationsHtml, drawModule, wallSvg, islandSvg, islandViews } from "./elevation.js";
+import { money, exact, PRICES_ARE_SAMPLE } from "./pricing.js";
+import { drawModule, wallSvg, wallOrder, islandSvg, islandViews } from "./elevation.js";
 import { planHtml } from "./plan.js";
 import { ClosetScene, VIEWS } from "./scene.js";
 import { NO_SCENE } from "./noscene.js";
 import { fmtIn } from "./units.js";
-import { turnedWall, moveArrows, cabinetKey, undoFromField, typedHeight, sameHeight, addHeight, fillerNote } from "./controls.js";
+import { turnedWall, moveArrows, cabinetKey, undoFromField, typedHeight, sameHeight, addHeight, heightRange, fillerNote } from "./controls.js";
 import { moduleSpecs, styleSummary } from "./specs.js";
 import { record, recordVisit } from "./stats.js";
 import { initAuth, signedIn, SIGN_IN_REQUIRED } from "./auth.js";
-import { initOnboard, showWelcome, welcomed, startTour } from "./onboard.js";
-import { loadLibrary, storeLibrary, find, designOf, sameWork, itemFor, linkPlan, syncDesign, keepApart, ownWork, othersHere, addDesign, renameDesign, copyDesign, forkDesign, removeDesign, cardOf, cartOf, sendable, suggestName, cleanName, MAX_DESIGNS } from "./library.js";
+import { initOnboard, showWelcome, welcomed, startTour, openGuide } from "./onboard.js";
+import { loadLibrary, storeLibrary, find, designOf, sameWork, itemFor, linkPlan, syncDesign, keepApart, ownWork, othersHere, addDesign, renameDesign, copyDesign, forkDesign, removeDesign, cardOf, cartOf, sendable, suggestName, cleanName, pack, MAX_DESIGNS } from "./library.js";
 import { mailtoMax } from "./mail.js";
 import { roomText, isModuleLine, designLink, requestProblems, planRequest } from "./request.js";
+import { viewsOf, keepViews } from "./views.js";
 import { messageBand, messageBottom, overtaken, openingWords, ESCAPE_FIRST, ONE_COLUMN } from "./messages.js";
 import { ico, dressUp } from "./icons.js";
 
-const SALES_EMAIL = "sales@artisancabinets.co";
+const SALES_EMAIL = "sales@artisancabinets.co", PHONE_NUMBER = "657-888-3713";
+const CATALOG = "files/Artisan-Closet-Catalog-17.pdf"; // Artisan's closet catalog. A newer one gets a new name, or browsers would keep handing out the old one
 const STORE_KEY = "artisan-closet-design-v1";
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const STAY = {}; // for toast(): a message that stays on screen until it is closed
+const OWN_AGAIN = { label: "Back to my own design", run: () => backToOwn(), scope: "design" }; // for the message that a link was opened over a closet of the customer's
 // For toast(): the moment a message with a button belongs to (overtaken() in js/messages.js):
 // designs opened and changes made since the page started. See the rule above toast().
 let opened = 0, changes = 0;
@@ -124,7 +126,9 @@ try { ui.mode = ["standard", "pro"].includes(localStorage.getItem(MODE_KEY)) ? l
 const pro = () => ui.mode === "pro";
 const MAX_SHOTS = 6;
 const TOUCH = matchMedia("(pointer: coarse)").matches;
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 const PHONE = matchMedia(`(max-width: ${ONE_COLUMN}px)`); // the page is one column (css/app.css)
+const OVER = matchMedia(`(min-width: ${ONE_COLUMN + 1}px) and (max-width: 1180px)`); // the closet's price and list lie over the options, not over the picture
 ui.tab = lineItems(ui.design).length ? "cabinets" : "room"; // an empty room starts with the room
 const CLOSET_KEY = "artisan-closet-open";
 try { ui.closet = localStorage.getItem(CLOSET_KEY) === "1"; } catch { /* private mode */ }
@@ -176,6 +180,24 @@ function autosave() {
   dropLink();
 }
 
+// The views added for the PDF are kept with their closet (js/views.js): a reload, or opening it again, brings them back.
+const VIEWS_KEY = "artisan-closet-views";
+const readViews = (text) => { try { return viewsOf(localStorage.getItem(VIEWS_KEY), text, MAX_SHOTS); } catch { return []; } };
+let shotsUnder = pack(ui.design); // the closet's text when its views were kept last, written as My designs writes it: a new closet has its parts in another order than the same one read back
+ui.shots = readViews(shotsUnder);
+let shotsKept = ui.shots.length > 0;
+function keepShots() {
+  const text = pack(D());
+  if (ui.shots.length || shotsKept) {
+    try {
+      const own = ownDesign(), aside = own && pack(own);
+      localStorage.setItem(VIEWS_KEY, keepViews(localStorage.getItem(VIEWS_KEY), text, ui.shots, shotsUnder, (t) => t === aside || lib.items.some((it) => it.hash === t)));
+    } catch { /* private mode, or full: they last as long as the page */ }
+  }
+  shotsUnder = text;
+  shotsKept = ui.shots.length > 0;
+}
+
 let dragWarned = false;
 // Where the browser can’t start WebGL the 3D view is left out (noscene.js stands in for it) and the
 // designer opens on the front drawings: the price, the lists, the drawings and Send need no 3D.
@@ -184,7 +206,7 @@ const scene = (() => {
     return new ClosetScene($("#view3d"), {
       nameOf: (p) => { // on the tag of the cabinet under the pointer
         const m = p.island || p.corner ? null : D().walls[p.wall]?.modules[p.index];
-        return p.island ? "Island" : p.corner ? cornerInfo(D().corners[p.wall]).name : !m ? "" : `${m.custom ? "Your own interior" : styleById[m.style].filler ? "Filler strip" : moduleInfo(m).name} · ${m.w}"`;
+        return p.island ? "Island" : p.corner ? cornerInfo(D().corners[p.wall]).name : !m ? "" : `${moduleInfo(m).custom ? "Your own interior" : styleById[m.style].filler ? "Filler strip" : moduleInfo(m).name} · ${m.w}"`;
       },
       onPick: (p, { add = false } = {}) => {
         if (p?.island) return pickIsland();
@@ -244,7 +266,7 @@ function pickIsland() {
 // Its options are in the panel (Extras), not in a menu: pick it and bring them into view.
 function showIsland() {
   closeMenu();
-  if (tabNow() !== "extras") openTab("extras");
+  if (tabNow() !== "extras" || (ui.closet && OVER.matches)) openTab("extras");
   pickIsland();
   $("#islandBox h3")?.scrollIntoView({ block: "start", behavior: CALM.matches ? "auto" : "smooth" });
 }
@@ -323,6 +345,19 @@ function endModuleDrag() {
   }
   commit();
 }
+// Escape while something is carried: it goes back where it was. False when nothing is.
+let letGo = false; // the pointer is still down: when it comes up that is not a click
+function putBack() {
+  if (!mdrag && !idrag && !pdrag?.on && !wdrag?.on && !scene.carrying) return false;
+  scene.dropCarry();
+  if (wdrag) { if (wdrag.hadVb) ui.vb.plan = wdrag.vb0; else delete ui.vb.plan; }
+  letGo = !!(pdrag || wdrag);
+  pdrag = wdrag = idrag = null; dragWarned = false;
+  $("#elev").classList.remove("dragging");
+  if (mdrag) { mdrag.p = null; endModuleDrag(); } else { ui.design = JSON.parse(lastGood).design; ui.say = null; render(); }
+  announce("Put back where it was.");
+  return true;
+}
 // Pick a cabinet. With ⌘, Ctrl or Shift held, it joins the picked group on its wall (or leaves it);
 // a group drags as one.
 function pickModule(p, add = false) {
@@ -341,6 +376,31 @@ function pickModule(p, add = false) {
     ui.selected = { wall: p.wall, index: p.index };
   }
   ui.wall = p.wall;
+}
+
+const unpick = () => { ui.selected = null; ui.selCorner = null; ui.selIsland = false; };
+// What a key or a button on its card does to what is picked: one cabinet, or all of a group.
+function actOnPick(sel, act) {
+  const ix = [...(sel.indices || [])].sort((a, b) => a - b), n = ix.length;
+  if (n < 2) return modAction({ wall: sel.wall, index: sel.index }, act);
+  const d = D(), mods = d.walls[sel.wall].modules, group = ix.map((i) => mods[i]), where = wallRef(sel.wall);
+  const pick = (list) => { const at = list.map((m) => mods.indexOf(m)).sort((a, b) => a - b); ui.selected = { wall: sel.wall, index: at[0], indices: at }; };
+  if (act === "remove") { d.walls[sel.wall].modules = mods.filter((m) => !group.includes(m)); unpick(); ui.say = `${n} cabinets removed from ${where}.`; }
+  if (act === "left" ? ix[0] > 0 : act === "right" && ix[n - 1] < mods.length - 1) { // those that stand side by side go past their neighbor as one, the ones in front first
+    const runs = [];
+    for (const i of ix) if (i && runs.at(-1)?.at(-1) === i - 1) runs.at(-1).push(i); else runs.push([i]);
+    for (const r of act === "left" ? runs : runs.reverse()) swapPlaces(d, sel.wall, act === "left" ? r[0] - 1 : r[0], ...(act === "left" ? [1, r.length] : [r.length, 1]));
+    pick(group);
+    ui.say = `${n} cabinets moved along ${where}.`;
+  }
+  if (act === "dup") { // the copies stand in a row after the last one
+    const copies = group.map((m) => JSON.parse(JSON.stringify(m)));
+    let after = ix[n - 1];
+    for (const c of copies) after = placeNew(d, sel.wall, c, after);
+    pick(copies);
+    ui.say = `${n} cabinets duplicated on ${where}.`;
+  }
+  return null;
 }
 
 // ---- helpers ------------------------------------------------------------------
@@ -379,7 +439,18 @@ const withHeadsUp = (msg) => (headsUp ? `${headsUp}${/[.!?]$/.test(headsUp) ? ""
 let lastGood = null;
 let seen = null; // the picked cabinet and the wall tab as last drawn (JSON): what a refused change goes back to
 // Room changes (walls, ceiling, windows…) are kept with a warning; cabinet changes that clash are undone.
-function commit({ room = false } = {}) {
+// Lines measured on a drawing are true for what stood there: they go once anything on it has another place or size. A
+// drawing that is zoomed into shows all of it again when the room is another one (`still`: not after a wall was dragged on it).
+const drawn = (d, key) => JSON.stringify([d.type, d.cab, d.shape?.pts, d.shape?.lead, d.wallT, d.ceiling, d.slope, d.openings, d.obstacles, d.island, d.corners, d.crown,
+  Object.entries(d.walls).filter(([k]) => key === "plan" || !key.startsWith("elev-") || key.startsWith("elev-island") || key === `elev-${k}`).map(([k, w]) => [k, w.width, w.modules.map((m) => [m.style, m.custom, m.w, m.depth, m.pos, m.stack])])]); // its kind and interior too: a shelf may be what was measured to
+const roomSize = (d) => JSON.stringify([d.type, d.shape?.pts, d.walls.back.width, d.walls.left.width, d.ceiling]);
+function forgetDrawing(was, still = false) {
+  if (!was) return;
+  for (const key of Object.keys(ui.m2)) if (drawn(was, key) !== drawn(D(), key)) delete ui.m2[key];
+  if (ui.m2pend && drawn(was, ui.m2pend.key) !== drawn(D(), ui.m2pend.key)) ui.m2pend = null;
+  if (!still && roomSize(was) !== roomSize(D())) ui.vb = {};
+}
+function commit({ room = false, still = false } = {}) {
   if (lastGood && !room) keepPlaces(JSON.parse(lastGood).design, D()); // a cabinet changed on one wall: the ones on the other walls stay where they stand
   fixPlaces(D()); // every cabinet keeps its place from now on, whatever happens to the others
   const moved = room ? fitOpenings(D()) : []; // a shorter wall keeps its windows and doors on it
@@ -404,11 +475,13 @@ function commit({ room = false } = {}) {
     toast(`Not placed: ${fresh[0]}`);
     return false;
   }
+  forgetDrawing(lastGood && JSON.parse(lastGood).design, still);
   lastGood = snap();
   remember();
   momentPassed();
   autosave();
   syncDoc();
+  keepShots();
   render();
   if (ui.say) announce(ui.say);
   ui.say = null;
@@ -581,7 +654,7 @@ function remember() {
   if (hist.list.length > 100) hist.list.shift();
   hist.at = hist.list.length - 1;
 }
-function travel(step) {
+function travel(step, say = step < 0 ? "Undone" : "Redone") {
   const i = hist.at + step;
   if (i < 0 || i >= hist.list.length) return;
   hist.at = i;
@@ -591,8 +664,9 @@ function travel(step) {
   // that adds, removes or reorders cabinets the same number would point at a different cabinet.
   const sel = ui.selected;
   const row = (d) => (sel && d.walls[sel.wall]?.modules || []).map(({ pos, ...m }) => JSON.stringify(m));
-  const was = row(D());
+  const was = row(D()), old = D();
   ui.design = JSON.parse(hist.list[i]);
+  forgetDrawing(old);
   const now = row(D());
   if (sel && (now.length !== was.length || now.filter((m, j) => m !== was[j]).length > 1)) ui.selected = null;
   if (!walls().includes(ui.wall)) ui.wall = walls()[0];
@@ -600,13 +674,15 @@ function travel(step) {
   momentPassed();
   autosave();
   syncDoc();
+  keepShots();
   closeMenu();
   render();
   // At the last step back (or forward) the button greys out, and a greyed-out button can't keep the
   // keyboard: it goes to the other one, so it is not dropped to the top of the page.
   if (key?.disabled && (key.id === "undoBtn" || key.id === "redoBtn")) $(key.id === "undoBtn" ? "#redoBtn" : "#undoBtn").focus();
-  toast(step < 0 ? "Undone" : "Redone");
+  toast(say);
 }
+$("#undoBtn").title = `Undo (${MAC ? "⌘Z" : "Ctrl+Z"})`; $("#redoBtn").title = `Redo (${MAC ? "⇧⌘Z" : "Ctrl+Shift+Z"})`;
 $("#undoBtn").addEventListener("click", () => travel(-1));
 $("#redoBtn").addEventListener("click", () => travel(1));
 
@@ -617,7 +693,7 @@ let baseline = encode(ui.design); // the design as it was opened, to tell whethe
 // A saved design saves every change by itself. So that changing it can't quietly replace what
 // was saved (making "version B" out of A, say), the first change offers to keep it as it was
 // opened and carry on in a copy. `kept` is the entry as opened ({ hash, updated }) until then.
-const openedAs = (id) => { const it = find(lib, id); return it ? { hash: it.hash, updated: it.updated } : null; };
+const openedAs = (id) => { const it = find(lib, id); return it ? { hash: it.hash, updated: it.updated, shots: readViews(it.hash) } : null; }; // with the views it had for the PDF
 let kept = ui.docId ? openedAs(ui.docId) : null;
 // The open saved design as this tab last read or wrote it ({ id, hash }), so that syncDoc() can
 // tell when another tab has changed it since.
@@ -746,7 +822,10 @@ function loadDesign(design, id) {
   ui.docId = id;
   synced = was ? { id, hash: was.hash } : null;
   ui.selected = null;
-  ui.shots = []; ui.m2 = {}; ui.m2pend = null; ui.vb = {}; // views, measurements and zoom belonged to the old design
+  shotsUnder = pack(design); // its own views; the last design's are kept with that one
+  ui.shots = readViews(shotsUnder); shotsKept = ui.shots.length > 0;
+  ui.m2 = {}; ui.m2pend = null; ui.vb = {}; // measurements and zoom belonged to the old design
+  $("#sendForm").elements.notes.value = ""; // and so did the notes for Artisan
   scene.clearMeasures();
   if (!walls().includes(ui.wall)) ui.wall = walls()[0];
   hist.list = []; hist.at = -1; // so does the undo history: undo must never write one design over another
@@ -794,6 +873,8 @@ function keepOriginal(was) {
   if (!ui.docId) return toast("That design is no longer in your list.");
   if (!out) { kept = was; return toast(`My designs is full (${MAX_DESIGNS}). Delete one to make room first.`); } // the offer is made again at a later change
   kept = null; // the copy is new: there is no original of it to keep
+  // the views went along with the changes, so the closet that is back as it was gets its own again
+  if (was.shots?.length) try { localStorage.setItem(VIEWS_KEY, keepViews(localStorage.getItem(VIEWS_KEY), was.hash, was.shots)); } catch { /* private mode, or full */ }
   baseline = encode(D());
   render();
   if (libOpen()) renderLib();
@@ -846,8 +927,8 @@ function askName(what) {
 }
 $("#nameForm").addEventListener("submit", (e) => {
   e.preventDefault();
-  const name = cleanName(e.target.name.value, "");
-  if (!name || !naming) return;
+  const name = cleanName(e.target.elements.name.value, "");
+  if (!naming || !needName(e.target.elements.name, "Please type a name for this design.") || !name) return;
   $("#nameDlg").close();
   if (naming.id) {
     const item = saveLib((l) => renameDesign(l, naming.id, name));
@@ -888,16 +969,30 @@ function openLib() {
   if (!libOpen()) $("#libDlg").showModal();
 }
 function renderLib() { keepFocus(drawLib); }
+// The small pictures are drawn one at a time, a frame apart: with many closets the window is there at once and they
+// come in after it. Each time the open design is put back in the 3D view behind the window.
+let drawingThumbs = false;
+function drawThumbs() {
+  if (drawingThumbs) return;
+  drawingThumbs = true;
+  const next = () => {
+    const item = libOpen() && lib.items.find((it) => !thumbs.has(it.hash));
+    if (!item) { drawingThumbs = false; return; }
+    const url = scene.thumbnail(designOf(item));
+    scene.update(D(), { doorsOpen: ui.doorsOpen, selected: shownSel(), sketch: ui.sketch });
+    thumbs.set(item.hash, url);
+    const spot = url && $(`#libBody [data-pic="${item.id}"]`);
+    if (spot) spot.replaceWith(Object.assign(new Image(96, 72), { src: url, alt: "" }));
+    requestAnimationFrame(() => setTimeout(next));
+  };
+  requestAnimationFrame(() => setTimeout(next));
+}
 function drawLib() {
   const cards = lib.items.map(cardOf);
   const still = sendable(lib, [...cart]); // an emptied closet's box is greyed out, so it could not be unticked by hand
   for (const id of [...cart]) if (!still.includes(id)) cart.delete(id);
   for (const h of [...thumbs.keys()]) if (!cards.some((c) => c.hash === h)) thumbs.delete(h);
-  const missing = cards.filter((c) => !thumbs.has(c.hash));
-  if (missing.length) {
-    for (const c of missing) thumbs.set(c.hash, scene.thumbnail(c.design));
-    scene.update(D(), { doorsOpen: ui.doorsOpen, selected: shownSel(), sketch: ui.sketch }); // put the open design back on screen
-  }
+  if (cards.some((c) => !thumbs.has(c.hash))) drawThumbs();
   const chosen = cartOf(lib, [...cart]);
   const n = chosen.cards.length;
   const unsaved = !ui.docId && lineItems(D()).length > 0;
@@ -906,10 +1001,10 @@ function drawLib() {
     const now = c.id === ui.docId, name = esc(c.name);
     return `<li class="${now ? "now" : ""}">
       <input type="checkbox" data-pick="${c.id}" ${cart.has(c.id) ? "checked" : ""} ${c.modules ? "" : "disabled"} aria-label="Include ${name} in the request to Artisan" title="${c.modules ? "Include in the request to Artisan" : "Nothing in this closet yet"}">
-      ${thumbs.get(c.hash) ? `<img src="${thumbs.get(c.hash)}" alt="" width="96" height="72">` : `<span class="lib-nopic"></span>`}
-      <div class="lib-meta"><span class="lib-name"><b>${name}</b>${now ? `<span class="lib-tag">Open now</span>` : ""}</span>
+      ${thumbs.get(c.hash) ? `<img src="${thumbs.get(c.hash)}" alt="" width="96" height="72">` : `<span class="lib-nopic" data-pic="${c.id}"></span>`}
+      <div class="lib-meta"><span class="lib-name"><b title="${name}">${name}</b>${now ? `<span class="lib-tag">Open now</span>` : ""}</span>
         <i>${esc(c.layout)} · ${c.modules} cabinet${c.modules === 1 ? "" : "s"} · saved ${when(c.updated)}</i></div>
-      <em>${money(c.total)}</em>
+      <em>${exact(c.total)}</em>
       <div class="lib-acts">
         <button type="button" class="btn ghost sm" data-lib="open" data-id="${c.id}" ${now ? "disabled" : ""} aria-label="Open ${name}">Open</button>
         <button type="button" class="btn ghost sm" data-lib="rename" data-id="${c.id}" aria-label="Rename ${name}">Rename</button>
@@ -919,11 +1014,12 @@ function drawLib() {
   };
   $("#libBody").innerHTML = `
     <p class="lib-intro">Save a closet for every room, then send the ones you want to Artisan as one request.</p>
-    ${unsaved ? `<div class="lib-unsaved"><span>${viaLink ? "The shared closet on screen isn’t in your list." : "The closet you’re working on isn’t saved yet."}</span><button type="button" class="btn dark sm" data-lib="save">Save it</button></div>` : ""}
+    ${unsaved ? `<div class="lib-unsaved"><span>${viaLink ? "The closet from the link isn’t in your list." : "The closet you’re working on isn’t saved yet."}</span><button type="button" class="btn dark sm" data-lib="save">Save it</button></div>` : ""}
+    ${!ownHere && ownBack() ? `<div class="lib-unsaved"><span>Your own design, from before you opened the link, is kept.</span><button type="button" class="btn ghost sm" data-lib="own">Back to my own design</button></div>` : ""}
     ${cards.length ? `<ul class="lib">${cards.map(row).join("")}</ul>` : `<p class="lib-empty">No saved designs yet.${unsaved ? "" : " Add a cabinet to your closet, then save it here."}</p>`}
-    <p class="lib-flash" ${libNote ? "" : "hidden"}>${esc(libNote)}</p>
     <div class="lib-foot">
-      <p class="lib-sum">${n ? `<span>${n} closet${n === 1 ? "" : "s"} in this request</span><b>${money(chosen.total)}</b>` : `<span>${cards.length ? "Tick the closets you want to send together." : ""}</span>`}</p>
+      <p class="lib-flash" ${libNote ? "" : "hidden"}>${esc(libNote)}</p>
+      <p class="lib-sum">${n ? `<span>${n} closet${n === 1 ? "" : "s"} in this request</span><b>${exactHtml(chosen.total)}</b>` : `<span>${cards.length ? "Tick the closets you want to send together." : ""}</span>`}</p>
       <div class="dlg-actions">
         <button type="button" class="btn ghost" data-lib="new">New design</button>
         <button type="button" class="btn ghost" data-lib="close">Close</button>
@@ -949,6 +1045,7 @@ $("#libBody").addEventListener("click", (e) => {
   if (act === "save") return askName({});
   if (act === "rename") return askName({ id });
   if (act === "send") return openSend([...cart]);
+  if (act === "own") { if (backToOwn()) $("#libDlg").close(); else renderLib(); return; }
   if (act === "new") { if (newDesign()) $("#libDlg").close(); else renderLib(); return; }
   if (act === "open") { if (openDesign(id)) $("#libDlg").close(); else renderLib(); return; }
   if (act === "copy") {
@@ -983,9 +1080,21 @@ const draw = { pts: [], closed: null, hover: null, dir: "R", snap: 6, box: [...D
 const dirOf = (a, b) => (b[0] > a[0] ? "R" : b[0] < a[0] ? "L" : b[1] > a[1] ? "D" : "U");
 const segLen = (a, b) => Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]);
 
+const PRESS = TOUCH ? "tap" : "click";
+// The window opens where it was left: Cancel or Escape in the middle of an outline doesn't cost the corners placed so
+// far. With nothing drawn, a room that is more than a plain box shows as it stands, ready to be drawn on.
 function openDraw() {
-  Object.assign(draw, { pts: [], closed: null, hover: null, dir: "R", box: [...DRAW_VIEW], msg: "" });
+  if (draw.of !== opened || !draw.pts.length) {
+    Object.assign(draw, { pts: [], closed: null, hover: null, dir: "R", box: [...DRAW_VIEW], msg: "", of: opened });
+    const now = isCustom(D()) ? D().shape.pts : [];
+    if (now.length > 4) {
+      draw.closed = now.map((p) => [...p]); draw.pts = now.map((p) => [...p]);
+      draw.msg = "This is your room as it stands. Undo opens it again to change it, or Start again.";
+    }
+  } else draw.msg = draw.closed ? "Here is the room you drew. Use it, or Undo to change it." : `Here is your drawing so far: ${draw.pts.length} corner${draw.pts.length === 1 ? "" : "s"}. Carry on, or Start again.`;
+  $("#drawIntro").textContent = `Looking down from above, ${PRESS} to place each corner. Walls stay square to each other. ${TOUCH ? "Tap" : "Click"} the first corner again to close the room.`;
   $("#drawDlg").showModal();
+  fitDraw();
   renderDraw();
 }
 // Keep everything drawn on show, with room to carry on; the view only ever grows.
@@ -999,13 +1108,15 @@ function fitDraw() {
   if (w / h < 1.5) w = h * 1.5; else h = w / 1.5; // the drawing area is 3 wide by 2 high
   draw.box = [x0 - (w - (x1 - x0)) / 2, z0 - (h - (z1 - z0)) / 2, w, h];
 }
+// Inches of floor to one pixel of the screen. (A phone's drawing area is small: what a finger has to hit goes by this.)
+const drawPx = () => draw.box[2] / ($("#drawSvg").clientWidth || 640);
 // Where a click at floor position (x, z) puts the next corner: square to the last wall, on the
 // snap grid, and in line with an earlier corner when it is close to one.
 function drawTarget(x, z) {
   const g = draw.snap, grid = (v) => Math.round(v / g) * g;
   if (!draw.pts.length) return [grid(x), grid(z)];
   const last = draw.pts[draw.pts.length - 1];
-  const tol = draw.box[2] / 55; // about a dozen pixels
+  const tol = Math.max(draw.box[2] / 55, 12 * drawPx()); // about a dozen pixels
   const near = (v, axis) => {
     let best = grid(v);
     for (const p of draw.pts) if (Math.abs(p[axis] - v) < tol && Math.abs(p[axis] - v) < Math.abs(best - v) + tol / 2) best = p[axis];
@@ -1053,13 +1164,17 @@ function drawShut() {
 function renderDraw() {
   const svg = $("#drawSvg");
   const [bx, bz, bw, bh] = draw.box;
-  const px = bw / (svg.clientWidth || 640); // inches per screen pixel
+  const px = drawPx();
   const fs = 12.5 * px;
+  const taken = []; // where a length stands already: one that would lie on it is left out, the list beside the drawing has them all
   const label = (a, b, cls = "") => {
     const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, horiz = a[1] === b[1];
     const text = `${+segLen(a, b).toFixed(2)}"`;
     const w = text.length * fs * 0.62 + fs * 0.7;
     const tx = horiz ? mx : mx + w / 2 + 5 * px, tz = horiz ? mz - 11 * px : mz;
+    const at = [tx - w / 2, tz - fs * 0.75, tx + w / 2, tz + fs * 0.75];
+    if (taken.some((o) => at[0] < o[2] && at[2] > o[0] && at[1] < o[3] && at[3] > o[1])) return "";
+    taken.push(at);
     return `<g class="dlab ${cls}"><rect x="${tx - w / 2}" y="${tz - fs * 0.75}" width="${w}" height="${fs * 1.5}" rx="${fs * 0.3}"/><text x="${tx}" y="${tz}" font-size="${fs}" text-anchor="middle" dominant-baseline="central">${text}</text></g>`;
   };
   const pts = draw.closed || draw.pts;
@@ -1071,6 +1186,9 @@ function renderDraw() {
   const last = draw.pts[draw.pts.length - 1];
   const first = draw.pts[0];
   const gx0 = Math.floor(bx / 12) * 12, gz0 = Math.floor(bz / 12) * 12;
+  // the wall being drawn first, then the longest
+  const words = (hv && last && !hv.close && segLen(last, hv.p) > 0 ? label(last, hv.p, hv.bad ? "next bad" : "next") : "")
+    + [...segs].sort((p, q) => segLen(...q) - segLen(...p)).map(([a, b]) => label(a, b)).join("");
   svg.setAttribute("viewBox", draw.box.join(" "));
   svg.innerHTML = `
     <defs><pattern id="drawGrid" width="12" height="12" patternUnits="userSpaceOnUse" x="${gx0}" y="${gz0}"><path d="M12 0H0V12" class="dgrid"/></pattern>
@@ -1080,12 +1198,11 @@ function renderDraw() {
     ${segs.map(([a, b]) => `<line class="dwall" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/>`).join("")}
     ${hv && last && !hv.close ? `<line class="dwall next ${hv.bad ? "bad" : ""}" x1="${last[0]}" y1="${last[1]}" x2="${hv.p[0]}" y2="${hv.p[1]}"/>` : ""}
     ${hv && hv.close ? `<line class="dwall next" x1="${last[0]}" y1="${last[1]}" x2="${first[0]}" y2="${first[1]}" stroke-dasharray="${6 * px} ${5 * px}"/>` : ""}
-    ${segs.map(([a, b]) => label(a, b)).join("")}
-    ${hv && last && !hv.close && segLen(last, hv.p) > 0 ? label(last, hv.p, hv.bad ? "next bad" : "next") : ""}
+    ${words}
     ${draw.closed ? "" : draw.pts.map((p, i) => `<circle class="dpt ${i === 0 ? "first" : ""} ${i === 0 && hv?.close ? "hit" : ""}" cx="${p[0]}" cy="${p[1]}" r="${(i === 0 ? 6 : 4) * px}"/>`).join("")}
     ${hv && !hv.close && !last ? `<circle class="dpt ghost" cx="${hv.p[0]}" cy="${hv.p[1]}" r="${5 * px}"/>` : ""}
     <text class="dscale" x="${bx + 8 * px}" y="${bz + bh - 8 * px}" font-size="${fs}">Each square is 1 ft</text>`;
-  svg.setAttribute("aria-label", draw.closed ? `A closed room with ${n} walls.` : n ? `${n} corner${n === 1 ? "" : "s"} placed. The room is not closed yet.` : "Empty drawing area. Click to place the first corner.");
+  svg.setAttribute("aria-label", draw.closed ? `A closed room with ${n} walls.` : n ? `${n} corner${n === 1 ? "" : "s"} placed. The room is not closed yet.` : `Empty drawing area. ${TOUCH ? "Tap" : "Click"} to place the first corner.`);
   // the wall list, in words
   const rows = segs.map(([a, b], i) => `<li>${draw.closed ? "" : `${DIRS[dirOf(a, b)].name} `}<b>${fmtIn(segLen(a, b))}</b></li>`);
   $("#drawList").innerHTML = rows.join("") || `<li class="none">None yet.</li>`;
@@ -1111,7 +1228,7 @@ function drawHover(e) {
   const at = drawAt(e);
   if (!at || draw.closed) return null;
   const first = draw.pts[0];
-  const reach = draw.box[2] / 45;
+  const reach = Math.max(draw.box[2] / 45, (TOUCH && e.pointerType !== "mouse" ? 22 : 10) * drawPx()); // a finger covers more than a pointer
   if (draw.pts.length >= 3 && Math.hypot(at[0] - first[0], at[1] - first[1]) < reach) return { close: true };
   const p = drawTarget(at[0], at[1]);
   if (!draw.pts.length) return { p };
@@ -1140,6 +1257,7 @@ $("#drawDlg").addEventListener("click", (e) => {
   else if (b.id === "drawShut") drawShut();
   else if (b.id === "drawUse") {
     if (!draw.closed) return;
+    if (isCustom(D()) && JSON.stringify(D().shape.pts) === JSON.stringify(draw.closed)) return $("#drawDlg").close(); // the room as it stands
     const hadCabinets = lineItems(D()).length > 0;
     if (!applyOutline(D(), draw.closed)) { draw.msg = "That outline can’t be used as a room."; return renderDraw(); }
     $("#drawDlg").close();
@@ -1149,6 +1267,7 @@ $("#drawDlg").addEventListener("click", (e) => {
     scene.clearMeasures();
     commit({ room: true });
     record("draw", { walls: draw.closed.length });
+    draw.pts = []; // it is the room now: the next time, the window opens on that
     return toast(`Your room is drawn: ${draw.closed.length} walls.${hadCabinets ? " Undo brings back the old room and its cabinets." : " Tick the walls that get cabinets, and move the door if it’s in the wrong place."}`);
   } else return;
   keepFocusIn("#drawDlg", renderDraw);
@@ -1230,7 +1349,7 @@ function switchOwner(user) {
     if (mine && !before) saveLib((l) => { l.aside = l.current; });
     render();
     // (said here, not at start-up: then it was behind the sign-in screen, about the sample closet)
-    if (mine || before) tellOpening(`This is a shared design. Your own is kept: “Back to my own design” is under the price.${adoptedNote}`, !!adoptedNote);
+    if (mine || before) tellOpening(`This closet came with the link you opened. Your own is kept.${adoptedNote}`, !!adoptedNote, OWN_AGAIN);
     return;
   }
   const item = find(lib, lib.current), design = designOf(item);
@@ -1250,11 +1369,12 @@ function switchOwner(user) {
 function icon(look, w) {
   return `<svg viewBox="-2 -6 ${w + 4} ${HEIGHT + 10}" class="mini">${drawModule(0, w, look, "", false)}</svg>`;
 }
-const inchesLabel = (n) => `${n}" <span>${Math.floor(n / 12)}' ${+(n % 12).toFixed(2)}"</span>`;
+const exactHtml = (n) => exact(n).replace(/\.\d\d$/, "<small>$&</small>"); // a large total: its cents are smaller
 // Small pictures of the cabinets, drawn with the closet's own light: one strip for each color, side by side in this order.
-const PICS = ["open", "5s", "2hr", "1lhr", "door", "door2hr", "glass", "glasshr", "3dr", "3gdr", "3gdrhr", "shoe", "custom", "corner", "filler"];
+const PICS = ["open", "5s", "2hr", "1lhr", "door", "door2hr", "glass", "glasshr", "3dr", "3gdr", "3gdrhr", "shoe", "custom", "corner", "filler", "corner2hr", "corner2d2hr", "corner1s"];
 const pic = (id) => `<i class="pic" style="--n:${Math.max(0, PICS.indexOf(id))}" aria-hidden="true"></i>`;
 const picOf = (m, look) => (m.custom ? ownPic(m, look) : pic(m.style));
+const cornerPic = ({ interior }) => pic(interior === "5s" ? "corner" : `corner${interior}`);
 // An interior of the customer's own has its picture taken in a quiet moment, and kept. Until then, and where there is no
 // lifelike view, it is drawn in lines.
 const ownPics = new Map(), ownWanted = new Map();
@@ -1267,7 +1387,8 @@ function ownPic(m, look) {
 }
 function takeOwn() {
   if (!ownWanted.size || !scene.lifelike) return;
-  if (mdrag || idrag || wdrag || pdrag || document.querySelector("dialog[open]")) { ownLater = setTimeout(takeOwn, 700); return; }
+  const field = document.activeElement, typing = field?.matches("input") && field.value !== field.defaultValue; // redrawn now, the panel would take a number that is half typed
+  if (typing || mdrag || idrag || wdrag || pdrag || document.querySelector("dialog[open]")) { ownLater = setTimeout(takeOwn, 700); return; }
   if (ownPics.size > 60) ownPics.clear();
   for (const [key, one] of [...ownWanted].slice(0, 6)) {
     const url = scene.cabinetPicture(alone(one, one.finish), 60, { x: 0, y: 0, w: one.w, h: HEIGHT, far: 230 }, [Math.round(one.w * 2.8), HEIGHT * 2.8], { most: 8, type: "image/jpeg" });
@@ -1358,7 +1479,7 @@ function roomPane() {
         <label>Width${num(`step="0.25" min="12" data-o="w"`, o.w)}</label>
         <label>Height${num(`step="0.25" min="12" data-o="h"`, o.h)}</label>
         ${o.kind === "window" ? `<label>Sill${num(`step="0.25" min="0" data-o="sill"`, o.sill)}</label>`
-          : `<label>Swings<select data-o="swing"><option value="in" ${o.swing !== "out" ? "selected" : ""}>Into the closet</option><option value="out" ${o.swing === "out" ? "selected" : ""}>Out / sliding</option></select></label>`}
+          : `<label class="wide">Swings<select data-o="swing"><option value="in" ${o.swing !== "out" ? "selected" : ""}>Into the closet</option><option value="out" ${o.swing === "out" ? "selected" : ""}>Out / sliding</option></select></label>`}
       </div></div>`;
   }).join("");
   const obRows = d.obstacles.map((b, i) => `<div class="orow" data-bi="${i}">
@@ -1374,7 +1495,7 @@ function roomPane() {
   const slopeWalls = walk ? SIDES : SIDES;
   const slopeRow = custom || !(pro() || sl) ? "" : `<div class="orow">
       <div class="orow-h"><b>Sloped ceiling</b>
-        <select data-slope="wall"><option value="">None</option>${slopeWalls.map((k) => `<option value="${k}" ${sl?.wall === k ? "selected" : ""}>Comes down to the ${WALL_NAMES[k].toLowerCase()}</option>`).join("")}</select></div>
+        <select data-slope="wall"><option value="">None</option>${slopeWalls.map((k) => `<option value="${k}" ${sl?.wall === k ? "selected" : ""}>Low at the ${WALL_NAMES[k].toLowerCase()}</option>`).join("")}</select></div>
       ${sl ? `<div class="orow-f">
         <label>Height at that wall${num(`step="0.25" min="24" data-slope="knee"`, sl.knee)}</label>
         <label>Slope width${num(`step="0.25" min="6" data-slope="run"`, sl.run)}</label>
@@ -1384,6 +1505,7 @@ function roomPane() {
   return `
       <h3>Shape</h3>
       <div class="layouts" aria-label="Shape of the closet">${presetBtns}</div>
+      <p class="tiny guide-line">Not sure where to start? <button type="button" class="link" data-guide>Answer 4 questions</button> and we lay it out for you.</p>
       ${cabChecks}
       ${custom ? customRoomHtml(d) : ""}
       <h3>Size <small>wall to wall, in inches</small></h3>
@@ -1404,14 +1526,21 @@ function roomPane() {
 }
 
 // ---- panel: the cabinets --------------------------------------------------------------
+// What is open on each wall for a cabinet (openWall), kept for the closet it was worked out for. While a cabinet is carried it stays as it was.
+let openKept = null;
+function openWalls(d) {
+  const key = JSON.stringify([d.type, d.cab, d.walls, d.corners, d.openings, d.obstacles, d.slope, d.ceiling, d.shape, d.crown, d.island, ui.depth]);
+  if (openKept?.key !== key && !(ui.dragShow && openKept)) openKept = { key, is: Object.fromEntries(walls().map((k) => [k, openWall(d, k, ui.depth)])) };
+  return openKept.is;
+}
 function cabinetPane() {
   const d = D();
   if (!walls().includes(ui.wall)) ui.wall = walls()[0];
   const geo = wallGeometry(d);
-  const g = geo[ui.wall];
+  const g = geo[ui.wall], opens = openWalls(d), openOn = (k) => (geo[k].free > 0 && opens[k] ? opens[k] : { free: geo[k].free, longest: geo[k].free, by: "" }), open = openOn(ui.wall);
   const tabs = walls().length < 2 ? "" : `<div class="tabs" role="group" aria-label="Which wall">${walls().map((k) => {
-    const gg = geo[k];
-    return `<button class="tab ${ui.wall === k ? "on" : ""}" data-wall="${k}">${WALL_NAMES[k]}<small class="${gg.free < 0 ? "bad" : ""}">${gg.free < 0 ? `${-gg.free}" over` : `${gg.free}" free`}</small></button>`;
+    const { free } = openOn(k);
+    return `<button class="tab ${ui.wall === k ? "on" : ""}" data-wall="${k}">${WALL_NAMES[k]}<small class="${free < 0 ? "bad" : ""}">${free < 0 ? `${-free}" over` : `${free}" free`}</small></button>`;
   }).join("")}</div>`;
   const depthBtns = Object.entries(DEPTHS).map(([k, v]) => `<button class="seg ${ui.depth === k ? "on" : ""}" data-depth="${k}">${v.label}</button>`).join("");
   const available = STYLES.filter((s) => s.depths.includes(ui.depth));
@@ -1435,7 +1564,7 @@ function cabinetPane() {
   const styleCards = `<div class="cards" aria-label="Cabinet type">${GROUPS.flatMap((grp) => available.filter((s) => s.group === grp)).map((s) => card(s.id, SHORT[s.id] || s.name, ui.style === s.id)).join("")}
       ${card("custom", "Build your own", custom)}${card("corner", "Corner unit", corner)}${pro() || filler ? card("filler", "Filler strip", filler) : ""}</div>`;
   const widths = custom ? WIDTHS : filler || corner ? [] : allowedWidths(ui.style, ui.depth);
-  if (!filler && !corner && !widths.includes(ui.width)) ui.width = widths.find((w) => w <= g.free) || widths[widths.length - 1];
+  if (!filler && !corner && !widths.includes(ui.width)) ui.width = widths.find((w) => w <= open.longest) || widths[widths.length - 1];
   const fw = clampFiller(ui.fillerW);
   const gapFits = g.free >= FILLER_MIN && g.free <= FILLER_MAX;
   const fit = fitFiller(g.free); // a quarter-inch size that goes into the gap
@@ -1445,8 +1574,8 @@ function cabinetPane() {
     <div class="segs filler-side" aria-label="Where the filler goes"><button class="seg ${ui.fillerSide === "L" ? "on" : ""}" data-fside="L">At the ${ends(ui.wall).lo} end</button><button class="seg ${ui.fillerSide === "R" ? "on" : ""}" data-fside="R">At the ${ends(ui.wall).hi} end</button></div>`;
   const widthChips = filler || corner ? "" : WIDTHS.map((w) => {
     const ok = widths.includes(w);
-    const fits = w <= g.free + 0.001;
-    return `<button class="chip ${ui.width === w ? "on" : ""} ${ok && !fits ? "nofit" : ""}" data-width="${w}" ${ok ? "" : "disabled"} ${ok && !fits ? `title="Wider than the ${g.free}&quot; left on this wall" aria-label="${w} inches, wider than the space left"` : ""}>${w}"</button>`;
+    const fits = w <= open.longest + 0.001;
+    return `<button class="chip ${ui.width === w ? "on" : ""} ${ok && !fits ? "nofit" : ""}" data-width="${w}" ${ok ? "" : "disabled"} ${ok && !fits ? `title="Wider than the ${open.longest}&quot; that is open on this wall" aria-label="${w} inches, wider than the space left"` : ""}>${w}"</button>`;
   }).join("");
   const preview = custom ? { code: customCode(ui.width, ui.depth), price: null }
     : corner ? cornerInfo({ code: cn.code, interior: cn.interior })
@@ -1464,21 +1593,21 @@ function cabinetPane() {
         ? `Close the ${gapFill[0].w}" gap with a filler`
         : `Close the gaps with ${gapFill.length} fillers: ${gapFill.map((f) => `${f.w}"`).join(", ")}`}</button>`
     : "";
-  const clash = clashSet(d);
+  const clash = clashWords(d);
   // The same options as the right-click menu, for the keyboard and for touch: on every row.
   const moreBtn = `<button class="icon-btn" data-act="more" aria-haspopup="dialog" title="More options: depth, fillers,${pro() ? " a stacker on top," : ""} move to another wall">${ico("more")}</button>`;
   const gone = `<button class="icon-btn del" data-act="remove" title="Remove">${ico("close")}</button>`;
   listed = d.walls[ui.wall].modules.slice();
   const list = d.walls[ui.wall].modules.map((m, i) => {
     const info = moduleInfo(m);
-    const bad = clash.has(`${ui.wall}:${i}`) ? " clash" : "";
+    const why = clash.get(`${ui.wall}:${i}`), bad = why ? " clash" : "";
     const st = styleById[m.style];
     const sel = picked(ui.selected, ui.wall, i);
     const moves = d.walls[ui.wall].modules.length > 1 ? moveBtns(ui.wall, i, d.walls[ui.wall].modules.length, true) : "";
     if (st.filler) {
       return `<li class="${sel ? "sel" : ""} filler-row${bad}" data-index="${i}">
       ${pic("filler")}
-      <button type="button" class="meta" data-act="pick" aria-expanded="${sel}"><b>Filler strip${bad ? ` <em class="clash-tag">⚠ Overlaps</em>` : ""}</b><span>${m.w}" wide · ${info.code} · ${money(info.price)}</span></button>
+      <button type="button" class="meta" data-act="pick" aria-expanded="${sel}"><b>Filler strip${bad ? ` <em class="clash-tag">⚠ ${why}</em>` : ""}</b><span>${m.w}" wide · ${info.code} · ${money(info.price)}</span></button>
       <div class="order">${moreBtn}${gone}</div>
       ${sel ? `<div class="row-ctl">${pro() ? `<label class="fw">Width ${num(`min="${FILLER_MIN}" max="${FILLER_MAX}" step="0.25" data-act="fwidth"`, m.w)}</label>` : ""}<div class="row-acts">${moves}</div></div>` : ""}</li>`;
     }
@@ -1491,7 +1620,7 @@ function cabinetPane() {
     // one line each; the picked one opens
     return `<li class="${sel ? "sel" : ""}${bad}" data-index="${i}">
       ${picOf(m, info.look)}
-      <button type="button" class="meta" data-act="pick" aria-expanded="${sel}"><b>${esc(m.custom ? "Your own interior" : info.name)}${bad ? ` <em class="clash-tag">⚠ ${cannotBuild(m) ? "Can’t be built" : "Overlaps"}</em>` : ""}</b><span>${m.w}" wide · ${info.code} · ${money(info.price)}${up ? ` + ${money(up.price)} stacker` : ""}</span></button>
+      <button type="button" class="meta" data-act="pick" aria-expanded="${sel}"><b>${esc(info.custom ? "Your own interior" : info.name)}${bad ? ` <em class="clash-tag">⚠ ${why}</em>` : ""}</b><span>${m.w}" wide · ${info.code} · ${money(info.price)}${up ? ` + ${money(up.price)} stacker` : ""}</span></button>
       <div class="order">${moreBtn}${gone}</div>
       ${sel ? `<div class="row-ctl"><select data-act="style">${styleOpts}</select><select data-act="width" title="Width">${widthOpts}</select>
         <div class="row-acts"><button class="mini-btn" data-act="interior" title="Choose shelves, rods, drawers and doors">${ico("interior")}Interior…</button>
@@ -1511,15 +1640,16 @@ function cabinetPane() {
   const atLo = g.lead < 0.01, atHi = g.room - g.lead < 0.01, atMid = !atLo && !atHi && Math.abs(g.lead - Math.round(g.room * 2) / 4) < 0.26;
   const slideHtml = pro() && n && g.room > 0.01 ? `<div class="slide">
       <h3>Position on the wall <small>${g.room}" to spare at the ends</small></h3>
-      <div class="segs" aria-label="Where the cabinets stand on this wall"><button class="seg ${atLo ? "on" : ""}" data-slide="lo">${loName}</button><button class="seg ${atMid ? "on" : ""}" data-slide="mid">Centre</button><button class="seg ${atHi ? "on" : ""}" data-slide="hi">${hiName}</button></div>
+      <div class="segs" aria-label="Where the cabinets stand on this wall"><button class="seg ${atLo ? "on" : ""}" data-slide="lo">${loName}</button><button class="seg ${atMid ? "on" : ""}" data-slide="mid">Center</button><button class="seg ${atHi ? "on" : ""}" data-slide="hi">${hiName}</button></div>
       <label class="fw gap">Gap before the first cabinet ${num(`min="0" max="${g.room}" step="0.25" data-lead aria-label="Gap before the first cabinet, inches"`, g.lead)}</label>
-      <p class="tiny">The cabinets move together and keep the gaps between them. To move one, drag it in the 3D view or on the floor plan; ⌘ or Shift-click to pick several.</p>
+      <p class="tiny">The cabinets move together and keep the gaps between them. To move one, drag it in the 3D view or on the floor plan${TOUCH ? "" : `; ${MAC ? "⌘" : "Ctrl"} or Shift-click to pick several`}.</p>
     </div>` : "";
-  const over = g.free < 0;
+  const over = g.free < 0, taken = +(g.free - open.free).toFixed(2), room = +(g.space - taken).toFixed(2); // of the wall, by a window, a door or something else in the way
   return `
       ${tabs}
-      <div class="meter"><div style="width:${Math.min(100, (g.used / Math.max(g.space, 1)) * 100)}%" class="${over ? "bad" : ""}"></div></div>
-      <p class="meter-words"><span>${g.used}" of ${+g.space.toFixed(2)}" used on the ${WALL_NAMES[ui.wall].toLowerCase()}</span><b class="${over ? "bad" : ""}">${over ? `${-g.free}" over` : `${g.free}" free`}</b></p>
+      <div class="meter"><div style="width:${Math.min(100, (g.used / Math.max(room, 1)) * 100)}%" class="${over ? "bad" : ""}"></div></div>
+      <p class="meter-words"><span>${g.used}" of ${room}" used on the ${WALL_NAMES[ui.wall].toLowerCase()}</span><b class="${over ? "bad" : ""}">${over ? `${-g.free}" over` : `${open.free}" free`}</b></p>
+      ${taken > 0 ? `<p class="tiny taken">${open.by ? `The ${open.by} take${open.by.endsWith("s") ? "" : "s"}` : "What is in the way takes"} ${taken}" of this wall.</p>` : ""}
       <div class="h-row"><h3>Add a cabinet</h3><div class="segs" aria-label="Cabinet depth">${depthBtns}</div></div>
       ${styleCards}
       ${corner ? cornerPick : `<h3>Width</h3>${filler ? fillerPick : `<div class="chips widths">${widthChips}</div>`}`}
@@ -1576,7 +1706,7 @@ function islandHtml(d) {
       <div class="segs" aria-label="Cabinets on">${[["one", "One side"], ["two", "Both sides"]].map(([v, t]) => `<button class="seg ${!!il.two === (v === "two") ? "on" : ""}" data-iact="${v}">${t}</button>`).join("")}</div>
       ${rows}
       <button class="btn ghost full" data-iact="more" ${il.units.length < ISLAND_MAX ? "" : "disabled"}>+ Cabinet, to make it longer</button>
-      <h3>Where it stands</h3>
+      <h4>Where it stands</h4>
       <div class="orow-f">
         <label>From left${num(`step="0.25" min="0" data-ipos="x"`, il.x)}</label>
         <label>From back${num(`step="0.25" min="0" data-ipos="z"`, il.z)}</label>
@@ -1646,17 +1776,22 @@ function crownHtml(d) {
     <p class="tiny">${d.crown ? `${CROWNS[d.crown].name} crown runs along the tops of all the cabinets in the cabinet finish and turns back along open ends. It adds ${CROWNS[d.crown].h}", so the closet is ${cabinetTop(d)}" tall and needs a ceiling at least that high.` : `Finishes the tops of the cabinets in the cabinet finish. Adds ${Object.values(CROWNS).map((c) => `${c.h}"`).join(" or ")} to the height: pick by how much room there is below the ceiling.`}</p>`;
 }
 
-// Cabinet color: Slab Oak is in stock and priced; the others are made to order, and are picked in Pro.
+// Cabinet color: Slab Oak is in stock and priced. Any other that is offered (design.js) is made to order.
 const colorOf = (k, v) => `background-color:${v.color}${v.grain ? `;background-image:url(${picFile(`sw-${k}`)})` : ""}`;
 function colorHtml(d) {
-  const f = finishOf(d), now = Object.keys(FINISHES).find((k) => FINISHES[k] === f) || "oak";
-  if (!pro()) return `<h3>Cabinet color <small>${f.stock ? "in stock" : "made to order"}</small></h3>
-    <div class="now-color"><i style="${colorOf(now, f)}"></i><div><b>${esc(f.name)}</b><span>${f.stock ? "Artisan’s in-stock color. The prices are for it." : `${f.code}. Artisan confirms the price for this color.`}</span></div></div>
-    <p class="tiny">${Object.keys(FINISHES).length - 1} more colors are made to order. <button type="button" class="link" data-do="pro">See them in Pro mode</button></p>`;
+  const f = finishOf(d), now = OFFERED.find((k) => FINISHES[k] === f);
+  const more = `<div class="ask"><b>Other colors</b>
+      <p>Only for wardrobes, and for closets with doors on every cabinet. Contact us about those:</p>
+      <p><a href="tel:+1${PHONE_NUMBER.replace(/\D/g, "")}">${PHONE_NUMBER}</a> (call or text)<br><a href="mailto:${SALES_EMAIL}">${SALES_EMAIL}</a></p></div>
+    <p class="tiny"><a href="${CATALOG}" download>Download our closet catalog</a> (PDF, 13.6 MB)</p>`;
+  if (OFFERED.length === 1) return `<h3>Cabinet color <small>in stock</small></h3>
+    <div class="now-color"><i style="${colorOf(now, f)}"></i><div><b>${esc(f.name)}</b><span>Artisan’s in-stock color, inside and out. The prices are for it.</span></div></div>
+    ${more}`;
   return `<h3>Cabinet color <small>${f.stock ? "in stock" : "made to order"}</small></h3>
-    <div class="swatches finishes" aria-label="Cabinet color">${Object.entries(FINISHES).map(([k, v]) =>
+    <div class="swatches finishes" aria-label="Cabinet color">${OFFERED.map((k) => [k, FINISHES[k]]).map(([k, v]) =>
       `<button class="swatch ${f === v ? "on" : ""}" data-finish="${k}" title="${esc(v.name)}${v.code ? ` · ${v.code}` : ""}${v.stock ? " · in stock" : " · made to order"}"><i style="${colorOf(k, v)}"></i><span>${esc(v.name.replace("Light Natural ", "").replace("Natural ", ""))}</span></button>`).join("")}</div>
-    <p class="tiny">${f.stock ? "Slab Oak is Artisan’s in-stock color, and the prices shown are for it." : `${esc(f.name)} is made to order: the price shown is for Slab Oak, and Artisan confirms the price for this color with your quote.`} Colors on screen are close, not exact: ask Artisan for a sample.</p>`;
+    <p class="tiny">${f.stock ? "Slab Oak is Artisan’s in-stock color, and the prices shown are for it." : `${esc(f.name)} is made to order: the price shown is for Slab Oak, and Artisan confirms the price for this color with your quote.`} Colors on screen are close, not exact: ask Artisan for a sample.</p>
+    ${more}`;
 }
 
 // ---- panel: extras (Pro): stackers and an island -------------------------------------------
@@ -1665,7 +1800,7 @@ function extrasPane() {
   return `
       ${stackHtml(d)}
       ${islandHtml(d)}
-      ${pro() ? "" : `<div class="pro-note"><b>Extras are picked in Pro mode</b><p>Pro also has filler strips, exact positions, sloped ceilings, columns, measuring and every cabinet color.</p><button type="button" class="btn dark sm" data-do="pro">Switch to Pro</button></div>`}`;
+      ${pro() ? "" : `<div class="pro-note"><b>Extras are picked in Pro mode</b><p>Pro also has filler strips, exact positions, sloped ceilings, columns and measuring.</p><button type="button" class="btn dark sm" data-do="pro">Switch to Pro</button></div>`}`;
 }
 
 // The panel: one part of it on show at a time, under the tabs. All of them are drawn, so that what
@@ -1689,12 +1824,14 @@ function showParts() {
   $("#panel").hidden = now === "closet";
   $("#summary").hidden = PHONE.matches && now !== "closet";
   $("#summary").classList.toggle("open", ui.closet);
+  $("#side").inert = ui.closet && OVER.matches; // covered: the keyboard passes it by
   const seen = PHONE.matches ? now === "closet" : ui.closet;
   $("#priceBtn").setAttribute("aria-expanded", seen);
   if (swiped && PHONE.matches && now === "cabinets") $("#panel .cards").scrollLeft = swiped;
   fitStage();
 }
 function openTab(tab, { top = false } = {}) {
+  if (tab !== "closet" && ui.closet && OVER.matches) openCloset(false); // it lies over the options
   const was = tabNow(), panel = $("#panel");
   keepSwipe();
   if (tab === "closet" && !PHONE.matches) return openCloset(true);
@@ -1703,9 +1840,10 @@ function openTab(tab, { top = false } = {}) {
   showParts();
   if (was === tab && !top) return;
   if (!PHONE.matches) { panel.scrollTop = top ? 0 : tabTop[tab] || 0; return; }
-  // a phone's page scrolls as a whole: a part that was left scrolled down starts at its top, under the tabs
-  const start = $("#stage").offsetTop;
-  if (scrollY > start) scrollTo(0, start);
+  // A phone's page scrolls as a whole: a part starts at its top, right under the tabs. (Where the picture is pinned it can't
+  // be asked for its place. On its side it isn't, and the options are a screen further down: the page goes to them.)
+  const start = $(".app").offsetTop + $("#stage").offsetHeight - (parseFloat(getComputedStyle($("#sideTabs")).top) || 0);
+  if (scrollY > start || getComputedStyle($("#stage")).position !== "sticky") scrollTo(0, start);
 }
 function openCloset(on) {
   if (PHONE.matches) return openTab(on ? "closet" : "cabinets");
@@ -1715,7 +1853,7 @@ function openCloset(on) {
 }
 $("#sideTabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) openTab(b.dataset.tab, { top: tabNow() === b.dataset.tab }); });
 $("#priceBtn").addEventListener("click", () => { openCloset(PHONE.matches ? tabNow() !== "closet" : !ui.closet); if (ui.closet && !PHONE.matches) $("#summary").focus({ preventScroll: true }); });
-PHONE.addEventListener("change", () => showParts());
+for (const q of [PHONE, OVER]) q.addEventListener("change", () => showParts());
 
 // How much of the picture the cards and bars cover: the closet stays in the middle of what is left.
 let bars = { t: 58, b: 84 };
@@ -1723,7 +1861,7 @@ function fitStage() {
   const st = $("#stage"), W = st.clientWidth, H = st.clientHeight;
   if (!W || !H) return;
   const gap = PHONE.matches ? 0 : parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--gap")) || 0;
-  const l = PHONE.matches ? 0 : $("#side").offsetWidth + gap, r = !PHONE.matches && ui.closet && W > 900 ? $("#summary").offsetWidth + gap : 0;
+  const l = PHONE.matches ? 0 : $("#side").offsetWidth + gap, r = !PHONE.matches && ui.closet && !OVER.matches ? $("#summary").offsetWidth + gap : 0;
   st.style.setProperty("--l", `${l}px`);
   st.style.setProperty("--r", `${r}px`);
   // the bars at the top and at the foot are measured: how many rows they take goes by the window
@@ -1733,8 +1871,8 @@ function fitStage() {
 
 // ---- summary ---------------------------------------------------------------------------
 let spokenState = null; // price and problems as last read out
-// Something stands where something else is: not only an interior that can't be built, which is red as well.
-const overlaps = (d) => [...clashSet(d)].some((k) => { const [wall, i] = k.split(":"); return !cannotBuild(d.walls[wall]?.modules?.[i]); });
+// Something stands where something else is: not only a ceiling that is too low, or an interior that can't be built, which are red as well.
+const overlaps = (d) => [...clashWords(d).values()].includes("Overlaps");
 function renderSummary() {
   const d = D();
   const items = lineItems(d);
@@ -1760,36 +1898,36 @@ function renderSummary() {
   const n = items.filter(isModuleLine).length;
   // which closet this is, along the top (and again in its card)
   $("#docbar").innerHTML = doc
-    ? `<button type="button" class="doc-name" data-doc="rename" title="Rename this design"><b>${esc(doc.name)}</b><small>${memLib ? "Kept until you close this tab" : `${ico("cloud")}Saved`}</small></button>`
-    : `<span class="doc-name"><b>${viaLink ? "A shared design" : items.length ? "Unsaved closet" : "New closet"}</b><small>${unkept ? "This browser isn’t keeping it" : "Not in My designs yet"}</small></span><button type="button" class="btn ghost sm" data-doc="save" ${items.length ? "" : "disabled"} title="Keep this closet in My designs">Save</button>`;
+    ? `<button type="button" class="doc-name" data-doc="rename" title="Rename “${esc(doc.name)}”"><b>${esc(doc.name)}</b><small>${memLib ? "Kept until you close this tab" : `${ico("cloud")}Saved`}</small></button>`
+    : `<span class="doc-name"><b>${viaLink ? "Opened from a link" : items.length ? "Unsaved closet" : "New closet"}</b><small>${unkept ? "This browser isn’t keeping it" : "Not in My designs yet"}</small></span><button type="button" class="btn ghost sm" data-doc="save" ${items.length ? "" : "disabled"} title="Keep this closet in My designs">Save</button>`;
   $("#fixBtn").hidden = !warn.length || !!ui.dragShow; // while a cabinet is on its way, the picture itself says where it can't go
   $("#fixBtn").innerHTML = `${ico("warn")}${warn.length === 1 ? "1 problem" : `${warn.length} problems`} to fix`;
   const snap = (name) => `<img class="thumb" src="img/pick/${name}.webp" alt="" loading="lazy">`;
-  const thumb = (it) => (it.module ? picOf(it.module, it.module.custom ? moduleInfo(it.module).look : null) : it.crown ? snap(`crown-${d.crown}`) : it.stack ? snap("x-stack") : it.island ? snap("x-island") : pic("corner"));
+  const thumb = (it) => (it.module ? picOf(it.module, it.module.custom ? moduleInfo(it.module).look : null) : it.crown ? snap(`crown-${d.crown}`) : it.stack ? snap("x-stack") : it.island ? snap("x-island") : cornerPic({ interior: it.interior }));
   $("#summary").innerHTML = `
     <div class="sum-head"><h2>Your closet</h2><button type="button" class="icon-btn" id="sumClose" title="Close" aria-label="Close your closet’s price and list">${ico("close")}</button></div>
-    <div class="total-card"><span>Estimated MSRP</span><b>${money(total)}</b>
+    <div class="total-card"><span>Estimated MSRP</span><b>${exactHtml(total)}</b>
       ${PRICES_ARE_SAMPLE ? `<small class="sample">Sample prices for the demo. Final pricing confirmed by Artisan.</small>` : ""}
       ${madeToOrder(d) ? `<small class="sample">Priced in Slab Oak. ${esc(finishOf(d).name)} is made to order: Artisan confirms its price.</small>` : ""}</div>
     <div class="doc">${doc
       ? `<span><small>${memLib ? "Kept until you close this tab" : "Saved in My designs"}</small><b>${esc(doc.name)}</b></span><button class="btn ghost sm" id="renameBtn" aria-label="Rename this design">Rename</button>
         <p class="doc-note">${memLib ? "This browser isn’t saving designs, so nothing here outlasts this tab." : "Changes save as you go."} <button type="button" class="link" id="copyBtn">Save a copy</button> to keep this one as it is.</p>`
-      : `<span><small>${viaLink ? "A shared design" : "Not saved yet"}</small><b>${items.length ? "Unsaved closet" : "New closet"}</b></span><button class="btn dark sm" id="saveBtn" ${items.length ? "" : "disabled"} title="Keep this closet in My designs">Save</button>
+      : `<span><small>${viaLink ? "Opened from a link" : "Not saved yet"}</small><b>${items.length ? "Unsaved closet" : "New closet"}</b></span><button class="btn dark sm" id="saveBtn" ${items.length ? "" : "disabled"} title="Keep this closet in My designs">Save</button>
         ${unkept ? `<p class="doc-note">This browser isn’t keeping your closet: it lasts until you close or reload this tab.</p>` : ""}`}</div>
+    ${!ownHere && ownBack() ? `<button class="btn ghost full" id="ownBtn" title="The design you had before you opened the link">Back to my own design</button>` : ""}
     ${warn.length ? `<div class="warn-box" id="warnBox" tabindex="-1"><b>${warn.length === 1 ? "1 problem" : `${warn.length} problems`} to fix before ordering</b>${warn.map((w) => `<p class="warn">${esc(w)}</p>`).join("")}${overlaps(d) ? "<small>Cabinets in red overlap something. Undo, move or remove them.</small>" : ""}</div>` : ""}
     <button class="btn primary full" id="sendBtn2" ${items.length ? "" : "disabled"}>Send design to Artisan</button>
     <h3>What’s in it <small>${n} cabinet${n === 1 ? "" : "s"}</small></h3>
-    <ul class="lines">${items.map((it) => `<li>${thumb(it)}<span><b>${esc(it.name)}</b><i>${esc(it.wall)} · ${it.code}</i></span><em>${money(it.price)}</em></li>`).join("") || `<li class="empty">Nothing added yet.</li>`}</ul>
+    <ul class="lines">${items.map((it) => `<li>${thumb(it)}<span><b>${esc(it.name)}</b><i>${esc(it.wall)} · ${it.code}</i></span><em>${exact(it.price)}</em></li>`).join("") || `<li class="empty">Nothing added yet.</li>`}</ul>
     ${holds.length ? `<h3>Storage</h3><dl class="storage">${holds.map(([k, v, note]) => `<div><dt>${k}</dt><dd>${v}${note ? ` <small>${note}</small>` : ""}</dd></div>`).join("")}</dl>` : ""}
     <details data-keep="parts" ${ui.open.parts ? "open" : ""}><summary>Parts list (${parts.reduce((a, p) => a + p.qty, 0)} parts)</summary>
       <table class="parts"><thead><tr><th>Part</th><th>Qty</th><th>Total</th></tr></thead>
-      <tbody>${parts.map((p) => `<tr><td>${esc(p.part)}</td><td>${p.qty}</td><td>${money(p.total)}</td></tr>`).join("")}</tbody></table>
+      <tbody>${parts.map((p) => `<tr><td>${esc(p.part)}</td><td>${p.qty}</td><td>${exact(p.total)}</td></tr>`).join("")}</tbody></table>
     </details>
     <details class="words" data-keep="words" ${ui.open.words ? "open" : ""}><summary>Read this design as text</summary>
-      <ul>${words.lines.map((l) => `<li>${esc(l)}</li>`).join("")}<li>Estimated MSRP ${money(total)}${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}.</li></ul>
+      <ul>${words.lines.map((l) => `<li>${esc(l)}</li>`).join("")}<li>Estimated MSRP ${exact(total)}${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}.</li></ul>
     </details>
     <div class="side-actions">
-      ${!ownHere && ownBack() ? `<button class="btn ghost" id="ownBtn" title="The design you had before you opened a shared link">Back to my own design</button>` : ""}
       <button class="btn ghost" id="shareBtn">Copy link to this design</button>
       <button class="btn ghost" id="libBtn2">My designs${lib.items.length ? ` (${lib.items.length})` : ""}</button>
       <button class="btn ghost" id="resetBtn" title="Start another closet. This one is kept in My designs.">New design</button>
@@ -1803,7 +1941,7 @@ function render() {
   if (ui.selected || (ui.selCorner && !cornerOn(D(), ui.selCorner))) ui.selCorner = null;
   if (ui.selected || ui.selCorner || !islandOn(D())) ui.selIsland = false;
   if (!mdrag) seen = JSON.stringify({ selected: ui.selected, wall: ui.wall }); // a drag's preview is not a pick
-  document.body.style.setProperty("--cabs", `url(${picFile(`cabs-${D().finish && FINISHES[D().finish] ? D().finish : "oak"}`)})`); // the small pictures wear the closet's color
+  document.body.style.setProperty("--cabs", `url(${picFile(`cabs-${OFFERED.includes(D().finish) ? D().finish : "oak"}`)}?n=${PICS.length})`); // the small pictures wear the closet's color (n: a strip with other pictures on it is not taken from the browser's memory)
   $("#stage").dataset.view = ui.view;
   $("#stage").classList.toggle("inside", ui.look && ui.view === "3d");
   keepFocus(() => {
@@ -1852,7 +1990,8 @@ function renderTools() {
 }
 // Where the camera stands (Pro): a row of buttons, or a list to choose from where the picture is narrow (app.css shows one of them).
 function drawCams() {
-  const c = $("#cams"), names = Object.entries(VIEWS).map(([k, v]) => [k, k === "overview" ? "Overview" : v.name, v.title || "The opening view, from above"]);
+  const c = $("#cams"), names = Object.entries(VIEWS).filter(([k]) => !(D().type === "reach" && (k === "left" || k === "right"))) // a reach-in has no cabinets on its sides
+    .map(([k, v]) => [k, k === "overview" ? "Overview" : v.name, v.title || "The opening view, from above"]);
   c.hidden = !(ui.view === "3d" && pro() && !ui.look);
   c.innerHTML = c.hidden ? "" : names.map(([k, name, title]) => `<button type="button" class="${scene.viewName === k ? "on" : ""}" data-cam="${k}" title="${esc(title)}">${name}</button>`).join("")
     + `<select data-campick aria-label="Where to look from">${names.map(([k, name]) => `<option value="${k}" ${scene.viewName === k ? "selected" : ""}>${name}</option>`).join("")}</select>`;
@@ -1872,8 +2011,10 @@ function drawTools() {
     // a custom room always leaves out the walls in the way (scene.js _cutaway), so it has no switch for it
     const cut = isCustom(D()) ? "" : btn('data-tool="cut"', "walls", "Cut walls", ui.cut, "Leave out the walls between you and the closet");
     const dims = btn('data-tool="dims"', "sizes", "Sizes", ui.dims, "Show the sizes in the picture");
-    t.innerHTML = !pro() ? cut + dims : cut + btn('data-tool="flat"', "flat", "Flat", scene.flat, "No perspective, like a technical drawing") + dims
-      + btn('data-tool="measure"', "measure", "Measure", ui.measure, "Click two points to measure the distance") + (n ? btn('data-tool="clear"', "clear", `Clear ${n}`, false, "Remove your measurements") : "");
+    const fit = btn('data-tool="fit"', "fit", "Fit", false, "Show the whole closet again"), astray = scene.strayed;
+    t.innerHTML = !pro() ? cut + dims + fit : cut + btn('data-tool="flat"', "flat", "Flat", scene.flat, "No perspective, like a technical drawing") + dims
+      + btn('data-tool="measure"', "measure", "Measure", ui.measure, "Click two points to measure the distance") + (n ? btn('data-tool="clear"', "clear", `Clear ${n}`, false, "Remove your measurements") : "") + fit;
+    t.querySelector('[data-tool="fit"]').disabled = !astray; // nothing to bring back while all of the closet shows
     return;
   }
   const n = Object.entries(ui.m2).filter(([k]) => k.startsWith(ui.view)).reduce((a, [, l]) => a + l.length, 0);
@@ -1899,11 +2040,11 @@ function drawPicked() {
   }
   if (sel.corner) {
     const c = cornerInfo(d.corners[sel.wall]);
-    return show(pic("corner"), c.name, `<i>${c.code} · </i>${money(c.price)}`, act("corner", "interior", "Options", "main") + act("nocorner", "close", "Remove", "del"));
+    return show(cornerPic(d.corners[sel.wall]), c.name, `<i>${c.code} · </i>${money(c.price)}`, act("corner", "interior", "Options", "main") + act("nocorner", "close", "Remove", "del"));
   }
-  if (sel.indices?.length > 1) return show("", `${sel.indices.length} cabinets picked`, "Drag one to move them together", "");
+  if (sel.indices?.length > 1) return show("", `${sel.indices.length} cabinets picked`, "Drag one to move them together", act("dup", "copy", "Duplicate", "", "Add a copy of each one after them (D)") + act("remove", "close", "Remove", "del", "Remove them (Delete)"));
   const m = d.walls[sel.wall].modules[sel.index], info = moduleInfo(m), up = stackInfo(m), filler = styleById[m.style].filler;
-  show(filler ? pic("filler") : picOf(m, info.look), m.custom ? "Your own interior" : filler ? "Filler strip" : info.name, `${m.w}" · <i>${info.code} · </i>${money(info.price)}${up ? ` + ${money(up.price)}` : ""}`,
+  show(filler ? pic("filler") : picOf(m, info.look), info.custom ? "Your own interior" : filler ? "Filler strip" : info.name, `${m.w}" · <i>${info.code} · </i>${money(info.price)}${up ? ` + ${money(up.price)}` : ""}`,
     (filler ? "" : act("interior", "interior", "Interior", "main", "Choose shelves, rods, drawers and doors") + act("dup", "copy", "Duplicate", "", "Add a copy next to it (D)")) + act("remove", "close", "Remove", "del", "Remove it (Delete)") + act("more", "more", "More", "", "Style, width, depth, and moving it to another wall"), m.custom || filler ? "" : SHORT[m.style]);
 }
 $("#picked").addEventListener("click", (e) => {
@@ -1916,7 +2057,7 @@ $("#picked").addEventListener("click", (e) => {
   if (act === "more") return openMenu(at, r.right - 312, r.top - 8);
   if (act === "noisland") { delete D().island; ui.say = "Island removed."; }
   else if (act === "nocorner") { ui.say = "Corner unit removed."; D().corners[sel.wall] = null; }
-  else modAction(at, act);
+  else actOnPick(sel, act);
   commit();
   if (!canFocus(b) && document.activeElement === document.body) $("#sideTabs .on")?.focus({ preventScroll: true });
 });
@@ -1954,6 +2095,7 @@ for (const bar of ["#tools", "#cams"]) $(bar).addEventListener("click", (e) => {
     return;
   }
   const t = b.dataset.tool;
+  if (t === "fit") return scene.fit();
   if (t === "flat") scene.setFlat(!scene.flat);
   if (t === "cut") { ui.cut = !ui.cut; scene.setCut(ui.cut); }
   if (t === "dims") { ui.dims = !ui.dims; scene.setDims(ui.dims); return render(); }
@@ -1989,7 +2131,7 @@ const withMeasures = (html, key) =>
 
 function drawingHtml(d, selected) {
   if (ui.view === "plan") return withMeasures(planHtml(d, selected, { grid: ui.grid, clear: ui.clear, drag: ui.dragShow }), "plan");
-  return walls().map((k) => withMeasures(wallSvg(d, k, selected), `elev-${k}`)).join("")
+  return wallOrder(d).map((k) => withMeasures(wallSvg(d, k, selected), `elev-${k}`)).join("")
     + islandViews(d).map((key) => withMeasures(islandSvg(d, key, selected), `elev-island-${key}`)).join("");
 }
 
@@ -2100,7 +2242,7 @@ $("#elev").addEventListener("pointerdown", (e) => {
   const svg = e.target.closest("figure[data-key] svg");
   // On the plan a press on a cabinet, a wall or a movable corner drags that. Nothing is dragged in a
   // front drawing, so there a press on a cabinet moves the zoomed drawing like a press beside it.
-  if (!svg || e.button !== 0 || ui.measure || e.target.closest('figure[data-key="plan"] :is(.mod, .isl), .cwall, .cnr.movable') || !svg.classList.contains("zoomed")) return;
+  if (!svg || e.button !== 0 || ui.measure || pinch || e.target.closest('figure[data-key="plan"] :is(.mod, .isl), .cwall, .cnr.movable') || !svg.classList.contains("zoomed")) return;
   pan = { svg, id: e.pointerId, x: e.clientX, y: e.clientY, vb: [...ui.vb[svg.closest("figure").dataset.key]], k: 1 / svg.getScreenCTM().a, on: false };
 });
 $("#elev").addEventListener("pointermove", (e) => {
@@ -2128,12 +2270,43 @@ const endPan = () => {
 addEventListener("pointerup", endPan);
 addEventListener("pointercancel", endPan);
 
+// Two fingers on the floor plan zoom it, about the point between them. (The front drawings scroll with the page until they are zoomed.)
+const fingers = new Map();
+let pinch = null; // { a, b: the two fingers, far: how far apart they last were }
+$("#elev").addEventListener("pointerdown", (e) => {
+  if (e.pointerType !== "touch") return;
+  if (e.isPrimary) { fingers.clear(); pinch = null; }
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (fingers.size !== 2 || pdrag?.on || wdrag?.on || ui.measure || !$('#elev figure[data-key="plan"] svg')) return;
+  pdrag = wdrag = pan = null; // the first finger has not carried anything yet: it is the start of this
+  const [a, b] = [...fingers.keys()];
+  pinch = { a, b, far: Math.hypot(fingers.get(a).x - fingers.get(b).x, fingers.get(a).y - fingers.get(b).y) };
+}, true);
+addEventListener("pointermove", (e) => {
+  if (!fingers.has(e.pointerId)) return;
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const svg = pinch && $('#elev figure[data-key="plan"] svg');
+  if (!svg) return;
+  const p = fingers.get(pinch.a), q = fingers.get(pinch.b), far = Math.hypot(p.x - q.x, p.y - q.y), at = svgPoint(svg, (p.x + q.x) / 2, (p.y + q.y) / 2);
+  if (pinch.far > 12 && far > 12) zoomSvg(svg, far / pinch.far, at.x, at.y);
+  pinch.far = far;
+});
+const liftFinger = (e) => { fingers.delete(e.pointerId); if (pinch && (e.pointerId === pinch.a || e.pointerId === pinch.b)) { pinch = null; noClickUntil = performance.now() + 350; } };
+addEventListener("pointerup", liftFinger);
+addEventListener("pointercancel", liftFinger);
+
 // Floor plan of a custom room: drag a wall to move it in or out. The drawing is held still
 // while dragging (the room's corner stays at 0,0, so the view follows that shift).
 let wdrag = null, noClickUntil = 0;
+// The plan is drawn again on every step, and with it goes the shape that was touched: the finger is held on to by the box the plan is in.
+const holdPointer = (id) => { try { $("#elev").setPointerCapture(id); } catch { /* an event made up by a script has no live pointer to keep */ } };
+// After Escape (putBack) the button is still down. Letting it go is not a click.
+const letUp = () => { if (letGo) { letGo = false; noClickUntil = performance.now() + 350; } };
+addEventListener("pointerup", letUp);
+addEventListener("pointercancel", letUp);
 $("#elev").addEventListener("pointerdown", (e) => {
   const g = e.target.closest('figure[data-key="plan"] .cwall');
-  if (!g || e.button !== 0 || ui.measure || !isCustom(D())) return;
+  if (!g || e.button !== 0 || ui.measure || pdrag || wdrag || pinch || !isCustom(D())) return; // one thing at a time: a second finger takes hold of nothing
   const svg = g.closest("svg");
   const vb = svg.viewBox.baseVal;
   wdrag = { i: +g.dataset.edge, id: e.pointerId, p0: svgPoint(svg, e.clientX, e.clientY), base: JSON.stringify(D()),
@@ -2153,6 +2326,7 @@ addEventListener("pointermove", (e) => {
   const raw = (p.x - wdrag.p0.x - (wdrag.shift?.[0] || 0)) * f.n[0] + (p.y - wdrag.p0.y - (wdrag.shift?.[1] || 0)) * f.n[1];
   const delta = Math.round(raw * 2) / 2;
   if (!wdrag.on && Math.abs(raw) < 0.75) return;
+  if (!wdrag.on) holdPointer(wdrag.id);
   wdrag.on = true;
   if (delta === wdrag.last) return;
   if (!moveShapeWall(base, wdrag.i, delta)) return; // keep the last shape that worked
@@ -2173,7 +2347,7 @@ function endWallDrag(e) {
   if (!hadVb) delete ui.vb.plan;
   if (!on) return render();
   noClickUntil = performance.now() + 350;
-  commit({ room: true });
+  commit({ room: true, still: hadVb });
 }
 addEventListener("pointerup", endWallDrag);
 addEventListener("pointercancel", endWallDrag);
@@ -2183,7 +2357,7 @@ addEventListener("pointercancel", endWallDrag);
 let pdrag = null;
 $("#elev").addEventListener("pointerdown", (e) => {
   const g = e.target.closest('figure[data-key="plan"] :is(.mod, .cnr, .isl)');
-  if (!g || e.button !== 0 || ui.measure) return;
+  if (!g || e.button !== 0 || ui.measure || pdrag || wdrag || pinch) return;
   if (g.dataset.island) { pdrag = { from: { island: true }, x: e.clientX, y: e.clientY, id: e.pointerId, on: false }; return; }
   if (g.dataset.corner && !cornerFree(D(), g.dataset.corner === "left" ? "right" : "left")) return; // nowhere to drag it: a click picks it
   if (!g.dataset.corner && (e.metaKey || e.ctrlKey || e.shiftKey)) return; // adding to a group: a click
@@ -2195,6 +2369,7 @@ addEventListener("pointermove", (e) => {
   if (!pdrag.on) {
     if (Math.hypot(e.clientX - pdrag.x, e.clientY - pdrag.y) < 5) return;
     pdrag.on = true;
+    holdPointer(pdrag.id);
     $("#elev").classList.add("dragging");
     if (!pdrag.from.corner && !pdrag.from.island && !picked(ui.selected, pdrag.from.wall, pdrag.from.index)) { ui.selected = pdrag.from; ui.wall = pdrag.from.wall; }
     render();
@@ -2231,6 +2406,7 @@ document.addEventListener("keydown", (e) => {
   if (document.querySelector("dialog[open]") || document.body.classList.contains("gated")) return;
   // In a field the keys belong to the field. Undo and redo are the exception where the field has no undo of its
   // own: a drop-down or a tick box, or a size just typed and taken (the panel was redrawn under it).
+  if (e.key === "Escape" && putBack()) return e.preventDefault();
   const field = e.target.closest?.("input, textarea, select, [contenteditable]");
   const undoKey = (e.metaKey || e.ctrlKey) && ["z", "y"].includes((e.key || "").toLowerCase());
   if (field && !(undoKey && undoFromField(field))) return;
@@ -2241,6 +2417,8 @@ document.addEventListener("keydown", (e) => {
     else setMeasure(false);
     return;
   }
+  // Then what is picked, when there is nothing else for Esc to close (each of those has its own listener).
+  if (e.key === "Escape") { if (shownSel() && !$(ESCAPE_FIRST) && ($("#toast").hidden || !$("#toast .toast-act"))) { unpick(); render(); } return; }
   const mod = e.metaKey || e.ctrlKey;
   const k = e.key.toLowerCase();
   if (mod && k === "z") { e.preventDefault(); return travel(e.shiftKey ? 1 : -1); }
@@ -2250,21 +2428,22 @@ document.addEventListener("keydown", (e) => {
   const letters = e.target === document.body || e.target.id === "panel" || !!e.target.closest?.(".stage, .mods"); // a click on a row leaves the keyboard on the panel itself
   if (k === "m") { if (letters && pro() && !(ui.look && ui.view === "3d")) setMeasure(!ui.measure); return; } // no measuring while looking around
   const sel = ui.selected;
-  if (ui.selIsland && (k === "delete" || k === "backspace") && (e.target === document.body || e.target.closest?.("#view3d, #elev"))) {
+  if ((ui.selIsland || ui.selCorner) && (k === "delete" || k === "backspace") && (e.target === document.body || e.target.closest?.("#view3d, #elev, #picked, #ctx"))) {
     e.preventDefault();
-    delete D().island;
-    ui.say = "Island removed.";
-    return commit();
+    if (ui.selIsland) delete D().island; else D().corners[ui.selCorner] = null;
+    ui.say = ui.selIsland ? "Island removed." : "Corner unit removed.";
+    commit();
+    return closeMenu();
   }
   if (!sel || !D().walls[sel.wall]?.modules[sel.index]) return;
   // D, Delete and the arrows act on the picked cabinet only from the pictures, the cabinet list or its menu (cabinetKey)
   const where = e.target === document.body || e.target.closest?.("#view3d, #elev") ? "page" : e.target.id === "panel" ? "panel"
-    : e.target.closest?.(".mods") ? "list" : e.target.closest?.("#ctx") ? "menu" : "other";
+    : e.target.closest?.(".mods") ? "list" : e.target.closest?.("#ctx, #picked") ? "menu" : "other"; // the card of the picked cabinet has the same buttons as its menu
   const act = cabinetKey(k, where, turnedWall(isCustom(D()), sel.wall));
   if (!act) return;
   e.preventDefault();
   closeMenu();
-  modAction(sel, act);
+  actOnPick(sel, act);
   commit();
 });
 
@@ -2273,7 +2452,7 @@ function panelClick(e) {
   const b = e.target.closest("button");
   if (!b) {
     const li = e.target.closest(".mods li");
-    if (li && !e.target.closest("select")) { ui.selected = { wall: ui.wall, index: +li.dataset.index }; render(); }
+    if (li && !e.target.closest("select, input, label")) { ui.selected = { wall: ui.wall, index: +li.dataset.index }; render(); }
     return;
   }
   const d = D();
@@ -2300,6 +2479,7 @@ function panelClick(e) {
     return ok;
   }
   if (b.id === "drawBtn") return openDraw();
+  if (b.dataset.guide != null) return openGuide();
   if (b.dataset.shape) {
     applyShape(d, b.dataset.shape);
     ui.selected = null;
@@ -2358,6 +2538,10 @@ function panelClick(e) {
     if (ui.style === "filler" && free >= FILLER_MIN && free <= FILLER_MAX) ui.fillerW = fitFiller(free); // start at the size of the gap
     hideTip();
     if (again) return closeFly();
+    if (ui.style === "corner") { // start from the unit that stands there: the picked one, or the one in the corner last looked at
+      const side = ui.selCorner || (d.corners[ui.corner.side] ? ui.corner.side : ["left", "right"].find((k) => d.corners[k]) || ui.corner.side);
+      ui.corner = { ...ui.corner, side, ...d.corners[side] };
+    }
     ui.fly = true;
     render();
     $("#fly").focus({ preventScroll: true });
@@ -2415,8 +2599,8 @@ function panelClick(e) {
     ui.selected = at;
     ui.say = `${moduleInfo(m).code} added to ${wallRef(ui.wall)}.`;
     if (!added()) return;
-    record("add", { style: custom ? "custom" : m.style, w: m.w, depth: m.depth });
-    if (edit) openInterior(at);
+    if (!custom) record("add", { style: m.style, w: m.w, depth: m.depth }); // one of the customer's own counts once it is used (#ivApply)
+    if (edit) openInterior(at, custom ? "own" : "style");
     return;
   }
   if (b.id === "fillBtn") {
@@ -2590,7 +2774,7 @@ function drawFly() {
     : p.filler ? `<h3>Width</h3>${p.fillerPick}`
     : `<h3>Width</h3><div class="chips widths">${p.widthChips}</div><h3>Depth</h3><div class="segs">${p.depthBtns}</div>`;
   el.innerHTML = `
-    <div class="fly-top">${pic(ui.style)}<div>
+    <div class="fly-top">${p.corner ? cornerPic(p.cn) : pic(ui.style)}<div>
       <div class="fly-head"><div><b>${esc(title)}</b><span>${esc(p.preview.code)}</span>${p.preview.price == null ? "" : `<span class="fly-price">${money(p.preview.price)}${PRICES_ARE_SAMPLE ? " <small>sample</small>" : ""}</span>`}</div>
         <button class="icon-btn" data-do="closefly" title="Close" aria-label="Close these options">${ico("close")}</button></div>
       ${options}</div></div>
@@ -2697,12 +2881,12 @@ function modAction(at, act, value) {
 
 // ---- interior editor ------------------------------------------------------------------------
 // Shelves, rods, drawers, shoe rack and doors for one module, all from catalog parts.
-let iv = null; // { at, w, depth, c }
-function openInterior(at) {
+let iv = null; // { at, w, depth, c, added: "own" or "style" when Add opened it, done: it was used }
+function openInterior(at, added = null) {
   const m = D().walls[at.wall]?.modules[at.index];
   if (!m || styleById[m.style].filler) return;
   closeMenu();
-  iv = { at, style: m.style, w: m.w, depth: m.depth, c: normalizeCustom(m.custom || customFromLook(moduleInfo(m).look)) };
+  iv = { at, added, style: m.style, w: m.w, depth: m.depth, c: normalizeCustom(m.custom || customFromLook(moduleInfo(m).look)) };
   renderInterior();
   $("#interiorDlg").showModal();
   $("#ivTags").innerHTML = ivTags();
@@ -2729,18 +2913,24 @@ function ivGraphic() {
   const doors = c.doors ? `<rect x="0.4" y="0.4" width="${w - 0.8}" height="${HEIGHT - (c.drawers ? DRAWER_TOP : TOE) - 0.4}" class="ivdoor ${c.doors}"/>` : "";
   return drawModule(0, w, { ...customLook(c), doors: null }, "", false) + doors;
 }
-// What is dragged: a grip and a line for each shelf and rod.
-const ivGrips = () => (iv.shut ? "" : ivItems().map((it) => {
+// Things at these heights, from low to high, moved apart until there is `gap` between any two.
+function apart(list, gap) {
+  for (let n = 0; n < 6; n++) for (let i = 1; i < list.length; i++) { const over = gap - (list[i].at - list[i - 1].at); if (over > 0) { list[i - 1].at -= over / 2; list[i].at += over / 2; } }
+  return list;
+}
+// What is dragged: a grip and a line for each shelf and rod. A shelf and the rod under it have their grips one over the other.
+const ivGrips = () => (iv.shut ? "" : ivItems().map((it, _, all) => {
   const y = HEIGHT - seenAt(it.k, it.y);
+  const own = (o) => !o.locked && o.k === it.k && o.i === it.i;
+  const up = it.locked ? 0 : HEIGHT - apart(all.filter((o) => !o.locked).map((o) => ({ ...o, at: seenAt(o.k, o.y) })).sort((a, b) => a.at - b.at), 5).find(own).at;
   return `<g class="ivh ${it.k}${it.locked ? " locked" : ""}${ivHeld(it) ? " held" : ""}" data-k="${it.k}" data-i="${it.i}">
-      <rect x="-7" y="${y - 2}" width="${iv.w + 21}" height="4" class="hit"/><line x1="0.4" x2="${iv.w - 0.4}" y1="${y}" y2="${y}" class="at"/>${it.locked ? "" : `<g class="grip" transform="translate(-3.7 ${y})"><rect x="-1.6" y="-2.3" width="3.2" height="4.6" rx="1.6"/><path d="M-.65-.75L0-1.4l.65.65M-.65.75L0 1.4l.65-.65"/></g>`}</g>`;
+      <rect x="-7" y="${y - 2}" width="${iv.w + 21}" height="4" class="hit"/><line x1="0.4" x2="${iv.w - 0.4}" y1="${y}" y2="${y}" class="at"/>${it.locked ? "" : `<g class="grip" transform="translate(-3.7 ${up})"><rect x="-1.6" y="-2.3" width="3.2" height="4.6" rx="1.6"/><path d="M-.65-.75L0-1.4l.65.65M-.65.75L0 1.4l.65-.65"/></g>`}</g>`;
 }).join(""));
 // How high each one is, beside it. Two that are close together make room for each other.
 function ivTags() {
   if (iv.shut) return "";
   const see = ivSee(), tall = $("#ivPic")?.clientHeight || 480, gap = 18 / tall; // of the picture's height
-  const tags = ivItems().map((it) => ({ ...it, at: (see.y + see.h - seenAt(it.k, it.y)) / see.h })).sort((a, b) => a.at - b.at);
-  for (let n = 0; n < 6; n++) for (let i = 1; i < tags.length; i++) { const over = gap - (tags[i].at - tags[i - 1].at); if (over > 0) { tags[i - 1].at -= over / 2; tags[i].at += over / 2; } }
+  const tags = apart(ivItems().map((it) => ({ ...it, at: (see.y + see.h - seenAt(it.k, it.y)) / see.h })).sort((a, b) => a.at - b.at), gap);
   return tags.map((t) => `<b class="${t.k}${t.locked ? " locked" : ""}${ivHeld(t) ? " held" : ""}" style="top:${(t.at * 100).toFixed(2)}%">${inside(t.y)}"</b>`).join("");
 }
 function ivMark() {
@@ -2784,7 +2974,27 @@ function ivSnap() {
     ivMark();
   }));
 }
-$("#interiorDlg").addEventListener("close", () => { ivAsked++; ivFade++; ivPhoto.width = ivPhoto.height = 1; if (iv) iv.photo = false; });
+$("#interiorDlg").addEventListener("close", () => {
+  ivAsked++; ivFade++; ivPhoto.width = ivPhoto.height = 1;
+  if (!iv) return;
+  iv.photo = false; ivDrag = null;
+  const { added, done } = iv;
+  iv.added = null;
+  if (!added || done) return;
+  if (added === "style") return toast("Added with its usual interior.");
+  // "Build your own", then Cancel: the cabinet that was put up for it comes down again, as if it had never been added
+  travel(-1, "Not added.");
+  hist.list.length = hist.at + 1;
+  render();
+});
+// Escape does one thing at a time here too: it puts back a shelf in hand, then a height being typed, and then closes the window.
+$("#interiorDlg").addEventListener("cancel", (e) => {
+  const t = document.activeElement, typing = t?.matches("#ivBody input") && t.value !== t.defaultValue;
+  if (!ivDrag && !typing) return;
+  e.preventDefault();
+  if (ivDrag) { iv.c[ivDrag.k][ivDrag.i] = ivDrag.from; ivDrag = null; return renderInterior(); }
+  t.value = t.defaultValue; t.select();
+});
 
 function renderInterior() {
   const { w, depth, c } = iv;
@@ -2795,7 +3005,7 @@ function renderInterior() {
   const bottom = c.drawers ? "drawers" : c.shoe ? "shoe" : "none";
   const list = (k, label) => c[k].map((y, i) => lockedShelf(y)
     ? `<div class="iv-item locked"><span>Shelf over the drawers</span><span>${inside(y)}"</span></div>`
-    : `<div class="iv-item"><span>${label}</span>${num(`step="${SNAP}" min="${+(inside(y) % SNAP).toFixed(2)}" max="${INSIDE_H}" data-iv="${k}" data-i="${i}" aria-label="${label} ${i + 1} height inside the cabinet, inches"`, inside(y))}<button class="icon-btn del" data-iv="del" data-k="${k}" data-i="${i}" title="Remove" aria-label="Remove ${label.toLowerCase()} ${i + 1} at ${inside(y)} inches">×</button></div>`).join("");
+    : `<div class="iv-item"><span>${label}</span>${num(`step="${SNAP}" min="${+(inside(y) % SNAP).toFixed(2)}" max="${INSIDE_H}" data-iv="${k}" data-i="${i}" aria-label="${label} ${i + 1} height inside the cabinet, inches"`, inside(y))}<button class="icon-btn del" data-iv="del" data-k="${k}" data-i="${i}" title="Remove" aria-label="Remove ${label.toLowerCase()} ${i + 1} at ${inside(y)} inches">${ico("close")}</button></div>`).join("");
   keepFocus(() => drawInterior(list, { w, depth, c, probs, info, parts, price, bottom }));
   polish($("#ivBody"));
   $("#ivApply").disabled = probs.length > 0;
@@ -2807,14 +3017,14 @@ function drawInterior(list, { w, depth, c, probs, info, parts, price, bottom }) 
   $("#ivBody").innerHTML = `
     <div class="iv-draw"><div class="iv-pic${iv.photo ? " photo" : ""}" id="ivPic" style="--a:${((w + 22) / (HEIGHT + 9.5)).toFixed(4)}">
         <svg id="ivFlat" aria-hidden="true" viewBox="${frame}">${iv.photo ? "" : ivGraphic()}</svg>
-        <svg id="ivSvg" aria-hidden="true" viewBox="${frame}"><g id="ivG">${ivGrips()}</g></svg><div id="ivTags" aria-hidden="true"></div></div>
+        <svg id="ivSvg" aria-hidden="true" viewBox="${frame}"><g id="ivG">${ivGrips()}</g></svg><div id="ivTags" aria-hidden="true"></div><div id="ivHold" aria-hidden="true" style="width:${((7.4 / (w + 22)) * 100).toFixed(2)}%"></div></div>
       ${c.doors && scene.lifelike ? `<button type="button" class="btn ghost sm" data-iv="shut" aria-pressed="${!!iv.shut}">${ico("doors")}${iv.shut ? "Open the doors" : "Close the doors"}</button>` : ""}
       <p class="tiny">Drag a shelf or rod to move it, or type its height in the list. Heights are measured inside the cabinet, up from its floor<span class="more">. The inside is ${INSIDE_H}" tall: ${HEIGHT}" less the ${TOE}" toe kick and the ${T}" panels top and bottom</span>.</p></div>
     <div class="iv-ctl">
       <div class="ctx-head"><b>${info.code}</b><span>${info.custom ? "" : `Same as the catalog ${esc(info.name.toLowerCase())} · `}${w}" wide · ${DEPTHS[depth].label} · ${money(price)}</span></div>
       <label class="ctx-row"><span>Start from a catalog style</span><select data-iv="from"><option value="">Choose…</option>
         ${STYLES.filter((st) => st.depths.includes(depth)).map((st) => `<option value="${st.id}">${esc(st.name)}</option>`).join("")}</select></label>
-      <div class="ctx-row"><span>Doors</span><div class="segs">${[["", "None"], ["solid", "Solid oak"], ["glass", "Glass"]].map(([v, l]) =>
+      <div class="ctx-row"><span>Doors</span><div class="segs">${[["", "None"], ["solid", "Solid"], ["glass", "Glass"]].map(([v, l]) =>
         `<button class="seg ${(c.doors || "") === v ? "on" : ""}" data-iv="doors" data-v="${v}">${l}</button>`).join("")}</div></div>
       <div class="ctx-row"><span>Bottom</span><div class="segs">${[["none", "Open"], ["drawers", "3 drawers"], ["shoe", "Shoe rack"]].map(([v, l]) =>
         `<button class="seg ${bottom === v ? "on" : ""}" data-iv="bottom" data-v="${v}">${l}</button>`).join("")}</div></div>
@@ -2841,8 +3051,12 @@ $("#ivBody").addEventListener("click", (e) => {
   iv.note = null;
   if (k === "shut") iv.shut = !iv.shut;
   if (k === "doors") c.doors = b.dataset.v || null;
+  if (k === "add" || k === "del") iv.kept = null;
   if (k === "bottom") {
-    if (c.drawers && b.dataset.v !== "drawers") c.shelves = c.shelves.filter((y) => y !== DRAWER_TOP); // the fixed shelf goes with the drawers
+    // One bottom after the other can be tried: what had to make room for one is back with the next, until something else is changed.
+    // (Without the fixed shelf over the drawers, which goes with them. One of the customer's own may stand at that very height.)
+    iv.kept ||= { shelves: c.shelves.filter((y) => !lockedShelf(y)), rods: [...c.rods] };
+    c.shelves = [...iv.kept.shelves]; c.rods = [...iv.kept.rods];
     c.drawers = b.dataset.v === "drawers";
     c.shoe = b.dataset.v === "shoe";
     if (c.shoe) { c.shelves = c.shelves.filter((y) => y >= SHOE_TOP); c.rods = c.rods.filter((y) => y >= SHOE_TOP + 24); }
@@ -2861,7 +3075,7 @@ $("#ivBody").addEventListener("click", (e) => {
 });
 $("#ivBody").addEventListener("change", (e) => {
   const t = e.target;
-  iv.note = null;
+  iv.note = iv.kept = null;
   if (t.dataset.iv === "from" && t.value) iv.c = customFromLook(styleById[t.value].look());
   else if (t.dataset.iv === "shelves" || t.dataset.iv === "rods") {
     const k = t.dataset.iv, list = iv.c[k], i = +t.dataset.i, what = k === "rods" ? "rod" : "shelf";
@@ -2883,23 +3097,34 @@ $("#ivBody").addEventListener("change", (e) => {
   renderInterior();
 });
 let ivDrag = null;
+// The strip lies over the grips, so they are told when the mouse is by them.
+$("#ivBody").addEventListener("pointermove", (e) => {
+  if (e.pointerType !== "mouse" || ivDrag) return;
+  const near = e.target.id === "ivHold" ? ivNear(e.clientY) : null;
+  for (const h of document.querySelectorAll("#ivG .ivh")) h.classList.toggle("near", h === near);
+});
+const ivPoint = (svg, k, e) => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return heightAt(k, HEIGHT - pt.matrixTransform(svg.getScreenCTM().inverse()).y); }; // the height under the pointer
+// The grip nearest to where the strip on the left was pressed.
+function ivNear(y) {
+  const near = [...document.querySelectorAll("#ivG .ivh:not(.locked)")].map((h) => { const r = h.querySelector(".grip").getBoundingClientRect(); return { h, off: Math.abs(y - (r.top + r.bottom) / 2) }; }).sort((a, b) => a.off - b.off)[0];
+  return near && near.off < 30 ? near.h : null;
+}
 $("#ivBody").addEventListener("pointerdown", (e) => {
-  const h = e.target.closest(".ivh");
-  if (!h || h.classList.contains("locked")) return;
+  const h = e.target.id === "ivHold" ? ivNear(e.clientY) : e.pointerType === "touch" ? null : e.target.closest(".ivh"); // a finger on the picture itself scrolls the window
+  if (!h || h.classList.contains("locked") || e.button !== 0 || ivDrag) return;
   const svg = $("#ivSvg");
-  // `off`: it moves in half-inch steps from where it is, so it can be put back and a whole inch stays whole
-  ivDrag = { k: h.dataset.k, i: +h.dataset.i, svg, off: iv.c[h.dataset.k][+h.dataset.i] % SNAP, from: iv.c[h.dataset.k][+h.dataset.i] };
+  const k = h.dataset.k, i = +h.dataset.i, from = iv.c[k][i];
+  // `off`: it moves in half-inch steps from where it is, so it can be put back and a whole inch stays whole.
+  // `grab`: how far off its height it was taken hold of, which stays so (a grip can stand a little above or below)
+  ivDrag = { k, i, svg, off: from % SNAP, from, grab: ivPoint(svg, k, e) - from };
   svg.setPointerCapture(e.pointerId);
   e.preventDefault();
   ivMark();
 });
 $("#ivBody").addEventListener("pointermove", (e) => {
   if (!ivDrag) return;
-  const { svg, k, i, off } = ivDrag;
-  const pt = svg.createSVGPoint();
-  pt.x = e.clientX; pt.y = e.clientY;
-  const p = pt.matrixTransform(svg.getScreenCTM().inverse());
-  const y = Math.max(TOE + T + 1, Math.min(HEIGHT - T - 1, Math.round((heightAt(k, HEIGHT - p.y) - off) / SNAP) * SNAP + off));
+  const { svg, k, i, off, grab } = ivDrag;
+  const { lo, hi } = heightRange(iv.c, k === "rods" ? "rod" : "shelf"), y = Math.max(lo, Math.min(hi, Math.round((ivPoint(svg, k, e) - grab - off) / SNAP) * SNAP + off));
   if (iv.c[k][i] === y) return;
   iv.c[k][i] = y;
   ivMark();
@@ -2908,6 +3133,7 @@ const ivDrop = () => {
   if (!ivDrag) return;
   const { k, i, from } = ivDrag, y = iv.c[k][i];
   ivDrag = null;
+  if (y !== from) iv.kept = null;
   // dropped on another one's height: the two would be merged into one, so it goes back and the editor says why
   iv.note = sameHeight(iv.c[k], i, y) ? `There is already a ${k === "rods" ? "rod" : "shelf"} at ${inside(y)}", so this one went back to ${inside(from)}".` : null;
   if (iv.note) iv.c[k][i] = from;
@@ -2920,6 +3146,10 @@ $("#ivApply").addEventListener("click", () => {
   const m = D().walls[iv.at.wall]?.modules[iv.at.index];
   if (!m || customProblems(iv.w, iv.depth, iv.c).length) return;
   m.custom = normalizeCustom(iv.c);
+  const same = matchStyle(iv.w, iv.depth, m.custom);
+  if (same) { m.style = same.id; delete m.custom; } // it is one of the catalog's, so that is what it is called everywhere
+  iv.done = true;
+  if (iv.added === "own") record("add", { style: "custom", w: iv.w, depth: iv.depth });
   $("#interiorDlg").close();
   ui.selected = iv.at; ui.wall = iv.at.wall;
   commit();
@@ -3022,8 +3252,8 @@ function drawMenu() {
       ${moveBtns(at.wall, at.index, n, false)}
       ${otherWalls.map((k) => `<button data-cact="towall" data-v="${k}">To ${WALL_NAMES[k].toLowerCase()}</button>`).join("")}
       <button data-cact="dup">Duplicate</button>
-      <button data-cact="addfiller" data-v="L">${ends(at.wall).fillLo}</button>
-      <button data-cact="addfiller" data-v="R">${ends(at.wall).fillHi}</button>
+      ${pro() ? `<button data-cact="addfiller" data-v="L">${ends(at.wall).fillLo}</button>
+      <button data-cact="addfiller" data-v="R">${ends(at.wall).fillHi}</button>` : ""}
       <button data-cact="remove" class="danger">Remove</button>
     </div>`;
 }
@@ -3039,7 +3269,14 @@ function menuAct(act, v) {
   if (act === "close" || !menuOk()) return closeMenu();
   if (act === "towall" && !walls().includes(v)) return closeMenu();
   if (menuAt.corner) {
-    if (act === "remove") { d.corners[menuAt.wall] = null; closeMenu(); return commit(); }
+    if (act === "remove") {
+      d.corners[menuAt.wall] = null;
+      ui.selCorner = null;
+      const at = $("#ctx").contains(document.activeElement);
+      commit(); closeMenu();
+      if (at && document.activeElement === document.body) $("#sideTabs .on")?.focus({ preventScroll: true });
+      return;
+    }
     if (act === "cmove") {
       const to = menuAt.wall === "left" ? "right" : "left";
       const from = menuAt.wall;
@@ -3230,6 +3467,7 @@ document.querySelector(".stage-tabs").addEventListener("click", (e) => {
   const b = e.target.closest("[data-view]");
   if (!b) return;
   if (b.dataset.view === "3d" && scene === NO_SCENE) return toast(NO_3D);
+  if (b.dataset.view === "3d" && ui.view === "3d" && !ui.look) scene.setView("overview"); // pressed again: back to how it opened
   ui.view = b.dataset.view;
   ui.m2pend = null;
   if (ui.view === "3d" && ui.look) ui.measure = false; // back in Look around, which has no measuring
@@ -3255,7 +3493,7 @@ $("#elev").addEventListener("click", (e) => {
   const c = e.target.closest("[data-corner]");
   if (c) return pickCorner(c.dataset.corner, e.clientX, e.clientY);
   const g = e.target.closest(".mod");
-  if (!g) return;
+  if (!g) { if (shownSel()) { unpick(); render(); } return; } // beside the cabinets nothing is picked, as on the floor in 3D
   pickModule({ wall: g.dataset.wall, index: +g.dataset.index }, e.metaKey || e.ctrlKey || e.shiftKey);
   render();
 });
@@ -3265,7 +3503,9 @@ $("#lookBtn").addEventListener("click", () => {
   if (ui.look && ui.measure) { ui.measure = false; scene.setMeasuring(false); }
   scene.setLook(ui.look);
   render();
-  if (ui.look) toast(TOUCH ? "Drag to look around, or tap the phone icon and move your phone. Step back to see more." : "Drag to look around the closet. Scroll to step back and see more.");
+  const motion = $("#motionBtn").getClientRects().length > 0; // Standard has no such button
+  if (ui.look && TOUCH && motion) toast("Drag to look around, or tap the phone icon and move your phone. “Step back” shows more.");
+  else if (ui.look) announce(`You are standing in the closet. ${$("#hint").textContent}`); // the line under the picture says the rest
 });
 $("#motionBtn").addEventListener("click", async () => {
   const ok = await scene.setMotion(!scene.motion);
@@ -3276,13 +3516,15 @@ $("#sketchBtn").addEventListener("click", () => { ui.sketch = !ui.sketch; render
 $("#shotBtn").addEventListener("click", () => {
   if (ui.shots.length >= MAX_SHOTS) return toast(`Up to ${MAX_SHOTS} views. Remove one in the send window first.`);
   ui.shots.push({ pose: scene.getPose(), sketch: ui.sketch, doorsOpen: ui.doorsOpen });
+  keepShots();
   render();
-  toast(`View ${ui.shots.length} added. It will be in your PDF and sent with your design.`);
+  toast(`View ${ui.shots.length} added. It will be in your PDF.`);
 });
 $("#shotsField").addEventListener("click", (e) => {
   const b = e.target.closest("[data-shot]");
   if (!b) return;
   ui.shots.splice(+b.dataset.shot, 1);
+  keepShots();
   renderShots();
   render();
 });
@@ -3299,16 +3541,20 @@ function renderShots() {
   const canAdd = pro() && !matchMedia("(max-width: 720px)").matches;
   $("#shotsField").innerHTML = ui.shots.length
     ? `<span class="lbl">Views for your PDF</span><div class="shots">${shotImages().map((s, i) =>
-        `<figure><img src="${s}" alt="View ${i + 1}"><button type="button" data-shot="${i}" title="Remove this view">×</button></figure>`).join("")}</div>`
+        `<figure><img src="${s}" alt="View ${i + 1}"><button type="button" data-shot="${i}" title="Remove this view" aria-label="Remove view ${i + 1}">${ico("close")}</button></figure>`).join("")}</div><p class="tiny">An email can’t carry pictures by itself. To send these too, download the PDF and attach it.</p>`
     : `<span class="lbl">Views for your PDF</span><p class="tiny">Your PDF shows the closet from four angles.${canAdd ? " Tip: use “Add to PDF” under the 3D picture to add your own." : ""}</p>`;
 }
 // The photo: the closet with all its light and smooth edges, large enough to print. From where the picture stands
 // now, from outside with the whole closet in, or from inside the finished room. While the line drawing is on, that too.
 const PHOTOS = () => (ui.sketch ? { sketch: "Line drawing", screen: "In color" } : { screen: "This view" });
 let photoFrom = "screen";
+const photoChoices = (from) => {
+  $("#photoFrom").innerHTML = Object.entries({ ...PHOTOS(), whole: "Whole closet", inside: "From inside" }).map(([k, v]) => `<button type="button" class="seg ${k === from ? "on" : ""}" data-from="${k}">${v}</button>`).join("");
+  polish($("#photoDlg"));
+};
 function takePhoto(from) {
   photoFrom = from;
-  $("#photoFrom").innerHTML = Object.entries({ ...PHOTOS(), whole: "Whole closet", inside: "From inside" }).map(([k, v]) => `<button type="button" class="seg ${k === from ? "on" : ""}" data-from="${k}">${v}</button>`).join("");
+  for (const b of $("#photoFrom").children) b.classList.toggle("on", b.dataset.from === from);
   polish($("#photoDlg"));
   $("#photoFrame").classList.add("busy");
   $("#photoWait").textContent = "Taking the photo…";
@@ -3327,15 +3573,16 @@ function takePhoto(from) {
   }), 60);
 }
 const INSIDE = { look: true, view: "overview", aspect: 1.5 }; // from the spot Step inside starts at
-$("#photoBtn").addEventListener("click", () => { $("#photoImg").removeAttribute("src"); $("#photoDlg").showModal(); takePhoto(ui.sketch ? "sketch" : "screen"); });
+$("#photoBtn").addEventListener("click", () => { const from = ui.sketch ? "sketch" : "screen"; $("#photoImg").removeAttribute("src"); photoChoices(from); $("#photoDlg").showModal(); takePhoto(from); });
 $("#photoFrom").addEventListener("click", (e) => { const b = e.target.closest("[data-from]"); if (b) { takePhoto(b.dataset.from); $(`#photoFrom [data-from="${b.dataset.from}"]`)?.focus(); } });
 $("#photoDownload").addEventListener("click", () => { if ($("#photoImg").src) download($("#photoImg").src, "artisan-closet.jpg"); });
 $("#photoShot").addEventListener("click", () => {
   if (ui.shots.length >= MAX_SHOTS) { $("#photoDlg").close(); return toast(`Up to ${MAX_SHOTS} views. Remove one in the send window first.`); }
   ui.shots.push({ pose: photoFrom === "inside" ? INSIDE : photoFrom === "whole" ? { whole: true } : scene.getPose(), sketch: photoFrom === "sketch", doorsOpen: ui.doorsOpen });
   $("#photoDlg").close();
+  keepShots();
   render();
-  toast(`View ${ui.shots.length} added. It will be in your PDF and sent with your design.`);
+  toast(`View ${ui.shots.length} added. It will be in your PDF.`);
 });
 
 $("#summary").addEventListener("toggle", (e) => { const k = e.target.dataset?.keep; if (k) ui.open[k] = e.target.open; }, true);
@@ -3350,32 +3597,35 @@ $("#summary").addEventListener("click", (e) => {
     const byHand = () => prompt("Copy this link", url); // the browser refused, or has no clipboard to copy to (an old one, or a page not on https)
     if (navigator.clipboard) navigator.clipboard.writeText(url).then(() => toast("Link copied"), byHand); else byHand();
   }
-  if (b.id === "ownBtn") {
-    const own = ownDesign();
-    saveLib(); // read the list again: another tab may have changed the design that was put aside
-    // It was one of the saved designs, if the kept copy is still that design: the one noted when
-    // the link opened, or failing that a saved design with exactly that content.
-    const asideId = asideItem(lib, own)?.id ?? null;
-    // What is on screen is left like any other design first: a saved one keeps its own entry, and
-    // a shared one that was changed joins My designs. Nothing is cleared if that can't be done.
-    if (asideId ? !openDesign(asideId) : own && !leaveDesign()) return;
-    try { localStorage.removeItem(OWN_KEY); } catch { /* ignore */ }
-    saveLib((l) => { l.aside = null; });
-    if (own) ownHere = true; // from here on this page is on the customer's own closet
-    if (asideId || !own) return render();
-    loadDesign(own, null);
-    return toast(`Your own design is back.${keptNote()}`);
-  }
+  if (b.id === "ownBtn") return backToOwn();
   if (b.id === "saveBtn") askName({});
   if (b.id === "renameBtn") askName({ id: ui.docId });
   if (b.id === "copyBtn") saveCopy();
   if (b.id === "libBtn2") openLib();
   if (b.id === "resetBtn") newDesign();
 });
+// Back to the closet that was put aside when a link opened. True when that is done.
+function backToOwn() {
+  const own = ownDesign();
+  saveLib(); // read the list again: another tab may have changed the design that was put aside
+  // It was one of the saved designs, if the kept copy is still that design: the one noted when
+  // the link opened, or failing that a saved design with exactly that content.
+  const asideId = asideItem(lib, own)?.id ?? null;
+  // What is on screen is left like any other design first: a saved one keeps its own entry, and
+  // one from a link that was changed joins My designs. Nothing is cleared if that can't be done.
+  if (asideId ? !openDesign(asideId) : own && !leaveDesign()) return false;
+  try { localStorage.removeItem(OWN_KEY); } catch { /* ignore */ }
+  saveLib((l) => { l.aside = null; });
+  if (own) ownHere = true; // from here on this page is on the customer's own closet
+  if (asideId || !own) { render(); return true; }
+  loadDesign(own, null);
+  toast(`Your own design is back.${keptNote()}`);
+  return true;
+}
 $("#sendBtn").addEventListener("click", openSend);
 $("#summary").addEventListener("keydown", (e) => { if (e.key === "Escape" && ui.closet && !PHONE.matches) { e.stopPropagation(); openCloset(false); $("#priceBtn").focus({ preventScroll: true }); } });
 $("#docbar").addEventListener("click", (e) => { const what = e.target.closest("[data-doc]")?.dataset.doc; if (what) askName(what === "rename" ? { id: ui.docId } : {}); });
-$("#fixBtn").addEventListener("click", () => { openCloset(true); const box = $("#warnBox"); box?.scrollIntoView({ block: "center" }); box?.focus({ preventScroll: true }); });
+$("#fixBtn").addEventListener("click", () => { openCloset(true); const box = $("#warnBox"); box?.scrollIntoView({ block: "start" }); box?.focus({ preventScroll: true }); }); // from the first one on, however many there are
 
 // ---- send to Artisan ---------------------------------------------------------------------
 // What is being sent: null for the design on screen, or the saved designs ticked in My designs.
@@ -3384,7 +3634,7 @@ let sending = null;
 function sendCard() {
   const d = D(), n = lineItems(d).filter(isModuleLine).length, url = scene.thumbnail(d);
   if (url) scene.update(d, { doorsOpen: ui.doorsOpen, selected: shownSel(), sketch: ui.sketch }); // the picture on screen is back
-  return `<div class="send-one">${url ? `<img src="${url}" alt="">` : ""}<div><b>${esc(docItem()?.name || layoutName(d))}</b><span>${docItem() ? `${esc(layoutName(d))} · ` : ""}${n} cabinet${n === 1 ? "" : "s"} · ${esc(finishOf(d).name)}</span><em>${money(totalPrice(d))}</em></div></div>`;
+  return `<div class="send-one">${url ? `<img src="${url}" alt="">` : ""}<div><b>${esc(docItem()?.name || layoutName(d))}</b><span>${docItem() ? `${esc(layoutName(d))} · ` : ""}${n} cabinet${n === 1 ? "" : "s"} · ${esc(finishOf(d).name)}</span><em>${exact(totalPrice(d))}</em></div></div>`;
 }
 function openSend(ids) {
   sending = null;
@@ -3403,8 +3653,8 @@ function openSend(ids) {
       <p class="tiny">You can still send it. Artisan will see ${issues.length === 1 ? "this problem" : "these problems"} in the email and help you sort ${issues.length === 1 ? "it" : "them"} out, and the price may change. Or go back and fix ${issues.length === 1 ? "it" : "them"} first.</p></div>` : "";
   $("#sendTitle").textContent = sending ? (n === 1 ? "Send this closet to Artisan" : `Send ${n} closets to Artisan`) : "Send your design to Artisan";
   $("#sendWhat").innerHTML = warn + (sending
-    ? `<ul class="lines">${sending.cards.map((c) => `<li><span><b>${esc(c.name)}</b><i>${esc(c.layout)} · ${c.modules} cabinet${c.modules === 1 ? "" : "s"}</i></span><em>${money(c.total)}</em></li>`).join("")}</ul>
-       ${n > 1 ? `<p class="send-total"><span>Together${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}</span><b>${money(sending.total)}</b></p>` : ""}`
+    ? `<ul class="lines">${sending.cards.map((c) => `<li><span><b>${esc(c.name)}</b><i>${esc(c.layout)} · ${c.modules} cabinet${c.modules === 1 ? "" : "s"}</i></span><em>${exact(c.total)}</em></li>`).join("")}</ul>
+       ${n > 1 ? `<p class="send-total"><span>Together${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}</span><b>${exactHtml(sending.total)}</b></p>` : ""}`
     : sendCard()) + (!sending && others > 0 && !$("#libDlg").open ? `<p class="tiny">Sending more than one closet? <button type="button" class="link" id="sendMore">Choose them in My designs</button></p>` : "");
   $("#shotsField").hidden = !!sending;
   if (!sending) renderShots();
@@ -3421,9 +3671,17 @@ $("#sendWhat").addEventListener("click", (e) => {
 // What is being sent, as js/request.js needs it to write the email.
 const request = () => ({ design: D(), name: docItem()?.name || "", shots: ui.shots.length, sending, base: `${location.origin}${location.pathname}` });
 
+const typed = (form) => Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, String(v).trim()]));
+// A name of only spaces passes for filled in: the browser is told it isn't, and says so at the field.
+function needName(field, words) {
+  field.setCustomValidity(field.value.trim() ? "" : words);
+  return field.reportValidity();
+}
+for (const f of ["#sendForm", "#nameForm"]) $(f).elements.name.addEventListener("input", (e) => e.target.setCustomValidity(""));
 $("#sendForm").addEventListener("submit", (e) => {
   e.preventDefault();
-  const form = Object.fromEntries(new FormData(e.target));
+  if (!needName(e.target.elements.name, "Please type your name.")) return;
+  const form = typed(e.target);
   const n = sending?.cards.length;
   // Some email apps cut a long link short. A long request goes in a shorter version (js/request.js);
   // one that is still too long is not handed to the email app at all: the window says so. The
@@ -3435,7 +3693,7 @@ $("#sendForm").addEventListener("submit", (e) => {
   $("#sendDlg").close();
   if ($("#libDlg").open) $("#libDlg").close();
   // with no email app set up nothing opens, so the text can also be copied and sent by hand
-  toast(`Your email app should open with ${n > 1 ? `all ${n} designs` : "the design"}: press send there. Nothing opened? Copy the text and email it to ${SALES_EMAIL}.`, {
+  toast(`Your email app should open with ${n > 2 ? `all ${n} designs` : n === 2 ? "both designs" : "the design"}: press send there. Nothing opened? Copy the text and email it to ${SALES_EMAIL}.`, {
     label: "Copy the text",
     run: () => copyRequest(text, toast),
     scope: "change", // the text of this request: a later change makes it out of date
@@ -3462,17 +3720,23 @@ function sendTooLong(text) {
   $("#sendCopy").focus();
 }
 $("#sendForm").addEventListener("input", () => { $("#sendLong").hidden = true; });
-$("#printBtn").addEventListener("click", () => { record("pdf", { closets: sending?.cards.length || 1 }); printSummary(Object.fromEntries(new FormData($("#sendForm")))); });
+$("#printBtn").addEventListener("click", () => { record("pdf", { closets: sending?.cards.length || 1 }); printSummary(typed($("#sendForm"))); });
 document.querySelectorAll("dialog [data-close]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
 
-// Pictures of the closet from several angles, for the PDF.
-function autoViews() {
-  const names = isWalk(D()) || isCustom(D()) ? ["overview", "top", "cornerL", "cornerR"] : ["overview", "front", "top", "cornerL"];
+// The four pictures of a closet for its PDF: all of it, from above, and the two other views that show the most of its cabinets.
+function viewsFor(d) {
+  if (!isWalk(d) && !isCustom(d)) return ["overview", "front", "top", "cornerL"];
+  const full = activeWalls(d).filter((k) => d.walls[k].modules.length).map((k) => ({ n: wallFrame(d, k).n, w: d.walls[k].modules.reduce((s, m) => s + m.w, 0) }));
+  const seen = ({ dir: [x, , z] }) => full.reduce((s, { n, w }) => s + w * Math.max(0, (n[0] * x + n[1] * z) / Math.hypot(x, z)), 0);
+  const best = ["cornerL", "cornerR", "front", "left", "right"].map((k) => [k, seen(VIEWS[k])]).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k]) => k);
+  return ["overview", "top", ...best];
+}
+// Pictures of a closet from several angles, for its PDF. (The caller puts the open closet back in the 3D view.)
+function autoViews(d, how) {
+  const names = viewsFor(d);
   // renderDesign and not update: while Look around is on, update builds the room for standing inside (ceiling, front wall)
-  const first = scene.renderDesign(D(), names[0], { doorsOpen: ui.doorsOpen, selected: null, sketch: ui.sketch }, undefined, PAPER);
-  const imgs = [first, ...names.slice(1).map((n) => scene.renderView(n, undefined, PAPER))].map((src, i) => ({ src, name: names[i] === "overview" ? "3D view" : VIEWS[names[i]].name }));
-  scene.update(D(), { doorsOpen: ui.doorsOpen, selected: shownSel(), sketch: ui.sketch });
-  return imgs;
+  const first = scene.renderDesign(d, names[0], how, undefined, PAPER);
+  return [first, ...names.slice(1).map((n) => scene.renderView(n, undefined, PAPER))].map((src, i) => ({ src, name: names[i] === "overview" ? "3D view" : VIEWS[names[i]].name }));
 }
 
 // Who the drawings are for, on the first sheet: the contact details that were filled in and the
@@ -3484,16 +3748,22 @@ const contactLine = (form) => {
     ${form.notes ? `<p class="print-notes"><b>Notes:</b> ${esc(form.notes)}</p>` : ""}`;
 };
 
+// How many rows of a table fit on a sheet of paper (Letter or A4), with what stands above and below it.
+const ROWS = 22;
+const chunk = (list, n) => Array.from({ length: Math.ceil(list.length / n) || 1 }, (_, i) => list.slice(i * n, (i + 1) * n));
+// The parts to order, in two columns side by side.
+const partsSheets = (parts, title) => chunk(parts, 2 * (ROWS + 4)).map((page, i) => ({ title: i ? `${title}, continued` : title, body: partsTables(page) }));
+const partsTables = (parts) => {
+  const half = Math.ceil(parts.length / 2);
+  return `<div class="print-parts">${[parts.slice(0, half), parts.slice(half)].filter((l) => l.length).map((l) => `<table class="parts"><thead><tr><th>Part</th><th>Qty</th></tr></thead><tbody>${l.map((p) => `<tr><td>${esc(p.part)}</td><td>${p.qty}</td></tr>`).join("")}</tbody></table>`).join("")}</div>`;
+};
+const FINE = `<p class="fine">Designs are for planning. Artisan confirms all dimensions, parts and prices before ordering.</p>`;
+
 // The pages for one closet. `open` is the design on screen, which also has the customer's own views and measurements.
+// On its own it is drawn as it is on the screen (line drawing, doors open); with others, all of them alike.
 function designSheets({ name, design: d, open }, form, many) {
-  let views;
-  if (open) views = [...shotImages().map((src, i) => ({ src, name: `Your view ${i + 1}` })), ...autoViews()].slice(0, 8);
-  else {
-    const names = isWalk(d) || isCustom(d) ? ["overview", "top", "cornerL", "cornerR"] : ["overview", "front", "top", "cornerL"];
-    const first = scene.renderDesign(d, names[0], undefined, undefined, PAPER); // builds this closet in the 3D view; the caller puts the open one back
-    views = [first, ...names.slice(1).map((v) => scene.renderView(v, undefined, PAPER))].map((src, i) => ({ src, name: names[i] === "overview" ? "3D view" : VIEWS[names[i]].name }));
-  }
-  views = views.filter((v) => v.src); // none where the browser has no 3D view
+  const views = [...(open ? shotImages().map((src, i) => ({ src, name: `Your view ${i + 1}` })) : []),
+    ...autoViews(d, open && !sending ? { doorsOpen: ui.doorsOpen, selected: null, sketch: ui.sketch } : undefined)].filter((v) => v.src); // none where the browser has no 3D view
   const drawn = (html, key) => (open ? withMeasures(html, key) : html);
   const room = `${isCustom(d) ? roomText(d) : `${layoutName(d)} · ${roomText(d)}`} · ceiling ${fmtIn(d.ceiling)}`;
   const sheets = [];
@@ -3501,39 +3771,53 @@ function designSheets({ name, design: d, open }, form, many) {
     ${contactLine(form)}
     ${views.length ? `<div class="print-shots multi">${views.map((v) => `<figure><img src="${v.src}" class="print-shot"><figcaption>${esc(v.name)}</figcaption></figure>`).join("")}</div>`
       : `<p class="fine">3D pictures could not be drawn in this browser. The floor plan and the wall drawings follow.</p>`}` });
-  sheets.push({ title: "Floor plan", body: drawn(planHtml(d, null, { grid: open && ui.grid, clear: true }), "plan") });
-  for (const k of activeWalls(d)) sheets.push({ title: `${WALL_NAMES[k]} elevation`, body: drawn(wallSvg(d, k, null), `elev-${k}`) });
+  sheets.push({ title: "Floor plan", body: drawn(planHtml(d, null, { grid: open && ui.grid, clear: true, paper: true }), "plan") });
+  for (const k of wallOrder(d)) sheets.push({ title: `${WALL_NAMES[k]} elevation`, body: drawn(wallSvg(d, k, null), `elev-${k}`) });
   const sides = islandViews(d);
   if (sides.length) sheets.push({ title: "Island elevation", body: sides.map((key) => drawn(islandSvg(d, key), `elev-island-${key}`)).join("") });
-  const issues = problems(d), url = designLink(request().base, d);
-  sheets.push({ title: "Modules and parts", body: `
-  ${issues.length ? `<h3>${issues.length === 1 ? "A problem" : "Problems"} to sort out</h3>${issues.map((p) => `<p class="warn">${esc(p)}</p>`).join("")}` : ""}
-  <p><b>Cabinet color:</b> ${esc(finishText(d))}</p>
+  // The cabinets with their prices, then the parts: a small closet's on one sheet, a large one's on as many as the lists
+  // need, so that a sheet is a page and "Sheet 5 of 9" is true.
+  const issues = problems(d), items = lineItems(d), parts = partsList(d);
+  if (issues.length > 3) chunk(issues, 13).forEach((page, i) => sheets.push({ title: `To sort out${i ? ", continued" : ""}`, body: page.map((p) => `<p class="warn">${esc(p)}</p>`).join("") }));
+  const alone = items.length + Math.ceil(parts.length / 2) + 2 * issues.length <= ROWS - 5;
+  const pages = chunk(items, ROWS - (issues.length > 3 ? 0 : 2 * issues.length));
+  pages.forEach((page, i) => sheets.push({ title: `${alone ? "Cabinets and parts" : "Cabinets and prices"}${i ? ", continued" : ""}`, body: `
+  ${issues.length && issues.length <= 3 && !i ? `<h3>${issues.length === 1 ? "A problem" : "Problems"} to sort out</h3>${issues.map((p) => `<p class="warn">${esc(p)}</p>`).join("")}` : ""}
+  ${i ? "" : `<p><b>Cabinet color:</b> ${esc(finishText(d))}</p>`}
   <table class="parts"><thead><tr><th>Closet code</th><th>Where</th><th>Description</th><th>MSRP</th></tr></thead><tbody>
-  ${lineItems(d).map((it) => `<tr><td>${it.code}</td><td>${esc(it.wall)}</td><td>${esc(it.name)}</td><td>${money(it.price)}</td></tr>`).join("")}
-  <tr class="tot"><td colspan="3">Estimated MSRP${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}</td><td>${money(totalPrice(d))}</td></tr></tbody></table>
-  <h3>Parts to order</h3><table class="parts"><tbody>${partsList(d).map((p) => `<tr><td>${esc(p.part)}</td><td>× ${p.qty}</td></tr>`).join("")}</tbody></table>
-  <p class="print-link"><b>Open this design in the Closet Designer:</b><br><a href="${esc(url)}">${esc(url)}</a></p>
-  <p class="fine">Designs are for planning. Artisan confirms all dimensions, parts and prices before ordering.</p>` });
+  ${page.map((it) => `<tr><td>${it.code}</td><td>${esc(it.wall)}</td><td>${esc(it.name)}</td><td>${exact(it.price)}</td></tr>`).join("")}
+  ${i < pages.length - 1 ? "" : `<tr class="tot"><td colspan="3">Estimated MSRP${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}</td><td>${exact(totalPrice(d))}</td></tr>`}</tbody></table>
+  ${i < pages.length - 1 ? "" : `${alone ? `<h3>Parts to order</h3>${partsTables(parts)}` : ""}
+  <p class="print-link"><a href="${esc(designLink(request().base, d))}">Open this closet in the Closet Designer</a></p>${FINE}`}` }));
+  if (!alone) sheets.push(...partsSheets(parts, "Parts to order"));
   return sheets.map((sh) => ({ ...sh, title: many && name ? `${name}: ${sh.title}` : sh.title, room }));
 }
 
-function printSummary(form) {
-  const date = new Date().toLocaleDateString();
+let making = 0; // which PDF is being made: closing the window, or asking again, gives up the one before
+const pdfSay = (msg) => { $("#pdfSay").textContent = msg; };
+// The pictures take a moment, a quarter of a second a closet: they are made one closet at a time, with a word on how far it is.
+async function printSummary(form) {
+  const run = ++making, date = new Date().toLocaleDateString();
   const docs = sending
     ? sending.cards.map((c) => (c.id === ui.docId ? { name: c.name, design: D(), open: true } : { name: c.name, design: c.design, open: false }))
     : [{ name: docItem()?.name || "", design: D(), open: true }];
-  const many = docs.length > 1;
+  const many = docs.length > 1, every = docs.length === 2 ? "both closets" : `all ${docs.length} closets`;
   const sheets = [];
-  if (many) sheets.push({ title: `${docs.length} closets`, room: "One request to Artisan", body: `
+  if (many) {
+    sheets.push({ title: `${docs.length} closets`, room: "One request to Artisan", body: `
     ${contactLine(form)}
-    <table class="parts"><thead><tr><th>Closet</th><th>Layout</th><th>Modules</th><th>MSRP</th></tr></thead><tbody>
-    ${sending.cards.map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.layout)}</td><td>${c.modules}</td><td>${money(c.total)}</td></tr>`).join("")}
-    <tr class="tot"><td colspan="3">Estimated MSRP for all ${docs.length}${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}</td><td>${money(sending.total)}</td></tr></tbody></table>
-    <h3>Parts to order for all ${docs.length}</h3><table class="parts"><tbody>${sending.parts.map((p) => `<tr><td>${esc(p.part)}</td><td>× ${p.qty}</td></tr>`).join("")}</tbody></table>
-    <p class="fine">Designs are for planning. Artisan confirms all dimensions, parts and prices before ordering.</p>` });
-  for (const doc of docs) sheets.push(...designSheets(doc, many ? {} : form, many || !!(sending && doc.name)));
-  if (docs.some((doc) => !doc.open)) scene.update(D(), { doorsOpen: ui.doorsOpen, selected: shownSel(), sketch: ui.sketch }); // the open design goes back on screen
+    <table class="parts"><thead><tr><th>Closet</th><th>Layout</th><th>Cabinets</th><th>MSRP</th></tr></thead><tbody>
+    ${sending.cards.map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.layout)}</td><td>${c.modules}</td><td>${exact(c.total)}</td></tr>`).join("")}
+    <tr class="tot"><td colspan="3">Estimated MSRP for ${every}${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}</td><td>${exact(sending.total)}</td></tr></tbody></table>${FINE}` });
+    sheets.push(...partsSheets(sending.parts, `Parts to order for ${every}`).map((sh) => ({ ...sh, room: "One request to Artisan" })));
+  }
+  for (const [i, doc] of docs.entries()) {
+    pdfSay(many ? `Making your PDF: closet ${i + 1} of ${docs.length}…` : "Making your PDF…");
+    await new Promise((next) => requestAnimationFrame(() => setTimeout(next)));
+    if (run !== making) return;
+    sheets.push(...designSheets(doc, many ? {} : form, many || !!(sending && doc.name)));
+    scene.update(D(), { doorsOpen: ui.doorsOpen, selected: shownSel(), sketch: ui.sketch }); // the open design goes back on screen
+  }
   document.querySelector("#printFrame")?.remove();
   const fontCss = document.querySelector('link[rel="stylesheet"][href*="fonts.googleapis.com"]')?.href; // a frame doesn't share the page's fonts
   const frame = document.createElement("iframe");
@@ -3550,7 +3834,11 @@ function printSummary(form) {
   frame.onload = () => {
     const doc = frame.contentDocument;
     if (!doc) return; // the frame was replaced by a newer one
-    const print = () => setTimeout(() => frame.contentWindow?.print(), 300);
+    const print = () => setTimeout(() => {
+      if (run !== making) return;
+      pdfSay("Choose “Save as PDF” in the print window."); // in the window it is pressed in: a message behind that can't be read
+      frame.contentWindow?.print();
+    }, 300);
     if (!fontCss) return print();
     // Give the frame the page's font stylesheet, then print once Inter is in for the words on the
     // sheets, or after 3 s without it. Added after the frame has loaded, so a slow font server can't hold the load up.
@@ -3563,8 +3851,8 @@ function printSummary(form) {
     Promise.race([fonts, new Promise((done) => setTimeout(done, 3000))]).then(print, print);
   };
   document.body.appendChild(frame);
-  toast("Choose “Save as PDF” in the print window.");
 }
+$("#sendDlg").addEventListener("close", () => { making++; pdfSay(""); });
 
 function download(url, name) {
   const a = document.createElement("a");
@@ -3724,6 +4012,7 @@ const placeAgain = () => { if (!placing && !$("#toast").hidden) placing = reques
 addEventListener("resize", placeAgain);
 addEventListener("scroll", placeAgain, { capture: true, passive: true });
 new MutationObserver(placeAgain).observe($("#overlay"), { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+new MutationObserver(placeAgain).observe($("#summary"), { attributes: true, attributeFilter: ["hidden"] }); // the price card takes its part of the picture
 new MutationObserver(placeAgain).observe($("#fly"), { childList: true, attributes: true, attributeFilter: ["hidden", "style"] });
 // Escape puts a message with a button away, unless Escape has something else to close first:
 // a window, the cabinet menu, the options panel, a tip, the tour, the account menu or the
@@ -3774,15 +4063,17 @@ initOnboard({
   pro: () => setMode("pro"),
   standard: () => setMode("standard"),
   settle: () => { if (!ui.mode) setMode("standard"); if (!$("dialog[open]")) scene.unveil(); },
-  build(design) {
+  now: () => ({ pro: pro(), walls: walls().length }),
+  build(design, first) {
     if (!leaveDesign()) return;
     loadDesign(design, null);
     ui.wall = walls()[0];
-    setMode("standard");
+    if (first) setMode("standard"); else render();
     // said when the tour closes: the tour covers the bottom of the screen, and this may be the only
     // word on where the closet they were working on went
     // (with anything else the designer had to say as it opened, which waits for it: tellOpening)
     const said = `${lineItems(design).length ? "Here’s a closet to start from. Change anything you like." : "No cabinet fits with the entry door swinging in. Change the door under “Windows and doors”, then add cabinets."}${keptNote()}`;
+    if (!first) return toast(said); // someone who has been here before knows their way around
     openingHeld = true;
     setTimeout(() => startTour(() => { openingHeld = false; tellOpening(said); }), 350);
   },
@@ -3807,15 +4098,15 @@ dressUp(document);
 const opening = [];
 let openingHeld = false; // the guided start has built a closet and its tour is about to start
 let openingReady = false; // greet() has run: the welcome, if it comes, is up first
-function tellOpening(text, stay = false) {
-  opening.push({ text, stay });
+function tellOpening(text, stay = false, act = null) {
+  opening.push({ text, stay, act });
   sayOpening();
 }
 function sayOpening() {
   if (!opening.length || !openingReady || openingHeld || $(".signin-gate") || $("dialog[open]") || !$("#tour").hidden) return;
   if (!$("#toast").hidden && !toastOn) return; // what the last step said (a refused guided start, say) is read first: hideToast() comes back here
   const words = openingWords(opening.splice(0));
-  if (words) toast(words.text, words.stay ? STAY : undefined);
+  if (words) toast(words.text, words.act || (words.stay ? STAY : undefined));
 }
 // A window has closed: what waits is said, unless a tour follows. (The welcome starts its tour 50 ms
 // after it closes; the wait is longer than that.) The tour closing says it too.
@@ -3837,7 +4128,7 @@ if (fromHash && (keptAside || lib.aside)) saveLib((l) => {
 // (Not said to nobody: before anyone signs in, switchOwner() works out at sign-in what is kept.)
 if (keptAside && (owner || !SIGN_IN_REQUIRED)) {
   const also = filed ? filedNote(filed.name) : "";
-  tellOpening(`${viaLink ? "This is a shared design. Your own is kept" : "Your own design is kept"}: “Back to my own design” is under the price.${also}`, !!filed);
+  tellOpening(`${viaLink ? "This closet came with the link you opened. Your own is kept." : "Your own design is kept."}${also}`, !!filed, OWN_AGAIN);
 }
 if (filedHere && (owner || !SIGN_IN_REQUIRED) && lib.items.some((it) => it.name === filedHere)) tellOpening(filedNote(filedHere).trim(), true);
 if (noKeep) tellOpening("This browser couldn’t put your own closet aside (its storage is full or switched off), so the shared design was not opened. Your closet is still here. Delete a design to make room, then open the link again.", true);
@@ -3850,7 +4141,7 @@ recordVisit(); // statistics: one visit per browser session, nothing about who
 // otherwise the closet on screen is taken for the one that was sent.
 const greet = () => {
   if (badLink) tellOpening(BAD_LINK, true);
-  else if (!welcomed() && !link) showWelcome();
+  else if (!welcomed() && !link && !ownWork(saved)) showWelcome(); // (someone who came by a link the first time and worked on it has a closet here: they are back to go on with it)
   if (!$("dialog[open]")) scene.unveil();
   openingReady = true;
   sayOpening();

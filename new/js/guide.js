@@ -6,14 +6,14 @@ import { defaultDesign, applyPreset, activeWalls, wallGeometry, addFillers, clas
 
 // What people keep, in the order the cabinets go along a wall.
 export const KEEP = [
-  { id: "long", name: "Long hanging", hint: "Dresses, coats, long pants" },
-  { id: "double", name: "Shirts and jackets", hint: "Two rods, one above the other" },
-  { id: "drawers", name: "Drawers", hint: "Underwear, socks, accessories" },
-  { id: "folded", name: "Folded and bags", hint: "Sweaters, jeans, handbags" },
-  { id: "shoes", name: "Shoes", hint: "Slanted shoe shelves" },
+  { id: "long", name: "Long hanging", said: "long hanging", hint: "Dresses, coats, long pants" },
+  { id: "double", name: "Shirts and jackets", said: "shirts and jackets", hint: "Two rods, one above the other" },
+  { id: "drawers", name: "Drawers", said: "drawers", hint: "Underwear, socks, accessories" },
+  { id: "folded", name: "Folded and bags", said: "folded clothes and bags", hint: "Sweaters, jeans, handbags" },
+  { id: "shoes", name: "Shoes", said: "shoes", hint: "Slanted shoe shelves" },
 ];
 export const AMOUNTS = ["None", "A little", "Some", "A lot"];
-export const DOORS = { open: "Open, no doors", solid: "Solid oak doors", glass: "Glass doors" };
+export const DOORS = { open: "Open, no doors", solid: "Solid doors", glass: "Glass doors" };
 
 export const defaultAnswers = () => ({
   layout: "reach",
@@ -41,12 +41,25 @@ const depthFor = (style, depth) => (style === "shoe" ? "S" : depth); // shoe rac
 export const MIN_CEILING = HEIGHT; // the cabinets are 90" tall
 export const crownFits = (ceiling, crown) => !crown || (CROWNS[crown] && ceiling >= HEIGHT + CROWNS[crown].h);
 
+// How much of this wall has to stay free for the kinds that have no cabinet yet, each in its narrowest size: what
+// the walls still to come (`later`, the length of each) can't take.
+function keepFree(kinds, later) {
+  const room = [...later];
+  let inches = 0;
+  for (const least of kinds.map((n) => Math.min(...n.widths)).sort((a, b) => b - a)) {
+    const i = room.findIndex((r) => r >= least - 1e-6);
+    if (i < 0) inches += least; else room[i] -= least;
+  }
+  return inches;
+}
+
 // Fill one wall: each kind of storage gets about its share of the whole closet (`left` carries
 // what is still owed across walls), biggest shortfall first, in the widths the catalog makes.
-// A kind with no cabinet anywhere yet (`got` lists the ones that have) goes before the others, so
-// a second cabinet of one kind never takes the room for the first of another.
+// A kind with no cabinet anywhere yet (`got` lists the ones that have) goes before the others, and the
+// first cabinet of a kind is never so wide that another kind is left without one: what was asked for is all there
+// where the walls have room for it.
 // `spare` (shelves) takes a space too narrow for anything asked for.
-function fillWall(space, needs, left, spare, got) {
+function fillWall(space, needs, left, spare, got, later) {
   const pieces = [];
   let rem = space;
   const fits = (n) => n.widths.filter((w) => w <= rem + 1e-6);
@@ -54,7 +67,8 @@ function fillWall(space, needs, left, spare, got) {
     const owed = needs.filter((n) => left[n.id] > 0 && fits(n).length).sort((a, b) => got.has(a.id) - got.has(b.id) || left[b.id] - left[a.id]);
     const n = owed[0] || needs.filter((x) => fits(x).length).sort((a, b) => b.weight - a.weight)[0] || (fits(spare).length ? spare : null);
     if (!n) break;
-    const ws = fits(n);
+    const most = rem - keepFree(needs.filter((x) => x !== n && !got.has(x.id)), later);
+    const narrow = fits(n).filter((w) => w <= most + 1e-6), ws = narrow.length ? narrow : fits(n).slice(0, 1);
     const want = Math.max(left[n.id] ?? 0, Math.min(...ws));
     const w = ws.filter((x) => x <= want + 1e-6).pop() ?? ws[0];
     pieces.push({ need: n, w });
@@ -132,8 +146,10 @@ export function buildFromAnswers(answers) {
   const weight = needs.reduce((s, n) => s + n.weight, 0);
   const left = Object.fromEntries(needs.map((n) => [n.id, (total * n.weight) / weight]));
   const got = new Set();
-  for (const k of [...walls].sort((x, y) => (geo[y].end - geo[y].start) - (geo[x].end - geo[x].start))) {
-    const pieces = fillWall(geo[k].end - geo[k].start, needs, left, spare, got);
+  const length = (k) => geo[k].end - geo[k].start;
+  const longest = [...walls].sort((x, y) => length(y) - length(x));
+  for (const [n, k] of longest.entries()) {
+    const pieces = fillWall(length(k), needs, left, spare, got, longest.slice(n + 1).map(length));
     d.walls[k].modules = pieces.map((p, i) => ({ style: p.need.style, w: p.w, depth: p.need.depth, hinge: i < pieces.length / 2 ? "L" : "R" }));
   }
   // A cabinet in the way of something (the entry door's swing, another run) is made narrower, or
@@ -162,4 +178,11 @@ export function buildFromAnswers(answers) {
   for (const k of walls) addFillers(d, k);
   clear(); // a filler can land in a door swing too
   return d;
+}
+
+// What was asked for but is not in the closet that was built, because there was no room for it. The last question says so.
+export function leftOut(answers, design) {
+  const doors = Object.hasOwn(DOORS, answers.doors) ? answers.doors : "open", depth = answers.deep ? "D" : "S";
+  const has = new Set(activeWalls(design).flatMap((k) => design.walls[k].modules.map((m) => m.style)));
+  return KEEP.filter((k) => answers.keep?.[k.id] > 0 && !has.has(styleFor(k.id, doors, depth)));
 }

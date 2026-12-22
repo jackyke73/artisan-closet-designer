@@ -68,11 +68,13 @@ export function overtaken(scope, at, now) {
 // closet, the guided start's word when the tour closes) is said in one message, in the order it
 // came, so that no part of it covers or replaces another. It stays until it is closed when there
 // is more than one thing to read or any part must not be missed. null when there is nothing.
+// `act`: the button that goes with one of them (toast() in app.js). A message with a button stays too.
 export function openingWords(news) {
   const said = [];
   for (const n of news) if (n?.text && !said.some((s) => s.text === n.text)) said.push(n);
   if (!said.length) return null;
-  return { text: said.map((n) => n.text).join(" "), stay: said.length > 1 || said.some((n) => n.stay) };
+  const act = said.find((n) => n.act)?.act;
+  return { text: said.map((n) => n.text).join(" "), stay: !!act || said.length > 1 || said.some((n) => n.stay), ...(act ? { act } : {}) };
 }
 
 // Escape closes one thing at a time. A message with a button is put away by Escape only when none

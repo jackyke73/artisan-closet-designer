@@ -116,7 +116,8 @@ function showGate() {
   document.body.classList.add("gated");
   behind(true);
   const step = (name) => gate.querySelectorAll(".signin-step").forEach((s) => (s.hidden = s.dataset.step !== name));
-  const err = (form, msg) => { const p = $(".signin-err", form); p.hidden = !msg; p.textContent = msg || ""; };
+  // (`news`: a word that isn't about a mistake, so it isn't red)
+  const err = (form, msg, news = false) => { const p = $(".signin-err", form); p.hidden = !msg; p.textContent = msg || ""; p.classList.toggle("news", news); };
   let email = "";
 
   const emailForm = $('[data-form="email"]', gate), codeForm = $('[data-form="code"]', gate);
@@ -141,7 +142,7 @@ function showGate() {
     finish({ email, via: "email" });
   };
   $("[data-back]", gate).onclick = () => { step("email"); emailForm.email.focus(); };
-  $("[data-resend]", gate).onclick = () => { err(codeForm, ""); codeForm.code.value = ""; $(".signin-err", codeForm).hidden = false; $(".signin-err", codeForm).textContent = `A new code was sent to ${email}.`; };
+  $("[data-resend]", gate).onclick = () => { err(codeForm, `A new code was sent to ${email}.`, true); codeForm.code.value = ""; codeForm.code.focus(); };
   $("[data-google]", gate).onclick = () => {
     // LAUNCH: open the Google sign-in window here. The demo asks for an email instead.
     step("email");

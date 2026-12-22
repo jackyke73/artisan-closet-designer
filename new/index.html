@@ -25,7 +25,7 @@
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@800&text=artisan.&display=swap" rel="stylesheet"></noscript>
 <link rel="preload" as="image" href="img/opening/d/plan.webp" media="(min-aspect-ratio: 1701/2000)" fetchpriority="high">
 <link rel="preload" as="image" href="img/opening/m/plan.webp" media="(max-aspect-ratio: 17/20)" fetchpriority="high">
-<link rel="stylesheet" href="css/home.css">
+<link rel="stylesheet" href="css/home.css?v=5">
 <!-- all of the page's scripts at once, not one after the other as they ask for each other -->
 <link rel="modulepreload" href="js/home.js">
 <link rel="modulepreload" href="js/buildfilm.js">
@@ -52,6 +52,7 @@
     <nav class="nav-left" aria-label="Pages">
       <a class="here" href="#top" aria-current="page">Designer</a>
       <a href="closets.html">Closets</a>
+      <a href="#catalog">Catalog</a>
     </nav>
     <a class="brand" href="https://artisancabinets.co" aria-label="Artisan Cabinets home">artisan<span>.</span></a>
     <div class="nav-right"><a class="pill" href="designer.html">Start designing</a></div>
@@ -84,15 +85,15 @@
         <h2>The price adds up as you go.</h2>
         <ol>
           <li data-part="room"><b>Your room</b><em></em><small>12 &times; 10 ft, one window, one door</small></li>
-          <li data-part="left"><b>Corner hanging</b><em>$1,142</em><small>ER3690-2HR · 36" &times; 36"</small></li>
-          <li data-part="left0"><b>Shoe rack</b><em>$674</em><small>C2490 + SR24 · 24"</small></li>
-          <li data-part="left1"><b>Long hanging</b><em>$603</em><small>C3090-1LHR · 30"</small></li>
-          <li data-part="left2"><b>Open shelves</b><em>$788</em><small>C3090-5S · 30"</small></li>
-          <li data-part="back0"><b>Glass door over 3 drawers</b><em>$2,231</em><small>C3690-3GDR · 36"</small></li>
-          <li data-part="back1"><b>Double hanging</b><em>$569</em><small>C2490-2HR · 24"</small></li>
-          <li data-part="crown"><b>Flat crown moulding</b><em>$236</em><small>CROWN-FLAT6</small></li>
+          <li data-part="left"><b>Corner hanging</b><em>$1,142.08</em><small>ER3690-2HR · 36" &times; 36"</small></li>
+          <li data-part="left0"><b>Shoe rack</b><em>$673.93</em><small>C2490 + SR24 · 24"</small></li>
+          <li data-part="left1"><b>Long hanging</b><em>$603.38</em><small>C3090-1LHR · 30"</small></li>
+          <li data-part="left2"><b>Open shelves</b><em>$788.08</em><small>C3090-5S · 30"</small></li>
+          <li data-part="back0"><b>Glass door over 3 drawers</b><em>$2,231.08</em><small>C3690-3GDR · 36"</small></li>
+          <li data-part="back1"><b>Double hanging</b><em>$568.91</em><small>C2490-2HR · 24"</small></li>
+          <li data-part="crown"><b>Flat crown moulding</b><em>$236.04</em><small>CROWN-FLAT6</small></li>
         </ol>
-        <p class="order-sum"><span>Estimated MSRP</span><b data-total>$6,244</b></p>
+        <p class="order-sum"><span>Estimated MSRP</span><b data-total>$6,243.50</b></p>
       </div>
     </div>
     <div class="film-text film-end wrap" data-sc-cue="0.885 1.3 0.1 0">
@@ -167,13 +168,13 @@
       <p class="lede">It runs in your browser on a computer, tablet or phone, with no app to download.</p>
     </div>
     <figure class="app-pic" data-sc-in>
-      <img src="img/opening/designer.webp?v=2" width="2000" height="1250" loading="lazy" alt="The Artisan closet designer with the walk-in from the top of this page: the room in 3D, with its shape and sizes on the left and the price at the top right.">
+      <img src="img/opening/designer.webp?v=3" width="2000" height="1250" loading="lazy" alt="The Artisan closet designer with the walk-in from the top of this page: the room in 3D, with its shape and sizes on the left and the price at the top right.">
       <span class="app-dot" style="left: 32.8%; top: 72%" aria-hidden="true">1</span>
       <span class="app-dot" style="left: 71.4%; top: 47.6%" aria-hidden="true">2</span>
       <span class="app-dot" style="left: 88.9%; top: 9.8%" aria-hidden="true">3</span>
     </figure>
     <ol class="app-steps">
-      <li data-sc-in><i aria-hidden="true">1</i><h3>Measure your room</h3><p>Pick a reach-in or walk-in, or draw a custom room. Add the doors, windows, columns and sloped ceilings so the plan matches your space.</p></li>
+      <li data-sc-in><i aria-hidden="true">1</i><h3>Measure your room</h3><p>Pick a reach-in or walk-in, or draw a custom room. Add its doors and windows, and in Pro mode its columns and sloped ceilings, so the plan matches your space.</p></li>
       <li data-sc-in><i aria-hidden="true">2</i><h3>Fill the walls</h3><p>Choose cabinets for hanging, shelves, drawers and shoes, then drag them into place. The designer tells you when something won&rsquo;t fit.</p></li>
       <li data-sc-in><i aria-hidden="true">3</i><h3>Send it to Artisan</h3><p>Download a PDF, or send the design to Artisan. They check it and reply with a confirmed quote.</p></li>
     </ol>
@@ -196,12 +197,31 @@
   </div>
 </section>
 
+<!-- 6 · The catalog -->
+<section class="catalog" id="catalog" data-sc-act="flow" aria-labelledby="catalogTitle">
+  <div class="wrap catalog-row" data-sc-in>
+    <a class="booklet" href="files/Artisan-Closet-Catalog-17.pdf" download tabindex="-1" aria-hidden="true"><img src="img/catalog-cover.webp" width="680" height="880" loading="lazy" alt=""></a>
+    <div class="catalog-text">
+      <h2 id="catalogTitle">Take the closet catalog with&nbsp;you.</h2>
+      <p class="lede">All our closets on 26 pages, with the sizes, closet codes and part numbers. Everything in it is Slab Oak.</p>
+      <p class="catalog-get"><a class="pill solid" href="files/Artisan-Closet-Catalog-17.pdf" download>Download the catalog</a> <span>PDF, 13.6 MB</span></p>
+    </div>
+  </div>
+</section>
+
 </main>
 
 <footer class="foot">
   <div class="wrap foot-row">
     <a class="brand" href="https://artisancabinets.co">artisan<span>.</span></a>
-    <p><a href="https://artisancabinets.co">artisancabinets.co</a> <i>&middot;</i> <a href="mailto:sales@artisancabinets.co">sales@artisancabinets.co</a> <i>&middot;</i> <a href="tel:6263716861">626-371-6861</a></p>
+    <div class="foot-info">
+      <p><a href="files/Artisan-Closet-Catalog-17.pdf" download>Closet catalog</a><br>(PDF, 13.6 MB)</p>
+      <address>
+        <p><a href="mailto:sales@artisancabinets.co">sales@artisancabinets.co</a><br><a href="https://artisancabinets.co">artisancabinets.co</a></p>
+        <p><a href="tel:+16578883713">657-888-3713</a><br>(<a href="tel:+16578883713">Call</a> and <a href="sms:+16578883713">Text</a>)</p>
+        <p><a href="https://www.google.com/maps/search/?api=1&amp;query=1400+E+Walnut+Ave%2C+Fullerton%2C+CA+92831" target="_blank" rel="noopener">1400 E Walnut Ave<br>Fullerton, CA 92831</a></p>
+      </address>
+    </div>
   </div>
 </footer>
 

@@ -8,7 +8,7 @@
 import { FILM } from "./buildframes.js";
 import { BEATS, CABINETS, HOUSE, INSIDE, NAME_AT, PLAN, RISE, STILLS, TOPS, below, orderLines, risen } from "./buildplan.js";
 import { drawPlan } from "./drawplan.js";
-import { money } from "./pricing.js";
+import { money, exact } from "./pricing.js";
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const net = navigator.connection;
@@ -139,7 +139,7 @@ export function buildFilm({ section, plate, order, progress, inside }) {
       r.row.classList.toggle("on", k > 0.02); r.row.classList.toggle("now", k > 0.02 && s < r.span[1] + 0.004);
     }
     room.classList.toggle("on", s > 0.05); room.classList.toggle("now", s > 0.05 && s < 0.144);
-    const text = money(s >= rows.at(-1).span[1] - 0.004 ? total : so);
+    const text = exact(s >= rows.at(-1).span[1] - 0.004 ? total : so);
     if (text !== summed) sum.textContent = summed = text;
   }
 
