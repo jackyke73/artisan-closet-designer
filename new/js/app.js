@@ -1,5 +1,6 @@
 import { CROWNS, STYLES, GROUPS, DEPTHS, WIDTHS, CORNERS, CORNER_INTERIORS, cornerByCode, styleById, allowedWidths, HEIGHT, FILLER_MIN, FILLER_MAX, clampFiller, customFromLook, normalizeCustom, customProblems, customLook, customCode, SNAP, DRAWER_TOP, SHOE_TOP, TOE, T, CUSTOM_SHOE_WIDTHS, ROD_DROP, INSIDE_FLOOR, INSIDE_H, doorLeaves } from "./catalog.js";
-import { clashWords, matchStyle, openWall, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, DOORS_OFF, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, FINISHES, OFFERED, wallFrame, finishOf, finishText, madeToOrder, tidyOpening, tidyObstacle, fitOpenings, problemText, newProblems, decodeLink, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall, setRunLead, gapFillers, dragPreview, alongWall, fixPlaces, swapPlaces, picked, cornerFree, moveCorner, cornerOn } from "./design.js";
+import { clashWords, matchStyle, openWall, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, DOORS_OFF, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, FINISHES, OFFERED, wallFrame, finishOf, finishText, madeToOrder, tidyOpening, tidyObstacle, fitOpenings, problemText, newProblems, decodeLink, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall, setRunLead, gapFillers, dragPreview, alongWall, fixPlaces, swapPlaces, picked } from "./design.js";
+import { cornerSpots, cornerPlace, cornerPoint, cornerOn, cornersOn, cornerFree, putCorner, moveCorner, cornerNear, cornerTrouble, cornerName, cornerRef, footprints } from "./design.js";
 import { keepPlaces, placeNew, fillRest, fitFiller } from "./design.js";
 import { keptFillRest, onlyTakenAway, aroundCorner } from "./design.js";
 import { topLabel, stackTop, stackInfo, stackFits, stackAll, islandOn, islandBox, islandGaps, islandItems, islandProblems, firstIsland, placeIsland, reshapeIsland } from "./design.js";
@@ -198,7 +199,6 @@ function keepShots() {
   shotsKept = ui.shots.length > 0;
 }
 
-let dragWarned = false;
 // Where the browser can’t start WebGL the 3D view is left out (noscene.js stands in for it) and the
 // designer opens on the front drawings: the price, the lists, the drawings and Send need no 3D.
 const scene = (() => {
@@ -215,12 +215,12 @@ const scene = (() => {
         render();
         revealPick();
       },
-      canDragCorner: (side) => cornerFree(D(), side === "left" ? "right" : "left"),
+      canDragCorner,
       onMenu: (p, x, y) => (p ? openMenu(p, x, y) : closeMenu()),
       // on a wall's upright plane a cabinet carried past the end of its wall goes round the corner (aroundCorner)
-      onDrag: (from, x, z, { upright } = {}) => (from.island ? dragIsland(from, x, z) : from.corner ? { wall: dragCorner(from.wall, x), corner: true }
+      onDrag: (from, x, z, { upright } = {}) => (from.island ? dragIsland(from, x, z) : from.corner ? { wall: dragCorner(from.wall, x, z), corner: true }
         : dragModule(from, ...(upright ? aroundCorner(mdrag?.base || D(), from.wall, x, z, DEPTHS[(mdrag?.base || D()).walls[from.wall]?.modules[from.index]?.depth || "S"].inches) : [x, z]))),
-      onDragEnd: () => { dragWarned = false; idrag = null; if (mdrag) endModuleDrag(); else commit(); },
+      onDragEnd: () => { cdrag = idrag = null; if (mdrag) endModuleDrag(); else commit(); },
       onMeasure: () => renderTools(),
       onStep: () => renderTools(),
       lifelike: { fine: TOUCH ? 1 : 2 }, // real light and shadows (lifelike.js); a phone gets a lighter version
@@ -234,26 +234,31 @@ const scene = (() => {
 const NO_3D = "This browser can’t show the 3D view. Everything else works: the drawings, the price and Send.";
 if (scene === NO_SCENE) { ui.view = "elev"; $("#view3d").hidden = true; $("#elev").hidden = false; }
 
-// A corner unit only goes in a back corner, so dragging it moves it to whichever back corner the
-// pointer is nearer: across the middle of the back wall it jumps to the other one (two swap).
-function dragCorner(side, x) {
-  const d = D();
-  const other = side === "left" ? "right" : "left";
-  const say = (text) => { if (!dragWarned) { dragWarned = true; toast(text); } };
-  if (!cornerFree(d, other)) {
-    say(`This corner unit can only go in the back-${side} corner. To use the back-${other} corner, turn on cabinets on the ${other} wall.`);
-    return side;
+// A corner unit only goes in a corner, so dragging it moves it to whichever corner the pointer is nearest to
+// (cornerNear; two units swap). Every step starts again from the closet as it was when the unit was taken hold of: a
+// corner that it only passes by is left as it was.
+function canDragCorner(key) { return cornerSpots(D()).some((k) => k !== key); }
+let cdrag = null; // { base, from, at, said }: that closet, the corner it stood in, the one it is in now, and the one last said to be full
+function dragCorner(key, x, z) {
+  cdrag ||= { base: JSON.stringify(D()), from: key, at: key };
+  const base = JSON.parse(cdrag.base), { from } = cdrag, to = cornerNear(base, base.corners[from], x, z, cdrag.at);
+  if (to === cdrag.at) return to;
+  let now = base;
+  if (to !== from) {
+    const trial = JSON.parse(cdrag.base);
+    moveCorner(trial, from, to);
+    now = fixPlaces(keepPlaces(base, trial)); // as commit() will leave it
+    const fresh = newProblems(collisions(base), collisions(now));
+    if (fresh.length) {
+      if (cdrag.said !== to) { cdrag.said = to; toast(`No room for it in ${cornerRef(base, to)}: ${ofIt(base, to, fresh[0])}`); }
+      return cdrag.at;
+    }
   }
-  const to = x < d.walls.back.width / 2 ? "left" : "right";
-  if (to === side) return side;
-  const trial = JSON.parse(JSON.stringify(d));
-  moveCorner(trial, side, to);
-  const fresh = newProblems(collisions(d), collisions(trial)); // the same test commit() makes
-  if (fresh.length) { say(`No room for it in the back-${to} corner: ${fresh[0]}`); return side; }
-  moveCorner(d, side, to);
+  cdrag.at = to;
+  ui.design = now;
+  unpick();
   ui.corner.side = to; ui.selCorner = to;
-  const c = d.corners[to];
-  ui.say = `${cornerInfo(c).code} moved to the back-${to} corner.`;
+  ui.say = to === from ? null : `${cornerInfo(now.corners[to]).code} moved to ${cornerRef(now, to)}.`;
   render();
   return to;
 }
@@ -352,7 +357,7 @@ function putBack() {
   scene.dropCarry();
   if (wdrag) { if (wdrag.hadVb) ui.vb.plan = wdrag.vb0; else delete ui.vb.plan; }
   letGo = !!(pdrag || wdrag);
-  pdrag = wdrag = idrag = null; dragWarned = false;
+  pdrag = wdrag = idrag = cdrag = null;
   $("#elev").classList.remove("dragging");
   if (mdrag) { mdrag.p = null; endModuleDrag(); } else { ui.design = JSON.parse(lastGood).design; ui.say = null; render(); }
   announce("Put back where it was.");
@@ -457,8 +462,10 @@ function commit({ room = false, still = false } = {}) {
   const before = lastGood ? collisions(JSON.parse(lastGood).design) : [];
   const fresh = newProblems(before, collisions(D()));
   headsUp = "";
+  const out = (d) => (isCustom(d) ? d.shape.ids.filter((k) => d.corners[k] && !cornerPlace(d, k)).length : 0); // corner units whose corner sticks out into the room now
   // cabinets only taken away: kept like a room change, with what is still wrong said (onlyTakenAway)
   if (fresh.length && (room || (lastGood && onlyTakenAway(JSON.parse(lastGood).design, D())))) toast(headsUp = `Heads up: ${problemText(fresh[0])}`);
+  else if (room && lastGood && out(D()) > out(JSON.parse(lastGood).design)) toast(headsUp = "Heads up: a corner unit was left out, because its corner now sticks out into the room. Undo brings it back.");
   else if (moved.length) toast(headsUp = `${moved[0][0].toUpperCase()}${moved[0].slice(1)} was moved or narrowed${moved.length > 1 ? `, with ${moved.length - 1} more,` : ""} to stay on its wall.`);
   else if (lastGood && fresh.length) {
     const s = JSON.parse(lastGood);
@@ -614,7 +621,7 @@ function announce(msg) {
 }
 
 // Names and states for assistive technology, added after each redraw so the HTML templates stay readable.
-const TOGGLES = "button.layout, button.tab, button.seg, button.card, button.chip, button.crown-opt, button.swatch, button[data-cam], button[data-tool]:not([data-tool=clear])";
+const TOGGLES = "button.layout, button.tab, button.seg, button.card, button.chip, button.crown-opt, button.swatch, button.cdot, button[data-cam], button[data-tool]:not([data-tool=clear])";
 function polish(root) {
   root.querySelectorAll(TOGGLES).forEach((b) => b.setAttribute("aria-pressed", b.classList.contains("on")));
   root.querySelectorAll(".mods li").forEach((li) => {
@@ -1457,13 +1464,13 @@ function roomPane() {
           ${Object.entries(DEPTHS).map(([dk, v]) => `<option value="${dk}" ${dep === dk ? "selected" : ""}>${v.label}</option>`).join("")}
         </select></label>`;
   }).join("");
-  const cornerInputs = walk && d.cab.back ? ["left", "right"].filter((s) => d.cab[s]).map((side) => {
-    const c = d.corners[side];
+  const cornerInputs = cornerSpots(d).filter((key) => cornerPlace(d, key).walls.every((k) => d.cab[k])).map((key) => {
+    const c = cornerOn(d, key);
     const opts = [`<option value="">No corner unit</option>`, ...CORNERS.flatMap((cc) =>
       CORNER_INTERIORS.filter((i) => !i.only || i.only === cc.code).map((i) =>
         `<option value="${cc.code}|${i.id}" ${c && c.code === cc.code && c.interior === i.id ? "selected" : ""}>${cc.code} · ${cc.size}" ${DEPTHS[cc.depth].label} · ${i.name}</option>`))].join("");
-    return `<label class="field wide"><span>${side === "left" ? "Back-left" : "Back-right"} corner</span><select data-corner="${side}">${opts}</select></label>`;
-  }).join("") : "";
+    return `<label class="field wide"><span>${cornerName(d, key)}</span><select data-corner="${key}">${opts}</select></label>`;
+  }).join("");
 
   // windows and doors
   const openWalls = custom ? d.shape.ids : walk ? ["back", "left", "right", "front"] : ["back"];
@@ -1526,6 +1533,63 @@ function roomPane() {
 }
 
 // ---- panel: the cabinets --------------------------------------------------------------
+// The corners the unit `cn` can't go in as the closet stands, and why (cornerTrouble). Kept for the closet it was worked out
+// for, and while something is carried as it was.
+let fullKept = null;
+function cornersFull(d, cn) {
+  const key = JSON.stringify([d, cn.code]);
+  if (fullKept?.key !== key && !(ui.dragShow && fullKept)) fullKept = { key, is: Object.fromEntries(cornerSpots(d).map((k) => [k, cornerTrouble(d, k, cn)]).filter(([, why]) => why)) };
+  return fullKept.is;
+}
+// A problem as it is said of the corner unit itself, after its corner has been named: "it would hit the door on wall 4".
+const ofIt = (d, key, problem) => problem.replace(new RegExp(`${cornerRef(d, key)}\\b`, "i"), "it");
+// What the chosen corner unit asks of its two walls, or why it can't go there yet.
+function cornerHint(d, cn, full) {
+  const { walls: on } = cornerPlace(d, cn.side), [a, b] = isCustom(d) ? [...on].sort((p, q) => p.slice(1) - q.slice(1)) : on, { size } = cornerByCode[cn.code];
+  const over = /^(.*) would be over by ([\d.]+)"\.$/.exec(full || ""), wall = over && over[1].replace(/^./, (c) => c.toLowerCase());
+  const cabs = over && on.some((k) => wallRef(k) === wall && d.walls[k].modules.length); // there is something on that wall to take off
+  if (over) return `<p class="hint full">No room for it here${cabs ? " yet" : ""}: ${wall} needs ${over[2]}" more. ${cabs ? `Take a cabinet off ${wall}, or make one narrower.` : `Pick a smaller one or another corner, or make ${wall} longer.`}</p>`;
+  if (full) return `<p class="hint full">It can’t go here: ${esc(ofIt(d, cn.side, full))}</p>`;
+  return `<p class="hint">It takes ${size}" of ${wallRef(a)} and ${size}" of ${wallRef(b)}, so the cabinets there need to leave that much room.</p>`;
+}
+// A custom room from above, small, with a button in every corner that can take a corner unit. It shows what stands in the
+// room, and the unit to be added in the corner that is picked. All of it is to scale, but that a part of the room too narrow
+// for its buttons is drawn wider than it is.
+function cornerMap(d, spots, cn, full) {
+  const pad = 20, box = shapeBox(d), s = Math.min(216 / box.W, 136 / box.D), LEAST = CORNERS[0].size;
+  const scale = (i, most) => { // from inches to the drawing's points, along one side of it
+    const at = [...new Set(d.shape.pts.map((p) => p[i]))].sort((a, b) => a - b), gaps = at.slice(1).map((v, n) => v - at[n]);
+    const steps = (k) => gaps.map((g) => Math.max(g * k, g < LEAST ? 0 : Math.min(52, most / gaps.length))), sum = (l) => l.reduce((a, b) => a + b, 0);
+    let k = s;
+    while (sum(steps(k)) > most + 0.1 && k > 0.01) k *= 0.97;
+    const wide = steps(k), to = (v) => { let x = 0; for (let n = 0; n < gaps.length; n++) { if (v <= at[n + 1] || n === gaps.length - 1) return x + ((v - at[n]) / gaps[n]) * wide[n]; x += wide[n]; } return x; };
+    return { to, long: Math.round(sum(wide)) + 2 * pad };
+  };
+  const X = scale(0, 216), Y = scale(1, 136), w = X.long, h = Y.long;
+  const at = ([x, z], dx = 0, dy = 0) => [+(pad + X.to(x) + dx).toFixed(1), +(pad + Y.to(z) + dy).toFixed(1)], line = (pts) => pts.map((p) => at(p).join(",")).join(" ");
+  const ell = (u, S, dd) => line([[0, 0], [S, 0], [S, dd], [dd, dd], [dd, S], [0, S]].map(([x, z]) => cornerPoint(u, x, z)));
+  const cc = cornerByCode[cn.code], now = cornerOn(d, cn.side), same = now?.code === cn.code && now.interior === cn.interior;
+  const cabs = footprints(d).filter((b) => b.wall !== `c${cn.side}`).map((b) => `<polygon class="cm-cab" points="${line([[b.x[0], b.z[0]], [b.x[1], b.z[0]], [b.x[1], b.z[1]], [b.x[0], b.z[1]]])}"/>`).join("");
+  const sides = shapeWalls(d).map((f) => {
+    const P = (t) => [f.A[0] + f.u[0] * t, f.A[1] + f.u[1] * t], [tx, ty] = at(P(f.len / 2), -10 * f.n[0], -10 * f.n[1]), on = d.cab[f.k] ? " on" : "";
+    const doors = d.openings.filter((o) => o.wall === f.k && o.kind === "door").map((o) => `<polyline class="cm-door" points="${line([P(o.at), P(o.at + o.w)])}"/>`).join("");
+    return `<polyline class="cm-wall${on}" points="${line([f.A, f.B])}"/>${doors}<text class="cm-no${on}" x="${tx}" y="${(ty + 4).toFixed(1)}">${f.k.slice(1)}</text>`;
+  }).join("");
+  const middles = spots.map((key) => { // each button's middle, a little way into the room
+    const u = cornerPlace(d, key), o = at(u.P), [i, j] = [u.a, u.b].map((way, n) => { const q = at([u.P[0] + way[0] * u.lens[n], u.P[1] + way[1] * u.lens[n]]); return Math.min(14, Math.hypot(q[0] - o[0], q[1] - o[1]) * 0.28); });
+    return [o[0] + u.a[0] * i + u.b[0] * j, o[1] + u.a[1] * i + u.b[1] * j];
+  });
+  const apart = Math.min(...middles.flatMap(([x, y], i) => middles.slice(i + 1).map(([a, b]) => Math.hypot(a - x, b - y)))); // in a room of very many walls some are close together all the same
+  const words = (key) => { const there = cornerOn(d, key); return `${cornerName(d, key)}${there ? `: ${cornerInfo(there).code} is there` : full[key] ? ": no room for this one yet" : ""}`; };
+  const dots = spots.map((key, i) => {
+    const [x, y] = middles[i], there = cornerOn(d, key);
+    return `<button type="button" class="cdot${key === cn.side ? " on" : ""}${there ? " has" : full[key] ? " nofit" : ""}" data-cside="${key}" style="left:${((x / w) * 100).toFixed(2)}%;top:${((y / h) * 100).toFixed(2)}%" title="${words(key)}" aria-label="${words(key)}">${there ? ico("check") : ico("plus")}</button>`;
+  }).join("");
+  return `<div class="cmap" role="group" aria-label="Which corner" style="width:${w}px;aspect-ratio:${w}/${h}${apart < 26 ? `;--dot:${Math.max(13, Math.floor(apart - 3))}px` : ""}">
+      <svg viewBox="0 0 ${w} ${h}" aria-hidden="true"><polygon class="cm-floor" points="${line(d.shape.pts)}"/>${cabs}<polygon class="cm-unit${full[cn.side] && !same ? " bad" : ""}" points="${ell(cornerPlace(d, cn.side), cc.size, DEPTHS[cc.depth].inches)}"/>${sides}</svg>${dots}</div>
+      <select class="cmap-is" data-cpick aria-label="Which corner">${spots.map((key) => `<option value="${key}" ${key === cn.side ? "selected" : ""}>${cornerName(d, key)}${cornerOn(d, key) ? ` · ${cornerInfo(cornerOn(d, key)).code}` : full[key] ? " · no room yet" : ""}</option>`).join("")}</select>`;
+}
+
 // What is open on each wall for a cabinet (openWall), kept for the closet it was worked out for. While a cabinet is carried it stays as it was.
 let openKept = null;
 function openWalls(d) {
@@ -1546,19 +1610,23 @@ function cabinetPane() {
   const available = STYLES.filter((s) => s.depths.includes(ui.depth));
   const custom = ui.style === "custom", filler = ui.style === "filler", corner = ui.style === "corner";
   if (!custom && !filler && !corner && !available.find((s) => s.id === ui.style)) ui.style = available[0].id;
-  // Corner units sit where the back wall meets a side wall that also has cabinets.
-  const cornerSides = isWalk(d) && d.cab.back ? ["left", "right"].filter((k) => d.cab[k]) : [];
+  const cornerSides = cornerSpots(d);
   const cn = ui.corner;
-  if (cornerSides.length && !cornerSides.includes(cn.side)) cn.side = cornerSides[0];
   if (!CORNER_INTERIORS.some((i) => i.id === cn.interior && (!i.only || i.only === cn.code))) cn.interior = CORNER_INTERIORS[0].id;
-  const cornerName = (k) => (k === "left" ? "back-left" : "back-right");
-  const cornerNow = cornerSides.includes(cn.side) ? d.corners[cn.side] : null;
-  const cornerPick = !cornerSides.length
-    ? `<p class="hint corner-hint">A corner unit goes where the back wall meets a side wall. ${isCustom(d) ? "Custom rooms don’t take corner units yet." : "Under Room, pick a walk-in with cabinets on the back and on a side wall, then come back here."}</p>`
-    : `<h3>Which corner</h3><div class="segs" aria-label="Which corner">${cornerSides.map((k) => `<button class="seg ${cn.side === k ? "on" : ""}" data-cside="${k}">${k === "left" ? "Back-left" : "Back-right"}${d.corners[k] ? " ✓" : ""}</button>`).join("")}</div>
+  const cornerFull = corner && cornerSides.length ? cornersFull(d, cn) : {}; // why it can't go in a corner, for those where it can't
+  if (corner && cornerSides.length && !cornerSides.includes(cn.side)) { // the first free corner where it fits, best one between two walls of cabinets
+    const good = (k) => (cornerFull[k] || cornerOn(d, k) ? 0 : 4) + cornerPlace(d, k).walls.filter((w) => d.cab[w]).length;
+    cn.side = cornerSides.reduce((a, k) => (good(k) > good(a) ? k : a));
+  }
+  const cornerNow = cornerSides.includes(cn.side) ? cornerOn(d, cn.side) : null;
+  const cornerPick = !corner ? "" : !cornerSides.length
+    ? `<p class="hint corner-hint">${isCustom(d) ? `A corner unit goes where two walls meet, and takes at least ${CORNERS[0].size}" of both. No corner of this room has walls that long.`
+      : "A corner unit goes where the back wall meets a side wall. Under Room, pick a walk-in with cabinets on the back and on a side wall, then come back here."}</p>`
+    : `<h3>Which corner</h3>${isCustom(d) ? cornerMap(d, cornerSides, cn, cornerFull)
+      : `<div class="segs" aria-label="Which corner">${cornerSides.map((k) => `<button class="seg ${cn.side === k ? "on" : ""}" data-cside="${k}">${k === "left" ? "Back-left" : "Back-right"}${d.corners[k] ? " ✓" : ""}</button>`).join("")}</div>`}
       <h3>Size</h3><div class="chips">${CORNERS.map((c) => `<button class="chip ${cn.code === c.code ? "on" : ""}" data-ccode="${c.code}" title="${c.code}: ${c.size}&quot; along each wall, ${DEPTHS[c.depth].label}">${c.size}" · ${DEPTHS[c.depth].label}</button>`).join("")}</div>
       <h3>Inside</h3><div class="chips">${CORNER_INTERIORS.filter((i) => !i.only || i.only === cn.code).map((i) => `<button class="chip ${cn.interior === i.id ? "on" : ""}" data-cint="${i.id}">${esc(i.name.replace(/^Corner (with )?/, "").replace(/^./, (ch) => ch.toUpperCase()))}</button>`).join("")}</div>
-      <p class="hint">It takes ${cornerByCode[cn.code].size}" of the back wall and ${cornerByCode[cn.code].size}" of the ${cn.side} wall, so the cabinets there need to leave that much room.</p>`;
+      ${cornerHint(d, cn, cornerFull[cn.side])}`;
   // One compact grid, in the catalog's group order, then "build your own", the corner unit and the filler strip.
   const card = (id, name, on) => `<button class="card ${on ? "on" : ""}" data-style="${id}" aria-haspopup="dialog" aria-expanded="${ui.fly && on}"><i class="shelf-pic">${pic(id)}</i><span>${esc(name)}</span></button>`;
   const styleCards = `<div class="cards" aria-label="Cabinet type">${GROUPS.flatMap((grp) => available.filter((s) => s.group === grp)).map((s) => card(s.id, SHORT[s.id] || s.name, ui.style === s.id)).join("")}
@@ -1584,7 +1652,7 @@ function cabinetPane() {
   const fill = rest ? rest.widths : [];
   const sameCorner = cornerNow && cornerNow.code === cn.code && cornerNow.interior === cn.interior;
   const addLabel = custom ? "Add and design"
-    : corner ? (cornerNow ? "Change this corner" : `Add to the ${cornerName(cn.side)} corner`)
+    : corner ? (cornerNow ? "Change this corner" : cornerSides.length ? `Add to ${cornerRef(d, cn.side)}` : "Add")
     : `Add to ${WALL_NAMES[ui.wall].toLowerCase()}`;
   const fillFill = rest ? rest.fillers : [];
   const gapFill = gapFillers(d, ui.wall);
@@ -1648,7 +1716,7 @@ function cabinetPane() {
   return `
       ${tabs}
       <div class="meter"><div style="width:${Math.min(100, (g.used / Math.max(room, 1)) * 100)}%" class="${over ? "bad" : ""}"></div></div>
-      <p class="meter-words"><span>${g.used}" of ${room}" used on the ${WALL_NAMES[ui.wall].toLowerCase()}</span><b class="${over ? "bad" : ""}">${over ? `${-g.free}" over` : `${open.free}" free`}</b></p>
+      <p class="meter-words"><span>${g.used}" of ${room}" used on ${wallRef(ui.wall)}</span><b class="${over ? "bad" : ""}">${over ? `${-g.free}" over` : `${open.free}" free`}</b></p>
       ${taken > 0 ? `<p class="tiny taken">${open.by ? `The ${open.by} take${open.by.endsWith("s") ? "" : "s"}` : "What is in the way takes"} ${taken}" of this wall.</p>` : ""}
       <div class="h-row"><h3>Add a cabinet</h3><div class="segs" aria-label="Cabinet depth">${depthBtns}</div></div>
       ${styleCards}
@@ -1658,7 +1726,7 @@ function cabinetPane() {
         <button class="btn primary" id="addBtn" ${corner && (!cornerSides.length || sameCorner) ? "disabled" : ""}>${addLabel}</button>
       </div>
       <div class="more-add">
-      ${corner && cornerNow ? `<button class="btn ghost full" id="cornerOff">Remove the ${cornerName(cn.side)} corner unit (${cornerInfo(cornerNow).code})</button>` : ""}
+      ${corner && cornerNow ? `<button class="btn ghost full" id="cornerOff">Remove ${isCustom(d) ? "the unit in this corner" : `${cornerRef(d, cn.side)} unit`} (${cornerInfo(cornerNow).code})</button>` : ""}
       ${fill.length ? `<button class="btn ghost full" id="fillBtn">Fill the rest with ${esc(styleById[ui.style].name.toLowerCase())}: ${fill.map((w) => w + '"').join(" + ")}${fillFill.length ? ` + ${fillFill.map((w) => w + '"').join(" + ")} filler` : ""}</button>` : ""}
       ${fillerBtn}
       </div>
@@ -2359,7 +2427,7 @@ $("#elev").addEventListener("pointerdown", (e) => {
   const g = e.target.closest('figure[data-key="plan"] :is(.mod, .cnr, .isl)');
   if (!g || e.button !== 0 || ui.measure || pdrag || wdrag || pinch) return;
   if (g.dataset.island) { pdrag = { from: { island: true }, x: e.clientX, y: e.clientY, id: e.pointerId, on: false }; return; }
-  if (g.dataset.corner && !cornerFree(D(), g.dataset.corner === "left" ? "right" : "left")) return; // nowhere to drag it: a click picks it
+  if (g.dataset.corner && !canDragCorner(g.dataset.corner)) return; // nowhere to drag it: a click picks it
   if (!g.dataset.corner && (e.metaKey || e.ctrlKey || e.shiftKey)) return; // adding to a group: a click
   const from = g.dataset.corner ? { wall: g.dataset.corner, corner: true } : { wall: g.dataset.wall, index: +g.dataset.index };
   pdrag = { from, x: e.clientX, y: e.clientY, id: e.pointerId, on: false };
@@ -2377,7 +2445,7 @@ addEventListener("pointermove", (e) => {
   const svg = $('#elev figure[data-key="plan"] svg');
   if (!svg) return;
   const p = svgPoint(svg, e.clientX, e.clientY);
-  pdrag.from = pdrag.from.island ? dragIsland(pdrag.from, p.x, p.y) : pdrag.from.corner ? { wall: dragCorner(pdrag.from.wall, p.x), corner: true } : dragModule(pdrag.from, p.x, p.y);
+  pdrag.from = pdrag.from.island ? dragIsland(pdrag.from, p.x, p.y) : pdrag.from.corner ? { wall: dragCorner(pdrag.from.wall, p.x, p.y), corner: true } : dragModule(pdrag.from, p.x, p.y);
 });
 function endPlanDrag(e) {
   if (!pdrag || e.pointerId !== pdrag.id) return;
@@ -2386,7 +2454,7 @@ function endPlanDrag(e) {
   $("#elev").classList.remove("dragging");
   if (!moved) return;
   noClickUntil = performance.now() + 350;
-  dragWarned = false; idrag = null;
+  cdrag = idrag = null;
   if (mdrag) endModuleDrag(); else commit();
 }
 addEventListener("pointerup", endPlanDrag);
@@ -2466,16 +2534,16 @@ function panelClick(e) {
   }
   if (b.dataset.preset === "custom") {
     if (isCustom(d)) return;
-    const out = [["left", "right"].some((k) => cornerOn(d, k)) && "corner units", d.slope && "sloped ceilings"].filter(Boolean).join(" and ");
+    const sloped = !!d.slope;
     const offer = kept; // the first change to a saved design offers to keep the original (offerOriginal)
     toCustom(d);
     ui.selected = null;
     if (!walls().includes(ui.wall)) ui.wall = walls()[0];
-    if (!out) toast("Draw the walls yourself, pick a shape, or type each wall’s length.");
+    if (!sloped) toast("Draw the walls yourself, pick a shape, or type each wall’s length.");
     const ok = commit({ room: true });
     // What was left out is said in one message, after commit()'s own, because toast() only shows the last one.
     // With a button it stays until it is closed. The offer it may have covered is made again at the next change.
-    if (out) { kept = offer; toast(`${out[0].toUpperCase()}${out.slice(1)} aren’t available in custom rooms yet, so they were left out.`, { label: "Undo", run: () => travel(-1), scope: "change" }); }
+    if (sloped) { kept = offer; toast("Sloped ceilings aren’t available in custom rooms yet, so yours was left out.", { label: "Undo", run: () => travel(-1), scope: "change" }); }
     return ok;
   }
   if (b.id === "drawBtn") return openDraw();
@@ -2539,8 +2607,8 @@ function panelClick(e) {
     hideTip();
     if (again) return closeFly();
     if (ui.style === "corner") { // start from the unit that stands there: the picked one, or the one in the corner last looked at
-      const side = ui.selCorner || (d.corners[ui.corner.side] ? ui.corner.side : ["left", "right"].find((k) => d.corners[k]) || ui.corner.side);
-      ui.corner = { ...ui.corner, side, ...d.corners[side] };
+      const side = ui.selCorner || (cornerOn(d, ui.corner.side) ? ui.corner.side : cornersOn(d)[0]?.key || ui.corner.side);
+      ui.corner = { ...ui.corner, side, ...cornerOn(d, side) };
     }
     ui.fly = true;
     render();
@@ -2558,22 +2626,21 @@ function panelClick(e) {
   };
   if (b.dataset.width) { ui.width = +b.dataset.width; return render(); }
   if (b.dataset.fw) { ui.fillerW = clampFiller(b.dataset.fw); return render(); }
-  if (b.dataset.cside) { ui.corner.side = b.dataset.cside; const c = d.corners[ui.corner.side]; if (c) Object.assign(ui.corner, c); return render(); }
+  if (b.dataset.cside) { ui.corner.side = b.dataset.cside; Object.assign(ui.corner, cornerOn(d, ui.corner.side)); return render(); }
   if (b.dataset.ccode) { ui.corner.code = b.dataset.ccode; return render(); }
   if (b.dataset.cint) { ui.corner.interior = b.dataset.cint; return render(); }
   if (b.id === "cornerOff") {
     const k = ui.corner.side;
-    if (!d.corners[k]) return;
-    ui.say = `Corner unit removed from the ${k === "left" ? "back-left" : "back-right"} corner.`;
-    d.corners[k] = null;
+    if (!cornerOn(d, k)) return;
+    ui.say = `Corner unit removed from ${cornerRef(d, k)}.`;
+    putCorner(d, k, null);
     return commit();
   }
   if (isAdd && ui.style === "corner") {
     const { side, code, interior } = ui.corner;
-    if (!(isWalk(d) && d.cab.back && d.cab[side])) return;
-    d.corners[side] = { code, interior };
+    if (!putCorner(d, side, { code, interior })) return;
     ui.selected = null;
-    ui.say = `${cornerInfo(d.corners[side]).code} added to the ${side === "left" ? "back-left" : "back-right"} corner.`;
+    ui.say = `${cornerInfo(d.corners[side]).code} added to ${cornerRef(d, side)}.`;
     if (added()) record("add", { style: "corner", w: cornerByCode[code].size, depth: cornerByCode[code].depth });
     return;
   }
@@ -3199,15 +3266,16 @@ function drawMenu() {
   if (at.corner) {
     const c = d.corners[at.wall];
     if (!c) return closeMenu();
-    const info = cornerInfo(c);
+    const info = cornerInfo(c), custom = isCustom(d);
     const other = at.wall === "left" ? "right" : "left";
     const opts = CORNERS.flatMap((cc) => CORNER_INTERIORS.filter((i) => !i.only || i.only === cc.code).map((i) =>
       `<option value="${cc.code}|${i.id}" ${c.code === cc.code && c.interior === i.id ? "selected" : ""}>${cc.code} · ${cc.size}" · ${i.name}</option>`)).join("");
     $("#ctx").innerHTML = `
       <div class="ctx-head"><b>${info.code}</b><span>${esc(info.name)} · ${money(info.price)}</span></div>
       <label class="ctx-row"><span>Corner</span><select data-cact="corner">${opts}</select></label>
-      <div class="ctx-acts">${cornerFree(d, other) ? `<button data-cact="cmove">Move to the back-${other} corner</button>` : ""}<button data-cact="remove" class="danger">Remove corner</button></div>
-      ${cornerFree(d, other) ? "" : `<p class="ctx-note">To move it to the back-${other} corner, turn on cabinets on the ${other} wall first.</p>`}`;
+      ${custom && canDragCorner(at.wall) ? `<label class="ctx-row"><span>Where it stands</span><select data-cact="cmove">${cornerSpots(d).map((k) => `<option value="${k}" ${k === at.wall ? "selected" : ""}>${cornerName(d, k)}</option>`).join("")}</select></label>` : ""}
+      <div class="ctx-acts">${!custom && cornerFree(d, other) ? `<button data-cact="cmove">Move to the back-${other} corner</button>` : ""}<button data-cact="remove" class="danger">Remove corner</button></div>
+      ${custom || cornerFree(d, other) ? "" : `<p class="ctx-note">To move it to the back-${other} corner, turn on cabinets on the ${other} wall first.</p>`}`;
     return;
   }
   const m = d.walls[at.wall].modules[at.index];
@@ -3261,7 +3329,7 @@ function drawMenu() {
 function menuOk() {
   const at = menuAt, d = D();
   if (!at) return false;
-  if (at.corner) return !!d.corners[at.wall] && isWalk(d) && d.cab.back && !!d.cab[at.wall];
+  if (at.corner) return !!cornerOn(d, at.wall) || !!(at.was && cornerOn(d, at.was)); // `was`: a move that is just being tried
   return walls().includes(at.wall) && !!d.walls[at.wall].modules[at.index];
 }
 function menuAct(act, v) {
@@ -3278,17 +3346,17 @@ function menuAct(act, v) {
       return;
     }
     if (act === "cmove") {
-      const to = menuAt.wall === "left" ? "right" : "left";
-      const from = menuAt.wall;
+      const from = menuAt.wall, to = v || (from === "left" ? "right" : "left"); // a custom room's list says which corner
       if (!moveCorner(d, from, to)) return;
-      ui.say = `${cornerInfo(d.corners[to]).code} moved to the back-${to} corner.`;
-      menuAt = { wall: to, corner: true }; // before the redraw, which closes a menu whose unit is gone
+      ui.say = `${cornerInfo(d.corners[to]).code} moved to ${cornerRef(d, to)}.`;
+      menuAt = { wall: to, corner: true, was: from }; // before the redraw, which closes a menu whose unit is gone
       ui.selCorner = to;
-      if (!commit()) { menuAt = { wall: from, corner: true }; ui.selCorner = from; menuNote = `It can’t go in the back-${to} corner: ${ui.refused || "it would overlap the cabinets there."}`; return renderMenu(); }
+      if (!commit()) { menuAt = { wall: from, corner: true }; ui.selCorner = from; menuNote = `It can’t go in ${cornerRef(d, to)}: ${ofIt(d, to, ui.refused || "it would overlap the cabinets there.")}`; return renderMenu(); }
+      menuAt = { wall: to, corner: true };
       menuNote = ""; ui.corner.side = to;
       return renderMenu();
     }
-    if (act === "corner") { const [code, interior] = v.split("|"); d.corners[menuAt.wall] = { code, interior }; }
+    if (act === "corner") { const [code, interior] = v.split("|"); putCorner(d, menuAt.wall, { code, interior }); }
     commit(); return renderMenu();
   }
   if (act === "hinge") { const m = d.walls[menuAt.wall].modules[menuAt.index]; if (m.hinge === v || (!m.hinge && v === "L")) return; }
@@ -3357,6 +3425,7 @@ function panelChange(e) {
   const d = D();
   if (t.matches('input[type="number"]') && t.value.trim() === "") return render(); // emptied, or not a number: the old value goes back
   if (t.dataset.decor !== undefined) { d.room.decor = t.checked; return commit(); }
+  if (t.dataset.cpick !== undefined) { ui.corner.side = t.value; Object.assign(ui.corner, cornerOn(d, t.value)); return render(); }
   if (t.dataset.fwpick !== undefined) { ui.fillerW = clampFiller(t.value); const said = fillerNote(t.value, ui.fillerW); if (said) toast(said); return render(); }
   if (t.dataset.lead !== undefined) {
     const lead = setRunLead(d, ui.wall, +t.value);
@@ -3441,7 +3510,7 @@ function panelChange(e) {
   }
   if (t.dataset.corner !== undefined) {
     const [code, interior] = t.value.split("|");
-    d.corners[t.dataset.corner] = code ? { code, interior } : null;
+    putCorner(d, t.dataset.corner, code ? { code, interior } : null);
     return commit();
   }
   const li = t.closest(".mods li");

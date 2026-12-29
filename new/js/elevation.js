@@ -1,7 +1,7 @@
 // Front elevation of each wall as SVG, with closet codes and dimensions.
-import { HEIGHT as H, TOE, DRAWER_ZONE, cornerByCode, CROWNS, doorLeaves } from "./catalog.js";
+import { HEIGHT as H, TOE, DRAWER_ZONE, CROWNS, doorLeaves } from "./catalog.js";
 import { fitText } from "./units.js";
-import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, ceilingAt, roomDepth, isWalk, WALL_NAMES, clashSet, isCustom, wallFrame, wallLength, crownPlan, picked, obstaclePart, stackTop, islandOn } from "./design.js";
+import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornersOn, cornersAlong, ceilingAt, roomDepth, isWalk, WALL_NAMES, clashSet, isCustom, wallFrame, wallLength, crownPlan, picked, obstaclePart, stackTop, islandOn } from "./design.js";
 import { stackerOf, islandStyle, islandDoors, islandLength, ISLAND_H, ISLAND_TOP } from "./kitchen.js";
 
 const PAD = { l: 38, r: 14, t: 15, b: 46 };
@@ -172,27 +172,23 @@ export function wallSvg(design, k, selected) {
     return up;
   };
   // corner pieces seen from the front
-  const corner = (side) => cornerOn(design, side);
-  const ownCorner = k === "back" ? [["left", 0], ["right", W - (corner("right") ? cornerByCode[corner("right").code].size : 0)]] : [[k, 0]];
-  for (const [side, cx] of ownCorner) {
-    const c = corner(side);
-    if (!c) continue;
-    const size = cornerByCode[c.code].size;
+  const units = cornersAlong(design, k);
+  for (const { key, size, at: along, ...c } of units) {
     const info = cornerInfo(c);
-    const at = k === "back" ? cx : X(0, size);
-    const sel = selected?.corner && selected.wall === side;
-    parts.push(`<g class="corner${clash.has(`corner:${side}`) ? " clash" : ""}" data-corner="${side}">${drawModule(at, size, info.look, info.code, sel, codeLift(k === "back" ? cx : 0, (k === "back" ? cx : 0) + size))}</g>`);
+    const at = X(along, size);
+    const sel = selected?.corner && selected.wall === key;
+    parts.push(`<g class="corner${clash.has(`corner:${key}`) ? " clash" : ""}" data-corner="${key}">${drawModule(at, size, info.look, info.code, sel, codeLift(along, along + size))}</g>`);
     if (cr) parts.push(crownSvg(cr, at, at + size, false, false));
     parts.push(dim(at, at + size, H + 10, `${size}"`));
   }
   if (custom) {
     // corner space taken by the next or previous wall's cabinets
     for (const [a, b] of [[0, geo.runStart], [geo.end, W]]) {
-      if (b - a < 0.01) continue;
+      if (b - a < 0.01 || units.some((u) => (u.at > 0) === (a > 0))) continue; // a corner unit stands there
       parts.push(`<rect x="${a}" y="0" width="${b - a}" height="${H}" class="deadzone"/>`);
       parts.push(`<text x="${(a + b) / 2}" y="${H / 2}" class="deadlabel" transform="rotate(-90 ${(a + b) / 2} ${H / 2})">corner</text>`);
     }
-  } else if (k !== "back" && !corner(k) && geo.runStart > 0) {
+  } else if (k !== "back" && !units.length && geo.runStart > 0) {
     const bx = X(0, geo.runStart);
     parts.push(`<rect x="${bx}" y="0" width="${geo.runStart}" height="${H}" class="deadzone"/>`);
     parts.push(`<text x="${bx + geo.runStart / 2}" y="${H / 2}" class="deadlabel" transform="rotate(-90 ${bx + geo.runStart / 2} ${H / 2})">back run</text>`);
@@ -276,7 +272,7 @@ export function wallSvg(design, k, selected) {
   // what is on top of the cabinets: the tallest stacker here, then the crown, each with how high from the floor it goes
   const stack = Math.max(0, ...wall.modules.map((m) => stackerOf(m)?.h || 0));
   const above = [[0, stack, "stackers"], [stack, stack + lift, "crown"]].filter(([a, b]) => b > a);
-  if (wall.modules.length) for (const [a, b, name] of above) parts.push(`<g class="dim"><line x1="${L - 12}" x2="${L - 12}" y1="${-b}" y2="${-a}"/><line x1="${L - 14.5}" x2="${L - 9.5}" y1="${-b}" y2="${-b}"/>` +
+  if (wall.modules.length || units.length) for (const [a, b, name] of above) parts.push(`<g class="dim"><line x1="${L - 12}" x2="${L - 12}" y1="${-b}" y2="${-a}"/><line x1="${L - 14.5}" x2="${L - 9.5}" y1="${-b}" y2="${-b}"/>` +
     `<text x="${L - 15}" y="${-(a + b) / 2 + 1}" style="text-anchor: end"${name === "stackers" ? ` textLength="22" lengthAdjust="spacingAndGlyphs"` : ""}>${name} to ${H + b}"</text></g>`);
   const vbW = Math.max(W, runEnd) + PAD.l + PAD.r;
   const extra = Math.max(0, C - H, stackTop(design) + lift); // every wall to the same scale, also where the ceiling is too low
@@ -293,7 +289,7 @@ export function wallSvg(design, k, selected) {
 
 // The walls in the order they are drawn: those with cabinets first, so that the drawings do not open on an empty wall.
 export function wallOrder(design) {
-  const empty = (k) => !design.walls[k].modules.length && !["left", "right"].some((side) => (k === side || k === "back") && cornerOn(design, side));
+  const units = cornersOn(design), empty = (k) => !design.walls[k].modules.length && !units.some((u) => u.walls.includes(k));
   return [...activeWalls(design)].sort((a, b) => empty(a) - empty(b));
 }
 export function elevationsHtml(design, selected, opts) {

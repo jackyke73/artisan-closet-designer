@@ -4,7 +4,7 @@
 // is a closed room with a ceiling. All sizes are inches.
 import * as THREE from "three";
 import { SKIN, UNITS, linear, postSkin } from "./real.js";
-import { activeWalls, ceilingAt, cornerOn, finishOf, insideCornerAt, insideShape, isCustom, isWalk, roomDepth, shapeBox, shapeWalls, ROOM_FLOORS, ROOM_WALLS } from "./design.js";
+import { activeWalls, ceilingAt, cornerOn, cornersOn, finishOf, insideCornerAt, insideShape, isCustom, isWalk, roomDepth, shapeBox, shapeWalls, ROOM_FLOORS, ROOM_WALLS } from "./design.js";
 import { T } from "./catalog.js";
 
 export const CURB = 5.4; // how high a wall stays that is cut away, and a cabinet: just above its bottom shelf, so that it ends in a clean top
@@ -35,10 +35,10 @@ export function roomWalls(design, inside = false) {
 // Which way the closet looks: the side its cabinets open to, and from where it is best seen and lit.
 // turn: how far round from straight ahead, + is to the right; pitch: how far from above. Degrees.
 export function facing(design) {
-  const walls = roomWalls(design), on = activeWalls(design), v = [0, 0];
+  const walls = roomWalls(design), on = activeWalls(design), v = [0, 0], units = isCustom(design) ? cornersOn(design) : null;
   let sides = 0;
-  for (const w of walls) {
-    const full = on.includes(w.k) && (design.walls[w.k]?.modules.length || (w.k !== "front" && w.k !== "back" && cornerOn(design, w.k)));
+  for (const w of walls) { // a corner unit counts for its side wall; in a custom room for both of its walls
+    const full = on.includes(w.k) && (design.walls[w.k]?.modules.length || (units ? units.some((u) => u.walls.includes(w.k)) : w.k !== "front" && w.k !== "back" && cornerOn(design, w.k)));
     if (!full) continue;
     sides++; v[0] += w.n[0] * w.len; v[1] += w.n[1] * w.len;
   }
@@ -122,7 +122,7 @@ export function handOver(real, view, design, { inside = false, things = null } =
   // ---- walls
   const { face } = out, toward = [Math.sin(face.turn * rad), Math.cos(face.turn * rad)];
   const walls = roomWalls(design, inside), used = new Set(activeWalls(design).filter((k) => design.walls[k]?.modules.length));
-  for (const side of ["left", "right"]) if (!custom && cornerOn(design, side)) { used.add(side); used.add("back"); }
+  for (const u of cornersOn(design)) for (const k of u.walls) used.add(k);
   const openings = (design.openings || []).filter((o) => walk || o.wall === "back");
   for (const w of walls) {
     const unit = real.unit(`wall ${w.k}`), here = openings.filter((o) => o.wall === w.k);

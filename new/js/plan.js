@@ -1,9 +1,9 @@
 // Floor plan (top view) as SVG, with closet codes and dimensions.
 // Plan coordinates match the 3D view: x runs along the back wall, y (the 3D z)
 // comes out from the back wall into the room.
-import { DEPTHS, HEIGHT, cornerByCode, doorLeaves } from "./catalog.js";
+import { DEPTHS, HEIGHT, doorLeaves } from "./catalog.js";
 import { fitText } from "./units.js";
-import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, roomDepth, isWalk, WALL_NAMES, clashSet, isCustom, shapeWalls, shapeBox, insideCornerAt, cabinetTop, cornerFree, picked } from "./design.js";
+import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornersOn, cornersAlong, cornerPoint, cornerSpots, roomDepth, isWalk, WALL_NAMES, clashSet, isCustom, shapeWalls, shapeBox, insideCornerAt, cabinetTop, picked } from "./design.js";
 import { obstaclePart, islandOn, islandBox, islandGaps } from "./design.js";
 import { stackerOf, islandStyle, islandDoors, islandLength, islandDepth, WALKWAY } from "./kitchen.js";
 
@@ -117,6 +117,18 @@ function ghosts(drag, tf) {
   return `<g class="ghost${drag.ok ? "" : " bad"}">${drag.mods.map((m, j) => `<g transform="${tf(drag.ghost.wall, drag.ghost.xs[j], m)}">${moduleShape(m, moduleInfo(m), true)}</g>`).join("")}</g>`;
 }
 
+// The corner units, each an L in its corner. The code is written along the leg that runs across the plan.
+function cornerUnits(design, selected, clash) {
+  const spots = cornerSpots(design);
+  return cornersOn(design).map((u) => {
+    const { size: S, d } = u, pts = [[0, 0], [S, 0], [S, d], [d, d], [d, S], [0, S]].map(([x, z]) => cornerPoint(u, x, z).map(n).join(",")).join(" ");
+    const [tx, ty] = Math.abs(u.a[0]) > 0.5 ? cornerPoint(u, S / 2, d / 2) : cornerPoint(u, d / 2, S / 2);
+    const sel = selected?.corner && selected.wall === u.key, movable = spots.some((k) => k !== u.key);
+    return `<g class="cnr${movable ? " movable" : ""}" data-corner="${u.key}"><polygon points="${pts}" class="box corner${clash.has(`corner:${u.key}`) ? " clash" : ""}${sel ? " sel" : ""}"/>` +
+      `<text x="${+tx.toFixed(3)}" y="${+(ty + 1).toFixed(3)}" class="code">${cornerInfo(u).code}</text></g>`;
+  });
+}
+
 // A wall drawn as solid pieces with gaps for its windows and doors.
 // Returns svg for wall k between u0 and u1 (in the wall's own direction).
 function wallWithOpenings(design, k, u0, u1, W, RD) {
@@ -164,10 +176,11 @@ function wallWithOpenings(design, k, u0, u1, W, RD) {
 // Walking room left between the cabinet runs of a walk-in, for the plan.
 function clearances(design, W, RD) {
   if (!isWalk(design)) return [];
+  const units = cornersOn(design);
   const runDepth = (k) => {
     if (!activeWalls(design).includes(k)) return 0;
     const ds = design.walls[k].modules.filter((m) => m.style !== "filler").map((m) => DEPTHS[m.depth].inches);
-    const c = (k === "left" || k === "right") && cornerOn(design, k) ? DEPTHS[cornerByCode[cornerOn(design, k).code].depth].inches : 0;
+    const c = units.find((u) => u.key === k)?.d || 0;
     return Math.max(0, c, ...ds);
   };
   const L = runDepth("left"), R = runDepth("right"), B = runDepth("back");
@@ -211,7 +224,7 @@ function customPlan(design, selected, { grid = false, drag = null, paper = false
   const geo = wallGeometry(design);
   const box = shapeBox(design);
   const clash = clashSet(design);
-  const out = [], over = [], dims = [];
+  const out = [], over = [], dims = [], units = cornersOn(design);
   const P = (f, t, off) => [f.A[0] + f.u[0] * t - f.n[0] * off, f.A[1] + f.u[1] * t - f.n[1] * off]; // off: out of the room
   const quad = (f, t0, t1, o0, o1) => [P(f, t0, o0), P(f, t1, o0), P(f, t1, o1), P(f, t0, o1)].map((p) => p.map(n).join(",")).join(" ");
   ws.forEach((f, i) => {
@@ -252,9 +265,11 @@ function customPlan(design, selected, { grid = false, drag = null, paper = false
       const flip = upright ? ` transform="rotate(180 ${m.w / 2} ${d / 2 + (stackerOf(m) ? 0 : 1.5)})"` : "";
       out.push(cabinet(m, f.k, j, tf(f.k, xs[j]), { selected, clash, drag, flip }));
     });
-    // dimensions outside the wall: module widths, then the wall's length
+    // dimensions outside the wall: what the corner units take of it and module widths, then the wall's length
     let off = WALL + 7;
-    if (cabs.length) {
+    const ends = cornersAlong(design, f.k, units);
+    if (cabs.length || ends.length) {
+      for (const u of ends) dims.push(dimAt(P(f, u.at, off), P(f, u.at + u.size, off), `${u.size}"`));
       for (let j = 0; j < cabs.length; j++) dims.push(dimAt(P(f, xs[j], off), P(f, xs[j] + cabs[j].w, off), `${cabs[j].w}"`));
       const g = geo[f.k];
       for (const [a, len] of g.opens) dims.push(dimAt(P(f, a, off), P(f, a + len, off), `${len}" open`, "muted"));
@@ -263,14 +278,14 @@ function customPlan(design, selected, { grid = false, drag = null, paper = false
     dims.push(dimAt(P(f, 0, off), P(f, f.len, off), `${WALL_NAMES[f.k]} · ${n(f.len)}"`, "strong wlen"));
     // wall name inside the room, clear of the wall's windows and doors; with no clear spot it is left out
     // (the name is also on the wall's length outside)
-    const tName = [0.5, 0.25, 0.75, 0.15, 0.85].map((q) => f.len * q).find((t) => !ops.some((o) => t > o.at - 10 && t < o.at + o.w + 10));
+    const tName = [0.5, 0.25, 0.75, 0.15, 0.85].map((q) => f.len * q).find((t) => !ops.some((o) => t > o.at - 10 && t < o.at + o.w + 10) && !ends.some((u) => t > u.at - 10 && t < u.at + u.size + 10));
     if (tName != null && !cabs.length && f.len >= 30) {
-      const [lx, ly] = P(f, tName, -6);
+      const [lx, ly] = P(f, tName, Math.abs(f.u[1]) > 0.5 ? -9 : -6); // clear of a wall it runs up against
       over.push(`<text x="${n(lx)}" y="${n(ly)}" class="note wname">${WALL_NAMES[f.k]}</text>`);
     }
   });
   for (const b of design.obstacles) over.push(...obstacleSvg(design, b));
-  out.push(islandPlan(design, selected, clash), ...islandWalk(design));
+  out.push(...cornerUnits(design, selected, clash), islandPlan(design, selected, clash), ...islandWalk(design));
   // an out-swinging door reaches its own width beyond the wall: the frame grows to show the whole swing
   const pad = WALL + Math.max(30, ...design.openings.filter((o) => o.kind === "door" && o.swing === "out").map((o) => o.w + 2));
   const x0 = box.x0 - pad, y0 = box.z0 - pad, x1 = box.x0 + box.W + pad, y1 = box.z0 + box.D + pad;
@@ -333,20 +348,7 @@ export function planHtml(design, selected, { grid = false, clear = true, drag = 
   const over = [];
   for (const b of design.obstacles) over.push(...obstacleSvg(design, b));
 
-  // corners (L-shaped, back-left drawn first, right mirrored)
-  for (const side of ["left", "right"]) {
-    const c = cornerOn(design, side);
-    if (!c) continue;
-    const spec = cornerByCode[c.code];
-    const S = spec.size, d = DEPTHS[spec.depth].inches;
-    const mx = (x) => (side === "right" ? W - x : x);
-    const pts = [[0, 0], [S, 0], [S, d], [d, d], [d, S], [0, S]].map(([x, y]) => `${mx(x)},${y}`).join(" ");
-    const info = cornerInfo(c);
-    const sel = selected?.corner && selected.wall === side;
-    const movable = cornerFree(design, side === "left" ? "right" : "left");
-    out.push(`<g class="cnr${movable ? " movable" : ""}" data-corner="${side}"><polygon points="${pts}" class="box corner${clash.has(`corner:${side}`) ? " clash" : ""}${sel ? " sel" : ""}"/>`);
-    out.push(`<text x="${mx(S / 2)}" y="${d / 2 + 1}" class="code">${info.code}</text></g>`);
-  }
+  out.push(...cornerUnits(design, selected, clash));
 
   // modules on each wall, placed with the same transforms as the 3D view
   const tf = (k, s, m) => (k === "back" ? `translate(${n(s)} 0)` : k === "left" ? `matrix(0 -1 1 0 0 ${n(s + m.w)})` : `matrix(0 1 -1 0 ${W} ${n(s)})`);

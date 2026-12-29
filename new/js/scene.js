@@ -7,7 +7,7 @@ import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer
 import { fmtIn } from "./units.js";
 import { hangClothes, shelfItems, shoePair, rug as decorRug, ottoman as decorOttoman, trimShared } from "./decor.js";
 import { HEIGHT as H, TOE, T, DRAWER_ZONE, DEPTHS, cornerByCode, CROWNS, doorLeaves } from "./catalog.js";
-import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, roomDepth, isWalk, ceilingAt, wallLength, ROOM_WALLS, ROOM_FLOORS, FINISHES, finishOf, clashWords, crownPlan, isCustom, shapeWalls, shapeBox, insideCornerAt, insideShape, boxInShape, wallFrame, WALL_NAMES, picked } from "./design.js";
+import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornerOn, cornersOn, roomDepth, isWalk, ceilingAt, wallLength, ROOM_WALLS, ROOM_FLOORS, FINISHES, finishOf, clashWords, crownPlan, isCustom, shapeWalls, shapeBox, insideCornerAt, insideShape, boxInShape, wallFrame, WALL_NAMES, picked } from "./design.js";
 import { obstaclePart, stackTop, islandOn, islandBox } from "./design.js";
 import { insideView } from "./inside.js";
 import { stackerOf, islandStyle, islandDoors, islandLength, islandDepth, ISLAND_H, ISLAND_TOP } from "./kitchen.js";
@@ -787,21 +787,23 @@ export class ClosetScene {
       if (selected?.island) this._outline(g);
       if (clash.has("island")) this._clashMark(g, clash.get("island"));
     }
-    for (const side of ["left", "right"]) {
-      const c = cornerOn(design, side);
-      if (c) {
-        const g = this._corner(c, side === "right" ? W : null, doorsOpen);
-        if (crowns) this._cornerCrown(g, design.crown, c, side === "right" ? W : null, crowns.corners[side]);
-        g.userData.pick = { wall: side, corner: true };
-        const S = cornerByCode[c.code].size, d = DEPTHS[cornerByCode[c.code].depth].inches + T, mx = (x) => (side === "right" ? W - x : x);
-        g.userData.front = [[mx(d), S], [mx(d), d], [mx(S), d]];
-        g.userData.base = [Math.min(mx(0), mx(S)), 0, Math.max(mx(0), mx(S)), S];
-        this._tell(g, `corner ${c.code}`);
-        this.root.add(g);
-        if (selected?.corner && selected.wall === side) this._outline(g);
-        if (clash.has(`corner:${side}`)) this._clashMark(g, clash.get(`corner:${side}`));
-      }
-    }
+    this.held = this.carrying && selected?.corner ? selected.wall : null; // the corner unit in your hand is whole, wherever you take it
+    // A corner unit is built for a corner at 0,0 with its walls along +x and +z. The back-right one of a box room is its
+    // mirror image; in a custom room it is turned into its corner.
+    cornersOn(design).forEach((u, nth) => {
+      const { key, size: S } = u, d = u.d + T, mirror = !custom && key === "right" ? W : null, mx = (x) => (mirror == null ? x : W - x);
+      const g = this._corner(u, mirror, doorsOpen, custom ? S + 101 * nth : S);
+      if (crowns) this._cornerCrown(g, design.crown, u, mirror, crowns.corners[key]);
+      g.userData.pick = { wall: key, corner: true };
+      g.userData.walls = u.walls; // it is cut away with either of them (_cutaway)
+      g.userData.front = [[mx(d), S], [mx(d), d], [mx(S), d]];
+      g.userData.base = [Math.min(mx(0), mx(S)), 0, Math.max(mx(0), mx(S)), S];
+      if (custom) onFrame(g, { A: u.P, u: u.a }, 0);
+      this._tell(g, `corner ${u.code}`);
+      this.root.add(g);
+      if (selected?.corner && selected.wall === key) this._outline(g);
+      if (clash.has(`corner:${key}`)) this._clashMark(g, clash.get(`corner:${key}`));
+    });
 
     if (this.mat.oakV.map && !this._real) this._grain(); // a wood color (a plain color has no grain to lay)
     this.bounds = { W, D: sideLen, H: Math.max(design.ceiling || 96, H), t: design.wallT || 4.5, walk: layout === "walk" };
@@ -837,17 +839,20 @@ export class ClosetScene {
 
   // A cabinet that was just put where the picture is cut away for the eye would only be an outline: the closet is turned until it shows.
   _showNew(design, walls) {
-    const had = this.full, now = (this.full = Object.fromEntries(walls.map((k) => [k, design.walls[k].modules.length + (cornerOn(design, k) ? 1 : 0)])));
+    if (this.carrying) return; // not under a drag: it is looked for once it is let go
+    const units = cornersOn(design), had = this.full, now = (this.full = Object.fromEntries([...walls.map((k) => [k, design.walls[k].modules.length]), ...units.map((u) => [`corner ${u.key}`, 1])]));
     if (!had || this.look || this._downward()) return;
-    const lost = (at) => walls.filter((k) => now[k] > (had[k] || 0)).find((k) => this._behind(k, at));
-    const at = () => (this.tween ? this.tween.p1 : this.camera.position), k = lost(at());
-    if (!k) return;
-    const n = wallFrame(design, k).n, own = ["front", "left", "right"].find((v) => VIEWS[v].dir[0] * n[0] + VIEWS[v].dir[2] * n[1] > 0.9);
+    // each new thing by the walls it stands on: one, or the two of a corner unit
+    const fresh = [...walls.filter((k) => now[k] > (had[k] || 0)).map((k) => [k]), ...units.filter((u) => !had[`corner ${u.key}`]).map((u) => u.walls)];
+    const lost = (at) => fresh.find((on) => on.some((k) => this._behind(k, at)));
+    const at = () => (this.tween ? this.tween.p1 : this.camera.position), it = lost(at());
+    if (!it) return;
+    const ns = it.map((k) => wallFrame(design, k).n), own = ["front", "left", "right"].find((v) => ns.some((n) => VIEWS[v].dir[0] * n[0] + VIEWS[v].dir[2] * n[1] > 0.9));
     if (own && this.flatView) return this.setView(own);
     this.setView("overview");
-    if (lost(at()) !== k) return;
-    // the overview looks at the other side of the room: turn to this wall, seen a little from the side
-    const a = Math.atan2(n[0], n[1]) + 0.5, p = 0.54;
+    if (lost(at()) !== it) return;
+    // the overview looks at the other side of the room: turn to this wall, seen a little from the side, or straight into the corner
+    const [nx, nz] = ns.reduce((s, n) => [s[0] + n[0], s[1] + n[1]], [0, 0]), a = Math.atan2(nx, nz) + (ns.length > 1 ? 0 : 0.5), p = 0.54;
     this._fit = { keepDir: true };
     this._whole(new THREE.Vector3(Math.sin(a) * Math.cos(p), Math.sin(p), Math.cos(a) * Math.cos(p)), false);
   }
@@ -1298,13 +1303,13 @@ export class ClosetScene {
     // round: the view's name changes at the click, but the camera is still where it was.
     // In the lifelike picture they are cut low with their wall from every side (lifelike.js), like a model sliced open,
     // as long as there is something behind them to see. A closet with cabinets on that side only is seen from behind.
-    const gone = new Set(), leaves = (o) => { const at = o.userData.pick; return !!at?.wall && (gone.has(at.wall) || (!!at.corner && gone.has("back"))); };
+    const gone = new Set(), leaves = (o) => { const at = o.userData.pick; return !!at?.wall && (o.userData.walls || [at.wall]).some((k) => gone.has(k)); }; // a corner unit goes with either of its two walls
     if (!this.look && !this._downward() && (this._real || (!this.tween && VIEWS[this.viewName]?.flat))) {
       for (const o of this.cutters) if (!o.visible) gone.add(o.userData.side);
       if (this._real && gone.size && !this.flatView && !this.root.children.some((o) => o.userData.pick && !leaves(o))) gone.clear();
     }
     if (this.look && this._real) for (const k of this._through(p)) gone.add(k);
-    for (const o of this.root.children) if (o.userData.pick?.wall) o.visible = !(this._real ? leaves(o) : gone.has(o.userData.pick.wall));
+    for (const o of this.root.children) if (o.userData.pick?.wall) o.visible = !leaves(o) || (this.held != null && o.userData.pick.corner && o.userData.pick.wall === this.held);
     for (const o of this.root.children) if (o.userData.of) o.visible = o.userData.of.visible;
     // straight at a wall, the lengths along the walls at its sides are only a point
     const onEnd = (k) => { const f = straight && wallFrame(this.design, k); return !!f && Math.abs(f.n[across]) > 0.5; };
@@ -1314,12 +1319,12 @@ export class ClosetScene {
 
   // Backing out of the closet you pass through what stands behind you: the walls whose cabinets the eye at `p` is in or behind.
   _through(p) {
-    const d = this.design, out = [];
+    const d = this.design, units = cornersOn(d), out = [];
     for (const k of activeWalls(d)) {
-      const f = wallFrame(d, k), mods = d.walls[k].modules;
-      if (!f || !mods.length) continue;
+      const f = wallFrame(d, k), deep = [...d.walls[k].modules.map((m) => DEPTHS[m.depth].inches), ...units.filter((u) => u.walls.includes(k)).map((u) => u.d)];
+      if (!f || !deep.length) continue;
       const off = (p.x - f.A[0]) * f.n[0] + (p.z - f.A[1]) * f.n[1], along = (p.x - f.A[0]) * f.u[0] + (p.z - f.A[1]) * f.u[1];
-      if (off < Math.max(...mods.map((m) => DEPTHS[m.depth].inches)) + 5 && off > -160 && along > -160 && along < f.len + 160) out.push(k);
+      if (off < Math.max(...deep) + 5 && off > -160 && along > -160 && along < f.len + 160) out.push(k);
     }
     return out;
   }
@@ -2313,7 +2318,7 @@ export class ClosetScene {
     const use = tops.map((top, i) => ({ top, gap: ceilings[i] - top })).filter(({ top, gap }) => gap >= 7 && !(look.rods || []).some((r) => r > top && r <= top + gap + 1));
     for (const leg of [along, across]) use.forEach(({ top, gap }, i) => this._fill(leg, { kind: "shelf", w, z0, z1, top, gap, rank: i, of: use.length, glass: false, low: top < 12, seed: Math.floor(rnd() * 1e9) }, [T + 0.5, w - T - 0.5], [top, top + Math.min(gap - 1.5, 8)], [z0, z1]));
   }
-  _corner(corner, mirrorAt, doorsOpen) {
+  _corner(corner, mirrorAt, doorsOpen, seed) { // `seed`: which clothes hang and lie in it
     const g = new THREE.Group();
     const spec = cornerByCode[corner.code];
     const S = spec.size, d = DEPTHS[spec.depth].inches;
@@ -2321,7 +2326,7 @@ export class ClosetScene {
     const { oakV, oakH } = this.mat;
     const mx = (r) => (mirrorAt == null ? r : [mirrorAt - r[1], mirrorAt - r[0]]);
     const box = (m, x, y, z) => this._box(g, m, mx(x), y, z);
-    const rnd = mulberry(S);
+    const rnd = mulberry(seed);
 
     box(oakV, [0, S], [0, H], [0, T]);
     box(oakV, [0, T], [0, H], [T, S]);

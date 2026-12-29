@@ -20,6 +20,7 @@ const LINES = {
   ahead: `<path d="M12 19V5M7 10l5-5 5 5"/>`,
   start: `<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/>`,
   plus: `<path d="M12 5v14M5 12h14"/>`,
+  check: `<path d="M5 12.5l4.6 4.6L19 7.4"/>`,
   minus: `<path d="M5 12h14"/>`,
   fit: `<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>`,
   grid: `<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 12h16M12 4v16"/>`,
