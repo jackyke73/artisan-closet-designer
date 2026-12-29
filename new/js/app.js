@@ -1,6 +1,6 @@
 import { CROWNS, STYLES, GROUPS, DEPTHS, WIDTHS, CORNERS, CORNER_INTERIORS, cornerByCode, styleById, allowedWidths, HEIGHT, FILLER_MIN, FILLER_MAX, clampFiller, customFromLook, normalizeCustom, customProblems, customLook, customCode, SNAP, DRAWER_TOP, SHOE_TOP, TOE, T, CUSTOM_SHOE_WIDTHS, ROD_DROP, INSIDE_FLOOR, INSIDE_H, doorLeaves } from "./catalog.js";
-import { clashWords, matchStyle, openWall, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, DOORS_OFF, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, FINISHES, OFFERED, wallFrame, finishOf, finishText, madeToOrder, tidyOpening, tidyObstacle, fitOpenings, problemText, newProblems, decodeLink, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall, setRunLead, gapFillers, dragPreview, alongWall, fixPlaces, swapPlaces, picked } from "./design.js";
-import { cornerSpots, cornerPlace, cornerPoint, cornerOn, cornersOn, cornerFree, putCorner, moveCorner, cornerNear, cornerTrouble, cornerName, cornerRef, footprints } from "./design.js";
+import { clashWords, matchStyle, openWall, PRESETS, SIDES, WALL_NAMES, ROOM_WALLS, ROOM_FLOORS, defaultDesign, activeWalls, wallGeometry, lineItems, partsList, totalPrice, problems, encode, decode, moduleInfo, cornerInfo, wallDepth, setWallDepth, setModuleDepth, DOORS_OFF, addFillers, collisions, WALL_T, CEILING, OPENING_DEFAULTS, OBSTACLE_DEFAULTS, layoutName, presetKey, applyPreset, roomDepth, isWalk, wallLength, isCustom, boxInShape, insideCornerAt, ROOM_SHAPES, SHAPE_ICONS, applyShape, toCustom, MIN_WALL, LIMITS, wallCrosses, closeOutline, applyOutline, shapeWalls, shapeBox, moveShapeWall, setShapeWallLength, splitShapeWall, wallRef, crownItem, cabinetTop, FINISHES, OFFERED, finishOf, finishText, madeToOrder, tidyOpening, tidyObstacle, fitOpenings, openingLabel, problemText, newProblems, decodeLink, describeDesign, storageSummary, mirrorWall, mirrorTarget, flipWall, setRunLead, gapFillers, dragPreview, alongWall, fixPlaces, swapPlaces, picked } from "./design.js";
+import { cornerSpots, cornerPlace, cornerPoint, cornerOn, cornersOn, putCorner, moveCorner, cornerNear, cornerTrouble, cornerName, cornerRef, footprints, standing } from "./design.js";
 import { keepPlaces, placeNew, fillRest, fitFiller } from "./design.js";
 import { keptFillRest, onlyTakenAway, aroundCorner } from "./design.js";
 import { topLabel, stackTop, stackInfo, stackFits, stackAll, islandOn, islandBox, islandGaps, islandItems, islandProblems, firstIsland, placeIsland, reshapeIsland } from "./design.js";
@@ -39,6 +39,9 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const link = location.hash.length > 1 ? decodeLink(location.hash.slice(1)) : null;
 // Long enough to have been a design link (index.html passes links on by the same test), yet unreadable.
 const badLink = !link && location.hash.length > 40;
+// The wall the customer put together on the front page (wall.js) comes as a link too, but it is their own closet: it is kept from the start.
+let mine = false;
+try { mine = !!link && sessionStorage.getItem("artisan-closet-made") === location.hash.slice(1); sessionStorage.removeItem("artisan-closet-made"); } catch { /* private mode */ }
 const BAD_LINK = "This design link is incomplete, so the closet it was for could not be opened. Ask for the link to be sent again.";
 let saved = null;
 try { saved = decode(localStorage.getItem(STORE_KEY) || ""); } catch { /* private mode */ }
@@ -131,6 +134,14 @@ const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 const PHONE = matchMedia(`(max-width: ${ONE_COLUMN}px)`); // the page is one column (css/app.css)
 const OVER = matchMedia(`(min-width: ${ONE_COLUMN + 1}px) and (max-width: 1180px)`); // the closet's price and list lie over the options, not over the picture
 ui.tab = lineItems(ui.design).length ? "cabinets" : "room"; // an empty room starts with the room
+let depthWall = null; // the wall that the picker's depth (ui.depth) was last set for: another one starts with its own
+// How deep a new cabinet on wall k will most likely be: like the ones there (most of them, where they differ), or on an empty
+// wall like the rest of the closet.
+function usualDepth(d, k) {
+  const inches = (mods) => ["S", "D"].map((z) => mods.filter((m) => m.depth === z).reduce((s, m) => s + m.w, 0));
+  const [s, deep] = [d.walls[k]?.modules || [], activeWalls(d).flatMap((w) => d.walls[w].modules)].map(inches).find(([a, b]) => a + b > 0) || [0, 0];
+  return s + deep ? (deep > s ? "D" : "S") : d.walls[k]?.depth || "S";
+}
 const CLOSET_KEY = "artisan-closet-open";
 try { ui.closet = localStorage.getItem(CLOSET_KEY) === "1"; } catch { /* private mode */ }
 // A shared link stays in the address until the design is changed, so a reload (or a phone
@@ -139,7 +150,7 @@ try { ui.closet = localStorage.getItem(CLOSET_KEY) === "1"; } catch { /* private
 const linkText = fromHash ? location.hash : ""; // the link as it stands in the address, until the first change
 let linkIn = !!linkText;
 const dropLink = () => { linkIn = false; if (location.hash) history.replaceState(null, "", location.pathname); };
-let viaLink = !!fromHash && !ui.docId; // looking at someone's shared design
+let viaLink = !!fromHash && !ui.docId && !mine; // looking at someone's shared design
 // Every cabinet gets its place before anything is remembered (the first undo entry, the snapshot a
 // refused change goes back to, "has it been worked on"), so the first change moves nothing else.
 fixPlaces(ui.design);
@@ -220,7 +231,7 @@ const scene = (() => {
       // on a wall's upright plane a cabinet carried past the end of its wall goes round the corner (aroundCorner)
       onDrag: (from, x, z, { upright } = {}) => (from.island ? dragIsland(from, x, z) : from.corner ? { wall: dragCorner(from.wall, x, z), corner: true }
         : dragModule(from, ...(upright ? aroundCorner(mdrag?.base || D(), from.wall, x, z, DEPTHS[(mdrag?.base || D()).walls[from.wall]?.modules[from.index]?.depth || "S"].inches) : [x, z]))),
-      onDragEnd: () => { cdrag = idrag = null; if (mdrag) endModuleDrag(); else commit(); },
+      onDragEnd: endCarry,
       onMeasure: () => renderTools(),
       onStep: () => renderTools(),
       lifelike: { fine: TOUCH ? 1 : 2 }, // real light and shadows (lifelike.js); a phone gets a lighter version
@@ -237,12 +248,18 @@ if (scene === NO_SCENE) { ui.view = "elev"; $("#view3d").hidden = true; $("#elev
 // A corner unit only goes in a corner, so dragging it moves it to whichever corner the pointer is nearest to
 // (cornerNear; two units swap). Every step starts again from the closet as it was when the unit was taken hold of: a
 // corner that it only passes by is left as it was.
+// What was carried, in 3D or on the floor plan, is let go.
+function endCarry() {
+  const full = !!cdrag?.said; // a corner unit still held over a corner without room for it
+  cdrag = idrag = null;
+  if (mdrag) endModuleDrag(); else commitKeeping(full);
+}
 function canDragCorner(key) { return cornerSpots(D()).some((k) => k !== key); }
 let cdrag = null; // { base, from, at, said }: that closet, the corner it stood in, the one it is in now, and the one last said to be full
 function dragCorner(key, x, z) {
   cdrag ||= { base: JSON.stringify(D()), from: key, at: key };
   const base = JSON.parse(cdrag.base), { from } = cdrag, to = cornerNear(base, base.corners[from], x, z, cdrag.at);
-  if (to === cdrag.at) return to;
+  if (to === cdrag.at) { cdrag.said = null; return to; }
   let now = base;
   if (to !== from) {
     const trial = JSON.parse(cdrag.base);
@@ -250,11 +267,11 @@ function dragCorner(key, x, z) {
     now = fixPlaces(keepPlaces(base, trial)); // as commit() will leave it
     const fresh = newProblems(collisions(base), collisions(now));
     if (fresh.length) {
-      if (cdrag.said !== to) { cdrag.said = to; toast(`No room for it in ${cornerRef(base, to)}: ${ofIt(base, to, fresh[0])}`); }
+      if (cdrag.said !== to) { cdrag.said = to; refuse(`No room for it in ${cornerRef(base, to)}: ${ofIt(base, to, fresh[0])}`); }
       return cdrag.at;
     }
   }
-  cdrag.at = to;
+  cdrag.at = to; cdrag.said = null;
   ui.design = now;
   unpick();
   ui.corner.side = to; ui.selCorner = to;
@@ -346,9 +363,16 @@ function endModuleDrag() {
     ui.design = strip(base);
     ui.selected = { wall: sel.wall, index: sel.indices[0], ...(n > 1 ? { indices: sel.indices } : {}) };
     ui.wall = sel.wall;
-    if (p) toast(`Not moved: ${p.why || "it can’t go there."}`);
+    if (p) refuse(`Not moved: ${p.why || "it can’t go there."}`);
   }
+  commitKeeping(!p?.ok);
+}
+// commit() after something carried was let go. `not`: it could not go there, and what was said about that stays.
+function commitKeeping(not) {
+  const said = not ? refusal : 0;
+  if (not) refusal = 0;
   commit();
+  if (said && said === toastSeq) refusal = said;
 }
 // Escape while something is carried: it goes back where it was. False when nothing is.
 let letGo = false; // the pointer is still down: when it comes up that is not a click
@@ -440,6 +464,8 @@ const snap = () => JSON.stringify({ design: D(), selected: ui.selected, wall: ui
 // window that was moved). A message that takes its place in the same moment (the offer to keep
 // the original, "changed in another tab") begins with it, so the warning is not lost.
 let headsUp = "";
+let refusal = 0; // the message that says why the last try did not go through, or warns of something: its number (toastSeq), see refuse()
+let warnedOf = ""; // the problem it warns of
 const withHeadsUp = (msg) => (headsUp ? `${headsUp}${/[.!?]$/.test(headsUp) ? "" : "."} ${msg}` : msg);
 let lastGood = null;
 let seen = null; // the picked cabinet and the wall tab as last drawn (JSON): what a refused change goes back to
@@ -455,17 +481,25 @@ function forgetDrawing(was, still = false) {
   if (ui.m2pend && drawn(was, ui.m2pend.key) !== drawn(D(), ui.m2pend.key)) ui.m2pend = null;
   if (!still && roomSize(was) !== roomSize(D())) ui.vb = {};
 }
-function commit({ room = false, still = false } = {}) {
-  if (lastGood && !room) keepPlaces(JSON.parse(lastGood).design, D()); // a cabinet changed on one wall: the ones on the other walls stay where they stand
+// The windows and doors that a wall of a custom room pushed along when it was moved: neither as far from the start of their
+// wall as before, nor from its end.
+function squeezed(d) {
+  const was = lastGood && JSON.parse(lastGood).design;
+  if (!was || !isCustom(d) || !isCustom(was) || was.openings.length !== d.openings.length || JSON.stringify(was.shape.pts) === JSON.stringify(d.shape.pts)) return [];
+  return d.openings.filter((o, i) => { const q = was.openings[i], end = (x, y) => wallLength(x, y.wall) - y.at - y.w; return o.kind === q.kind && (o.w !== q.w || (Math.abs(o.at - q.at) > 0.01 && Math.abs(end(d, o) - end(was, q)) > 0.01)); }).map(openingLabel);
+}
+function commit({ room = false, still = false, stay = !room, anew = false, placing = null } = {}) { // anew: the whole room is another one; placing: { m, wall }, a cabinet that is just added
+  if (lastGood && stay) keepPlaces(JSON.parse(lastGood).design, D()); // a cabinet changed on one wall, or a wall ticked or not: the cabinets on the other walls stay where they stand
   fixPlaces(D()); // every cabinet keeps its place from now on, whatever happens to the others
-  const moved = room ? fitOpenings(D()) : []; // a shorter wall keeps its windows and doors on it
+  const moved = room ? [...new Set([...(anew ? [] : squeezed(D())), ...fitOpenings(D())])] : []; // a shorter wall keeps its windows and doors on it
   const before = lastGood ? collisions(JSON.parse(lastGood).design) : [];
-  const fresh = newProblems(before, collisions(D()));
+  const wrong = collisions(D()), fresh = newProblems(before, wrong);
   headsUp = "";
   const out = (d) => (isCustom(d) ? d.shape.ids.filter((k) => d.corners[k] && !cornerPlace(d, k)).length : 0); // corner units whose corner sticks out into the room now
+  const gone = room && lastGood && out(D()) > out(JSON.parse(lastGood).design) ? "a corner unit was left out, because its corner now sticks out into the room. Undo brings it back." : "";
   // cabinets only taken away: kept like a room change, with what is still wrong said (onlyTakenAway)
-  if (fresh.length && (room || (lastGood && onlyTakenAway(JSON.parse(lastGood).design, D())))) toast(headsUp = `Heads up: ${problemText(fresh[0])}`);
-  else if (room && lastGood && out(D()) > out(JSON.parse(lastGood).design)) toast(headsUp = "Heads up: a corner unit was left out, because its corner now sticks out into the room. Undo brings it back.");
+  if (fresh.length && (room || (lastGood && onlyTakenAway(JSON.parse(lastGood).design, D())))) toast(headsUp = `Heads up: ${problemText(fresh[0])}${gone ? ` And ${gone}` : ""}`);
+  else if (gone) toast(headsUp = `Heads up: ${gone}`);
   else if (moved.length) toast(headsUp = `${moved[0][0].toUpperCase()}${moved[0].slice(1)} was moved or narrowed${moved.length > 1 ? `, with ${moved.length - 1} more,` : ""} to stay on its wall.`);
   else if (lastGood && fresh.length) {
     const s = JSON.parse(lastGood);
@@ -478,10 +512,15 @@ function commit({ room = false, still = false } = {}) {
     ui.selected = sel && ui.design.walls[sel.wall]?.modules[sel.index] ? sel : null;
     render();
     ui.say = null;
-    ui.refused = fresh[0]; // also shown where the change was asked for (the right-click menu)
-    toast(`Not placed: ${fresh[0]}`);
+    // Where no place was found for a new cabinet, what is wrong may be named after another one, pushed aside to make room for it.
+    const why = placing && !/ would be over by /.test(fresh[0]) && !fresh[0].startsWith(moduleInfo(placing.m).code) ? `there isn’t enough clear wall for it on ${wallRef(placing.wall)}.` : fresh[0];
+    ui.refused = why; // also shown where the change was asked for (the right-click menu)
+    refuse(`Not placed: ${why}`);
     return false;
   }
+  // This one went through. Why the last try did not is old news, and so is a warning once what it warned of is put right.
+  if (refusal !== toastSeq) refusal = 0; else if (refusal && !wrong.includes(warnedOf)) { hideToast(); refusal = 0; }
+  if (headsUp && (fresh.length || gone)) { refusal = toastSeq; warnedOf = fresh[0] || ""; }
   forgetDrawing(lastGood && JSON.parse(lastGood).design, still);
   lastGood = snap();
   remember();
@@ -676,6 +715,9 @@ function travel(step, say = step < 0 ? "Undone" : "Redone") {
   forgetDrawing(old);
   const now = row(D());
   if (sel && (now.length !== was.length || now.filter((m, j) => m !== was[j]).length > 1)) ui.selected = null;
+  // so does a corner unit: only where the same one still stands in the same corner
+  const unit = (d) => ui.selCorner && JSON.stringify([cornerOn(d, ui.selCorner), d.shape?.ids.length]);
+  if (ui.selCorner && unit(old) !== unit(D())) ui.selCorner = null;
   if (!walls().includes(ui.wall)) ui.wall = walls()[0];
   lastGood = snap();
   momentPassed();
@@ -835,6 +877,7 @@ function loadDesign(design, id) {
   $("#sendForm").elements.notes.value = ""; // and so did the notes for Artisan
   scene.clearMeasures();
   if (!walls().includes(ui.wall)) ui.wall = walls()[0];
+  depthWall = null;
   hist.list = []; hist.at = -1; // so does the undo history: undo must never write one design over another
   lastGood = null;              // take it as it was saved
   viaLink = false;
@@ -1088,19 +1131,29 @@ const dirOf = (a, b) => (b[0] > a[0] ? "R" : b[0] < a[0] ? "L" : b[1] > a[1] ? "
 const segLen = (a, b) => Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]);
 
 const PRESS = TOUCH ? "tap" : "click";
+// A new design in a room of its own shape, with nothing in it yet. False when there is no room to put the closet on the screen aside.
+function emptyRoom() {
+  if (!leaveDesign()) return false;
+  loadDesign(blankDesign(), null);
+  if (!ui.mode) setMode("standard");
+  ui.tab = "room";
+  $('#panel [data-preset="custom"]')?.click();
+  return true;
+}
 // The window opens where it was left: Cancel or Escape in the middle of an outline doesn't cost the corners placed so
 // far. With nothing drawn, a room that is more than a plain box shows as it stands, ready to be drawn on.
-function openDraw() {
-  if (draw.of !== opened || !draw.pts.length) {
-    Object.assign(draw, { pts: [], closed: null, hover: null, dir: "R", box: [...DRAW_VIEW], msg: "", of: opened });
-    const now = isCustom(D()) ? D().shape.pts : [];
+// `anew` (from the guided start): the drawing becomes a new design. The closet on the screen stays there until it is used.
+function openDraw(anew = false) {
+  if (draw.of !== opened || !draw.pts.length || draw.anew !== anew) {
+    Object.assign(draw, { pts: [], closed: null, hover: null, dir: "R", box: [...DRAW_VIEW], msg: "", of: opened, anew });
+    const now = isCustom(D()) && !anew ? D().shape.pts : [];
     if (now.length > 4) {
       draw.closed = now.map((p) => [...p]); draw.pts = now.map((p) => [...p]);
       draw.msg = "This is your room as it stands. Undo opens it again to change it, or Start again.";
     }
   } else draw.msg = draw.closed ? "Here is the room you drew. Use it, or Undo to change it." : `Here is your drawing so far: ${draw.pts.length} corner${draw.pts.length === 1 ? "" : "s"}. Carry on, or Start again.`;
   $("#drawIntro").textContent = `Looking down from above, ${PRESS} to place each corner. Walls stay square to each other. ${TOUCH ? "Tap" : "Click"} the first corner again to close the room.`;
-  $("#drawDlg").showModal();
+  showAtTop("#drawDlg");
   fitDraw();
   renderDraw();
 }
@@ -1264,7 +1317,8 @@ $("#drawDlg").addEventListener("click", (e) => {
   else if (b.id === "drawShut") drawShut();
   else if (b.id === "drawUse") {
     if (!draw.closed) return;
-    if (isCustom(D()) && JSON.stringify(D().shape.pts) === JSON.stringify(draw.closed)) return $("#drawDlg").close(); // the room as it stands
+    if (!draw.anew && isCustom(D()) && JSON.stringify(D().shape.pts) === JSON.stringify(draw.closed)) return $("#drawDlg").close(); // the room as it stands
+    if (draw.anew && !emptyRoom()) return $("#drawDlg").close();
     const hadCabinets = lineItems(D()).length > 0;
     if (!applyOutline(D(), draw.closed)) { draw.msg = "That outline can’t be used as a room."; return renderDraw(); }
     $("#drawDlg").close();
@@ -1272,10 +1326,10 @@ $("#drawDlg").addEventListener("click", (e) => {
     ui.wall = walls()[0];
     ui.m2 = {}; ui.m2pend = null; ui.vb = {};
     scene.clearMeasures();
-    commit({ room: true });
+    commit({ room: true, anew: true });
     record("draw", { walls: draw.closed.length });
     draw.pts = []; // it is the room now: the next time, the window opens on that
-    return toast(`Your room is drawn: ${draw.closed.length} walls.${hadCabinets ? " Undo brings back the old room and its cabinets." : " Tick the walls that get cabinets, and move the door if it’s in the wrong place."}`);
+    return toast(`Your room is drawn: ${draw.closed.length} walls.${hadCabinets ? " Undo brings back the old room and its cabinets." : " Tick the walls that get cabinets, and move the door if it’s in the wrong place."}${draw.anew ? keptNote() : ""}`);
   } else return;
   keepFocusIn("#drawDlg", renderDraw);
 });
@@ -1292,6 +1346,14 @@ $("#drawForm").addEventListener("submit", (e) => {
   else if (!drawAddPoint(p) && !started) draw.pts.pop();
   keepFocusIn("#drawDlg", renderDraw);
 });
+// Open a window that has fields to fill in, at its top. On a touch screen none of them is chosen yet: that would bring the
+// keyboard up over the rest of it.
+function showAtTop(sel) {
+  const dlg = $(sel), title = dlg.querySelector("h2");
+  dlg.showModal();
+  if (TOUCH) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
+  dlg.scrollTop = 0;
+}
 // Redraw part of a window without losing the keyboard: the same button gets the focus back.
 function keepFocusIn(sel, drawFn) {
   const el = document.activeElement;
@@ -1479,7 +1541,7 @@ function roomPane() {
     const along = custom ? "From wall start" : o.wall === "left" || o.wall === "right" ? "From back" : "From left";
     return `<div class="orow" data-oi="${i}">
       <div class="orow-h"><b>${o.kind === "window" ? "Window" : "Door"}</b>
-        <select data-o="wall">${openWalls.map((k) => `<option value="${k}" ${o.wall === k ? "selected" : ""}>${WALL_NAMES[k]}</option>`).join("")}</select>
+        <select data-o="wall">${openWalls.map((k) => `<option value="${k}" ${o.wall === k ? "selected" : wallLength(d, k) < o.w ? "disabled" : ""}>${WALL_NAMES[k]}</option>`).join("")}</select>
         <button class="icon-btn del" data-delopen="${i}" title="Remove">${ico("close")}</button></div>
       <div class="orow-f">
         <label>${along}${num(`step="0.25" min="0" data-o="at"`, o.at)}</label>
@@ -1522,10 +1584,11 @@ function roomPane() {
       <div class="fields">${depthInputs}${cornerInputs}</div>
       <details class="roomx" ${ui.roomOpen ? "open" : ""}><summary>${pro() ? `Windows, doors, columns${custom ? "" : " and slopes"}` : "Windows and doors"}${nRoom ? ` <em>${nRoom}</em>` : ""}</summary>
         <p class="tiny">Cabinets can’t go over a window (unless its sill is above ${cabinetTop(d)}"${stackTop(d) ? ", the top of the tallest cabinets" : d.crown ? ", the cabinets with crown" : ""}), a door or its swing, a column, a low soffit, or a sloped ceiling under ${cabinetTop(d)}".</p>
+        ${d.type === "reach" ? `<p class="tiny">The closet’s own door is at its front, across from the cabinets, so it takes nothing off this wall.</p>` : ""}
         ${openRows}${obRows}${slopeRow}
         <div class="add-room">
           <button class="btn ghost sm" data-addopen="window">+ Window</button>
-          <button class="btn ghost sm" data-addopen="door">+ Door</button>
+          ${d.type === "reach" ? "" : `<button class="btn ghost sm" data-addopen="door">+ Door</button>`}
           ${pro() ? `<button class="btn ghost sm" data-addob="column">+ Column</button>
           <button class="btn ghost sm" data-addob="soffit">+ Soffit</button>` : ""}
         </div>
@@ -1585,7 +1648,7 @@ function cornerMap(d, spots, cn, full) {
     const [x, y] = middles[i], there = cornerOn(d, key);
     return `<button type="button" class="cdot${key === cn.side ? " on" : ""}${there ? " has" : full[key] ? " nofit" : ""}" data-cside="${key}" style="left:${((x / w) * 100).toFixed(2)}%;top:${((y / h) * 100).toFixed(2)}%" title="${words(key)}" aria-label="${words(key)}">${there ? ico("check") : ico("plus")}</button>`;
   }).join("");
-  return `<div class="cmap" role="group" aria-label="Which corner" style="width:${w}px;aspect-ratio:${w}/${h}${apart < 26 ? `;--dot:${Math.max(13, Math.floor(apart - 3))}px` : ""}">
+  return `<div class="cmap" role="group" aria-label="Which corner" style="width:${w}px;aspect-ratio:${w}/${h}${apart < 26 ? `;--dot:clamp(12px, ${(((apart - 3) / w) * 100).toFixed(1)}cqw, 22px)` : ""}">
       <svg viewBox="0 0 ${w} ${h}" aria-hidden="true"><polygon class="cm-floor" points="${line(d.shape.pts)}"/>${cabs}<polygon class="cm-unit${full[cn.side] && !same ? " bad" : ""}" points="${ell(cornerPlace(d, cn.side), cc.size, DEPTHS[cc.depth].inches)}"/>${sides}</svg>${dots}</div>
       <select class="cmap-is" data-cpick aria-label="Which corner">${spots.map((key) => `<option value="${key}" ${key === cn.side ? "selected" : ""}>${cornerName(d, key)}${cornerOn(d, key) ? ` · ${cornerInfo(cornerOn(d, key)).code}` : full[key] ? " · no room yet" : ""}</option>`).join("")}</select>`;
 }
@@ -1600,6 +1663,7 @@ function openWalls(d) {
 function cabinetPane() {
   const d = D();
   if (!walls().includes(ui.wall)) ui.wall = walls()[0];
+  if (depthWall !== ui.wall) { depthWall = ui.wall; ui.depth = usualDepth(d, ui.wall); }
   const geo = wallGeometry(d);
   const g = geo[ui.wall], opens = openWalls(d), openOn = (k) => (geo[k].free > 0 && opens[k] ? opens[k] : { free: geo[k].free, longest: geo[k].free, by: "" }), open = openOn(ui.wall);
   const tabs = walls().length < 2 ? "" : `<div class="tabs" role="group" aria-label="Which wall">${walls().map((k) => {
@@ -1607,6 +1671,8 @@ function cabinetPane() {
     return `<button class="tab ${ui.wall === k ? "on" : ""}" data-wall="${k}">${WALL_NAMES[k]}<small class="${free < 0 ? "bad" : ""}">${free < 0 ? `${-free}" over` : `${free}" free`}</small></button>`;
   }).join("")}</div>`;
   const depthBtns = Object.entries(DEPTHS).map(([k, v]) => `<button class="seg ${ui.depth === k ? "on" : ""}" data-depth="${k}">${v.label}</button>`).join("");
+  const made = styleById[ui.style]?.filler ? null : styleById[ui.style]?.depths; // the depths the picked style comes in: beside its sizes only those can be chosen
+  const depthPick = !made || made.length > 1 ? `<div class="segs">${depthBtns}</div>` : `<div class="segs">${Object.entries(DEPTHS).map(([k, v]) => `<button class="seg ${ui.depth === k ? "on" : ""}" data-depth="${k}" ${made.includes(k) ? "" : "disabled"}>${v.label}</button>`).join("")}</div><p class="hint">This one is only made ${DEPTHS[made[0]].label}.</p>`;
   const available = STYLES.filter((s) => s.depths.includes(ui.depth));
   const custom = ui.style === "custom", filler = ui.style === "filler", corner = ui.style === "corner";
   if (!custom && !filler && !corner && !available.find((s) => s.id === ui.style)) ui.style = available[0].id;
@@ -1621,7 +1687,7 @@ function cabinetPane() {
   const cornerNow = cornerSides.includes(cn.side) ? cornerOn(d, cn.side) : null;
   const cornerPick = !corner ? "" : !cornerSides.length
     ? `<p class="hint corner-hint">${isCustom(d) ? `A corner unit goes where two walls meet, and takes at least ${CORNERS[0].size}" of both. No corner of this room has walls that long.`
-      : "A corner unit goes where the back wall meets a side wall. Under Room, pick a walk-in with cabinets on the back and on a side wall, then come back here."}</p>`
+      : "A corner unit goes where two walls meet, and a reach-in has only its back wall. Under Room, pick a walk-in or a room of your own shape, then come back here."}</p>`
     : `<h3>Which corner</h3>${isCustom(d) ? cornerMap(d, cornerSides, cn, cornerFull)
       : `<div class="segs" aria-label="Which corner">${cornerSides.map((k) => `<button class="seg ${cn.side === k ? "on" : ""}" data-cside="${k}">${k === "left" ? "Back-left" : "Back-right"}${d.corners[k] ? " ✓" : ""}</button>`).join("")}</div>`}
       <h3>Size</h3><div class="chips">${CORNERS.map((c) => `<button class="chip ${cn.code === c.code ? "on" : ""}" data-ccode="${c.code}" title="${c.code}: ${c.size}&quot; along each wall, ${DEPTHS[c.depth].label}">${c.size}" · ${DEPTHS[c.depth].label}</button>`).join("")}</div>
@@ -1663,7 +1729,7 @@ function cabinetPane() {
     : "";
   const clash = clashWords(d);
   // The same options as the right-click menu, for the keyboard and for touch: on every row.
-  const moreBtn = `<button class="icon-btn" data-act="more" aria-haspopup="dialog" title="More options: depth, fillers,${pro() ? " a stacker on top," : ""} move to another wall">${ico("more")}</button>`;
+  const moreBtn = `<button class="icon-btn" data-act="more" aria-haspopup="dialog" title="More options: depth, ${pro() ? "fillers, a stacker on top, " : ""}move to another wall">${ico("more")}</button>`;
   const gone = `<button class="icon-btn del" data-act="remove" title="Remove">${ico("close")}</button>`;
   listed = d.walls[ui.wall].modules.slice();
   const list = d.walls[ui.wall].modules.map((m, i) => {
@@ -1694,7 +1760,7 @@ function cabinetPane() {
         <div class="row-acts"><button class="mini-btn" data-act="interior" title="Choose shelves, rods, drawers and doors">${ico("interior")}Interior…</button>
           <button class="mini-btn" data-act="dup" title="Duplicate: add a copy next to it, same interior (D)">${ico("copy")}Duplicate</button>${hinge}${moves}</div></div>` : ""}</li>`;
   }).join("");
-  flyParts = { custom, filler, corner, fw, cn, depthBtns, widthChips, fillerPick, cornerPick, preview, addLabel,
+  flyParts = { custom, filler, corner, fw, cn, depthPick, widthChips, fillerPick, cornerPick, preview, addLabel,
     addOff: corner && (!cornerSides.length || sameCorner), cornerOk: cornerSides.length > 0 };
   // whole-wall shortcuts: copy this wall onto the one opposite, or turn its run around
   const n = d.walls[ui.wall].modules.length;
@@ -1717,7 +1783,7 @@ function cabinetPane() {
       ${tabs}
       <div class="meter"><div style="width:${Math.min(100, (g.used / Math.max(room, 1)) * 100)}%" class="${over ? "bad" : ""}"></div></div>
       <p class="meter-words"><span>${g.used}" of ${room}" used on ${wallRef(ui.wall)}</span><b class="${over ? "bad" : ""}">${over ? `${-g.free}" over` : `${open.free}" free`}</b></p>
-      ${taken > 0 ? `<p class="tiny taken">${open.by ? `The ${open.by} take${open.by.endsWith("s") ? "" : "s"}` : "What is in the way takes"} ${taken}" of this wall.</p>` : ""}
+      ${taken > 0 ? `<p class="tiny taken">${open.by ? `The ${open.by} take${/^cabinets|s$/.test(open.by) ? "" : "s"}` : "What is in the way takes"} ${taken}" of this wall.</p>` : ""}
       <div class="h-row"><h3>Add a cabinet</h3><div class="segs" aria-label="Cabinet depth">${depthBtns}</div></div>
       ${styleCards}
       ${corner ? cornerPick : `<h3>Width</h3>${filler ? fillerPick : `<div class="chips widths">${widthChips}</div>`}`}
@@ -1789,7 +1855,7 @@ function islandClick(b) {
   const i = +(b.closest("[data-iu]")?.dataset.iu ?? -1);
   if (act === "add") {
     const first = firstIsland(d);
-    if (!first) return toast(`There is no room for an island here: it needs ${WALKWAY}" to walk on every side of it.`);
+    if (!first) return refuse(`There is no room for an island here: it needs ${WALKWAY}" to walk on every side of it.`);
     d.island = first;
     ui.say = "Island added.";
   }
@@ -1802,7 +1868,7 @@ function islandClick(b) {
   if (act === "less") reshapeIsland(d, { units: il.units.filter((_, j) => j !== i) });
   if (act === "best") {
     const at = placeIsland(d, il, [il.rot, (il.rot + 1) % 4]);
-    if (!at) return toast("There is no roomier spot for it. Make it smaller, or make room around it.");
+    if (!at) return refuse("There is no roomier spot for it. Make it smaller, or make room around it.");
     d.island = at;
   }
   if (act === "more") {
@@ -1813,7 +1879,7 @@ function islandClick(b) {
       reshapeIsland(t, { units: [...il.units, { ...last, w: v }] });
       return !islandProblems(t).length;
     });
-    if (!w) return toast(`There is no room for a longer island: it needs ${WALKWAY}" to walk on every side.`);
+    if (!w) return refuse(`There is no room for a longer island: it needs ${WALKWAY}" to walk on every side.`);
     reshapeIsland(d, { units: [...il.units, { ...last, w }] });
   }
   ui.selected = null; ui.selCorner = null; ui.selIsland = true;
@@ -2044,7 +2110,7 @@ function render() {
   $("#hint").textContent = ui.measure ? (TOUCH ? "Tap two points to measure" : "Click two points to measure · hold Shift for a straight line · Esc to stop")
     : ui.view === "plan" ? (TOUCH ? "Drag a cabinet to move it · tap it to pick it" : "Drag a cabinet to move it · right-click it to change it · scroll to zoom")
     : ui.view !== "3d" ? (TOUCH ? "Tap a cabinet to pick it · use + and − to zoom" : "Click a cabinet to pick it · right-click to change it · pinch or Ctrl+scroll to zoom")
-    : ui.look ? (scene.motion ? "Move your phone to look around · use the buttons to step back" : TOUCH ? "Drag to look around · use the buttons to step back or in" : "Drag to look around · scroll or use the buttons to step back or in")
+    : ui.look ? (scene.motion ? "Move your phone to look around · buttons step you back" : TOUCH ? "Drag to look around · use the buttons to step back or in" : "Drag to look around · scroll or use the buttons to step back or in")
     : TOUCH ? "Drag to turn · hold a cabinet to move it or change it"
     : "Drag a cabinet to move it · right-click it to change it · drag the room to turn it";
   document.querySelectorAll("[data-view]").forEach((b) => { b.classList.toggle("on", b.dataset.view === ui.view); b.setAttribute("aria-pressed", b.dataset.view === ui.view); });
@@ -2058,7 +2124,7 @@ function renderTools() {
 }
 // Where the camera stands (Pro): a row of buttons, or a list to choose from where the picture is narrow (app.css shows one of them).
 function drawCams() {
-  const c = $("#cams"), names = Object.entries(VIEWS).filter(([k]) => !(D().type === "reach" && (k === "left" || k === "right"))) // a reach-in has no cabinets on its sides
+  const c = $("#cams"), names = Object.entries(VIEWS).filter(([k, v]) => !v.pdf && !(D().type === "reach" && (k === "left" || k === "right"))) // a reach-in has no cabinets on its sides
     .map(([k, v]) => [k, k === "overview" ? "Overview" : v.name, v.title || "The opening view, from above"]);
   c.hidden = !(ui.view === "3d" && pro() && !ui.look);
   c.innerHTML = c.hidden ? "" : names.map(([k, name, title]) => `<button type="button" class="${scene.viewName === k ? "on" : ""}" data-cam="${k}" title="${esc(title)}">${name}</button>`).join("")
@@ -2124,7 +2190,7 @@ $("#picked").addEventListener("click", (e) => {
   if (act === "interior") return openInterior(at);
   if (act === "more") return openMenu(at, r.right - 312, r.top - 8);
   if (act === "noisland") { delete D().island; ui.say = "Island removed."; }
-  else if (act === "nocorner") { ui.say = "Corner unit removed."; D().corners[sel.wall] = null; }
+  else if (act === "nocorner") { ui.say = "Corner unit removed."; putCorner(D(), sel.wall, null); }
   else actOnPick(sel, act);
   commit();
   if (!canFocus(b) && document.activeElement === document.body) $("#sideTabs .on")?.focus({ preventScroll: true });
@@ -2454,8 +2520,7 @@ function endPlanDrag(e) {
   $("#elev").classList.remove("dragging");
   if (!moved) return;
   noClickUntil = performance.now() + 350;
-  cdrag = idrag = null;
-  if (mdrag) endModuleDrag(); else commit();
+  endCarry();
 }
 addEventListener("pointerup", endPlanDrag);
 addEventListener("pointercancel", endPlanDrag);
@@ -2498,7 +2563,7 @@ document.addEventListener("keydown", (e) => {
   const sel = ui.selected;
   if ((ui.selIsland || ui.selCorner) && (k === "delete" || k === "backspace") && (e.target === document.body || e.target.closest?.("#view3d, #elev, #picked, #ctx"))) {
     e.preventDefault();
-    if (ui.selIsland) delete D().island; else D().corners[ui.selCorner] = null;
+    if (ui.selIsland) delete D().island; else putCorner(D(), ui.selCorner, null);
     ui.say = ui.selIsland ? "Island removed." : "Corner unit removed.";
     commit();
     return closeMenu();
@@ -2549,16 +2614,19 @@ function panelClick(e) {
   if (b.id === "drawBtn") return openDraw();
   if (b.dataset.guide != null) return openGuide();
   if (b.dataset.shape) {
+    const had = lineItems(d).length > 0;
     applyShape(d, b.dataset.shape);
     ui.selected = null;
     ui.wall = walls()[0];
-    toast(`${ROOM_SHAPES[b.dataset.shape].name} room. Undo brings your cabinets back.`);
-    return commit({ room: true });
+    toast(`${ROOM_SHAPES[b.dataset.shape].name} room.${had ? " Undo brings your cabinets back." : " Drag its walls on the floor plan, or type their lengths."}`);
+    return commit({ room: true, anew: true });
   }
   if (b.dataset.split != null) {
     if (d.shape.pts.length + 2 > LIMITS.shapeWalls) return toast(`That is the most walls a room can have (${LIMITS.shapeWalls}).`);
-    if (!splitShapeWall(d, +b.dataset.split)) return toast("That wall is too short for a jog.");
-    ui.selected = null; // walls were renumbered
+    const i = +b.dataset.split, ids = [...d.shape.ids], now = (k) => { const n = ids.indexOf(k); return n < 0 ? k : `w${n > i ? n + 3 : n + 1}`; }; // the two walls of the jog come after wall i
+    if (!splitShapeWall(d, i)) return refuse("That wall is too short for a jog.");
+    ui.selected = null; // its cabinets may be on the other half now
+    ui.wall = now(ui.wall); ui.corner.side = now(ui.corner.side); ui.selCorner = ui.selCorner && now(ui.selCorner);
     if (!walls().includes(ui.wall)) ui.wall = walls()[0];
     return commit({ room: true });
   }
@@ -2592,8 +2660,6 @@ function panelClick(e) {
   if (b.dataset.floor) { d.room.floor = b.dataset.floor; return commit(); }
   if (b.dataset.wall) {
     ui.wall = b.dataset.wall; ui.selected = null;
-    const dep = wallDepth(d, ui.wall);
-    if (dep !== "mixed") ui.depth = dep;
     return render();
   }
   if (b.dataset.depth) { ui.depth = b.dataset.depth; return render(); }
@@ -2617,10 +2683,10 @@ function panelClick(e) {
   }
   const isAdd = b.id === "addBtn" || b.dataset.do === "add" || b.dataset.do === "addcustom";
   // adding from the options panel closes it, unless the cabinet didn't fit
-  const added = () => {
+  const added = (placing) => {
     const fromFly = ui.fly;
     ui.fly = false;
-    if (commit()) { if (fromFly) $(".cards .card.on")?.focus({ preventScroll: true }); return true; }
+    if (commit({ placing })) { if (fromFly) $(".cards .card.on")?.focus({ preventScroll: true }); return true; }
     if (fromFly) { ui.fly = true; render(); }
     return false;
   };
@@ -2665,7 +2731,7 @@ function panelClick(e) {
     const at = { wall: ui.wall, index: placeNew(d, ui.wall, m) }; // after the last cabinet, or past whatever is in the way there
     ui.selected = at;
     ui.say = `${moduleInfo(m).code} added to ${wallRef(ui.wall)}.`;
-    if (!added()) return;
+    if (!added({ m, wall: ui.wall })) return;
     if (!custom) record("add", { style: m.style, w: m.w, depth: m.depth }); // one of the customer's own counts once it is used (#ivApply)
     if (edit) openInterior(at, custom ? "own" : "style");
     return;
@@ -2700,7 +2766,7 @@ function panelClick(e) {
   }
   if (b.id === "fillerBtn") {
     const plan = addFillers(d, ui.wall);
-    if (plan?.length) toast(`Filler added. Artisan cuts it to fit on site.`);
+    if (plan?.length) toast(plan.length === 1 ? "Filler added. Artisan cuts it to fit on site." : `${plan.length} fillers added. Artisan cuts them to fit on site.`);
     return commit();
   }
   const li = b.closest(".mods li");
@@ -2748,6 +2814,11 @@ function addObstacle(kind) {
   const d = D();
   const def = OBSTACLE_DEFAULTS[kind];
   const W = isCustom(d) ? shapeBox(d).W : d.walls.back.width;
+  if (isCustom(d)) { // in a corner of the room, for a column the one furthest to the right at the back, for a soffit to the left
+    const w = Math.min(def.w, W), at = shapeWalls(d).map((f, i, ws) => insideCornerAt(ws, i) && [f.A[0] + (f.u[0] + f.n[0] < 0 ? -w : 0), f.A[1] + (f.u[1] + f.n[1] < 0 ? -def.d : 0)]).filter(Boolean)
+      .filter(([x, z]) => boxInShape(d.shape.pts, { x: [x, x + w], z: [z, z + def.d] })).sort((p, q) => p[1] - q[1] || (kind === "column" ? q[0] - p[0] : p[0] - q[0]));
+    if (at.length) return d.obstacles.push({ kind, ...def, w, x: +at[0][0].toFixed(2), z: +at[0][1].toFixed(2) });
+  }
   if (kind === "column") d.obstacles.push({ kind, ...def, x: +(W - def.w).toFixed(2), z: 0 });
   else d.obstacles.push({ kind, ...def, w: Math.min(W, def.w), x: 0, z: 0 });
 }
@@ -2839,7 +2910,7 @@ function drawFly() {
       : `<p class="tiny">You choose the shelves, rods, drawers and doors in the next step. The price follows what you put in.</p>`;
   const options = p.corner ? p.cornerPick
     : p.filler ? `<h3>Width</h3>${p.fillerPick}`
-    : `<h3>Width</h3><div class="chips widths">${p.widthChips}</div><h3>Depth</h3><div class="segs">${p.depthBtns}</div>`;
+    : `<h3>Width</h3><div class="chips widths">${p.widthChips}</div><h3>Depth</h3>${p.depthPick}`;
   el.innerHTML = `
     <div class="fly-top">${p.corner ? cornerPic(p.cn) : pic(ui.style)}<div>
       <div class="fly-head"><div><b>${esc(title)}</b><span>${esc(p.preview.code)}</span>${p.preview.price == null ? "" : `<span class="fly-price">${money(p.preview.price)}${PRICES_ARE_SAMPLE ? " <small>sample</small>" : ""}</span>`}</div>
@@ -2923,7 +2994,11 @@ function modAction(at, act, value) {
     delete m.custom;
     m.style = value;
     const s = styleById[value];
-    if (!s.widths.includes(m.w)) m.w = s.widths.reduce((a, w) => (Math.abs(w - m.w) < Math.abs(a - m.w) ? w : a));
+    if (!s.widths.includes(m.w)) {
+      const was = m.w;
+      m.w = s.widths.reduce((a, w) => (Math.abs(w - was) < Math.abs(a - was) ? w : a));
+      toast(`${s.name} isn’t made ${was}" wide, so this one is ${m.w}" now.`);
+    }
   }
   if (act === "width") {
     m.w = +value;
@@ -3232,10 +3307,13 @@ function closeMenu() {
   const el = $("#ctx");
   const had = !el.hidden && el.contains(document.activeElement);
   el.hidden = true; menuAt = null;
-  if (had) ["#picked [data-pact=more]", "#panel .mods li.sel [data-act=more]", "#picked button", "#addBtn", "#sideTabs .on"].map((q) => $(q)).find((x) => x && canFocus(x))?.focus({ preventScroll: true }); // back to where the keyboard was
+  const back = ["#picked [data-pact=more]", "#panel .mods li.sel [data-act=more]"]; // the two buttons that open it
+  if (had) [...(menuFromList ? back.reverse() : back), "#picked button", "#addBtn", "#sideTabs .on"].map((q) => $(q)).find((x) => x && canFocus(x))?.focus({ preventScroll: true }); // back to where the keyboard was
 }
+let menuFromList = false; // it was opened from the list of the wall's cabinets
 function openMenu(at, x, y) {
   if (at.island) return showIsland();
+  menuFromList = !!document.activeElement?.closest?.("#panel .mods");
   menuNote = "";
   menuAt = at;
   if (!at.corner) { ui.selected = { wall: at.wall, index: at.index }; ui.wall = at.wall; render(); }
@@ -3274,8 +3352,7 @@ function drawMenu() {
       <div class="ctx-head"><b>${info.code}</b><span>${esc(info.name)} · ${money(info.price)}</span></div>
       <label class="ctx-row"><span>Corner</span><select data-cact="corner">${opts}</select></label>
       ${custom && canDragCorner(at.wall) ? `<label class="ctx-row"><span>Where it stands</span><select data-cact="cmove">${cornerSpots(d).map((k) => `<option value="${k}" ${k === at.wall ? "selected" : ""}>${cornerName(d, k)}</option>`).join("")}</select></label>` : ""}
-      <div class="ctx-acts">${!custom && cornerFree(d, other) ? `<button data-cact="cmove">Move to the back-${other} corner</button>` : ""}<button data-cact="remove" class="danger">Remove corner</button></div>
-      ${custom || cornerFree(d, other) ? "" : `<p class="ctx-note">To move it to the back-${other} corner, turn on cabinets on the ${other} wall first.</p>`}`;
+      <div class="ctx-acts">${custom ? "" : `<button data-cact="cmove">Move to the back-${other} corner</button>`}<button data-cact="remove" class="danger">Remove corner</button></div>`;
     return;
   }
   const m = d.walls[at.wall].modules[at.index];
@@ -3338,7 +3415,7 @@ function menuAct(act, v) {
   if (act === "towall" && !walls().includes(v)) return closeMenu();
   if (menuAt.corner) {
     if (act === "remove") {
-      d.corners[menuAt.wall] = null;
+      putCorner(d, menuAt.wall, null);
       ui.selCorner = null;
       const at = $("#ctx").contains(document.activeElement);
       commit(); closeMenu();
@@ -3351,13 +3428,19 @@ function menuAct(act, v) {
       ui.say = `${cornerInfo(d.corners[to]).code} moved to ${cornerRef(d, to)}.`;
       menuAt = { wall: to, corner: true, was: from }; // before the redraw, which closes a menu whose unit is gone
       ui.selCorner = to;
-      if (!commit()) { menuAt = { wall: from, corner: true }; ui.selCorner = from; menuNote = `It can’t go in ${cornerRef(d, to)}: ${ofIt(d, to, ui.refused || "it would overlap the cabinets there.")}`; return renderMenu(); }
+      if (!commit()) { menuAt = { wall: from, corner: true }; ui.selCorner = from; render(); menuNote = `It can’t go in ${cornerRef(d, to)}: ${ofIt(d, to, ui.refused || "it would overlap the cabinets there.")}`; return renderMenu(); }
       menuAt = { wall: to, corner: true };
       menuNote = ""; ui.corner.side = to;
       return renderMenu();
     }
-    if (act === "corner") { const [code, interior] = v.split("|"); putCorner(d, menuAt.wall, { code, interior }); }
-    commit(); return renderMenu();
+    if (act === "corner") {
+      const at = menuAt.wall, [code, interior] = v.split("|");
+      putCorner(d, at, { code, interior });
+      const said = commit() ? "" : `That one has no room here: ${ofIt(d, at, ui.refused || "it would overlap the cabinets there.")}`;
+      if (!menuAt) return; // the unit is gone, and its menu with it
+      menuNote = said;
+    }
+    return renderMenu();
   }
   if (act === "hinge") { const m = d.walls[menuAt.wall].modules[menuAt.index]; if (m.hinge === v || (!m.hinge && v === "L")) return; }
   if (act === "interior") return openInterior({ ...menuAt });
@@ -3434,16 +3517,17 @@ function panelChange(e) {
   }
   if (t.dataset.cab) {
     const k = t.dataset.cab;
-    if (!t.checked && walls().length === 1) { t.checked = true; return toast("A walk-in needs cabinets on at least one wall."); }
+    if (!t.checked && walls().length === 1) { t.checked = true; return toast(`${isCustom(d) ? "A room" : "A walk-in"} needs cabinets on at least one wall.`); }
     d.cab[k] = t.checked;
+    if (d.lent) d.lent = d.lent.filter((w) => w !== k); // it is on because it was asked for now (putCorner)
     if (!walls().includes(ui.wall)) ui.wall = walls()[0];
     ui.selected = null;
-    return commit({ room: true });
+    return commit({ room: true, stay: true });
   }
   if (t.dataset.wlen !== undefined) {
     const i = +t.dataset.wlen;
     const want = bounded(t, 6, 600, 0, "A wall");
-    if (!setShapeWallLength(d, i, want.v)) { toast("That length doesn’t fit with the other walls. Change the wall after it first."); return render(); }
+    if (!setShapeWallLength(d, i, want.v)) { refuse("That length doesn’t fit with the other walls. Change the wall after it first."); return render(); }
     return commit({ room: true }), want.say();
   }
   const iu = t.closest("[data-iu]");
@@ -3523,7 +3607,7 @@ function panelChange(e) {
     if (t.dataset.act === "fwidth") m.w = clampFiller(t.value);
     const said = t.dataset.act === "fwidth" ? fillerNote(t.value, m.w) : "";
     if (said) toast(said);
-    if (!commit() && said) toast(`${said} Not placed: ${ui.refused}`); // the refusal is about the width that was tried, so say which
+    if (!commit() && said) refuse(`${said} Not placed: ${ui.refused}`); // the refusal is about the width that was tried, so say which
     return;
   }
 }
@@ -3728,7 +3812,7 @@ function openSend(ids) {
   $("#shotsField").hidden = !!sending;
   if (!sending) renderShots();
   $("#sendLong").hidden = true;
-  $("#sendDlg").showModal();
+  showAtTop("#sendDlg");
 }
 $("#sendWhat").addEventListener("click", (e) => {
   if (e.target.id !== "sendMore") return;
@@ -3795,9 +3879,15 @@ document.querySelectorAll("dialog [data-close]").forEach((b) => b.addEventListen
 // The four pictures of a closet for its PDF: all of it, from above, and the two other views that show the most of its cabinets.
 function viewsFor(d) {
   if (!isWalk(d) && !isCustom(d)) return ["overview", "front", "top", "cornerL"];
-  const full = activeWalls(d).filter((k) => d.walls[k].modules.length).map((k) => ({ n: wallFrame(d, k).n, w: d.walls[k].modules.reduce((s, m) => s + m.w, 0) }));
-  const seen = ({ dir: [x, , z] }) => full.reduce((s, { n, w }) => s + w * Math.max(0, (n[0] * x + n[1] * z) / Math.hypot(x, z)), 0);
-  const best = ["cornerL", "cornerR", "front", "left", "right"].map((k) => [k, seen(VIEWS[k])]).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k]) => k);
+  // how much of each thing a view shows: nothing of what is cut away with a wall that is looked through
+  const things = standing(d), names = Object.keys(VIEWS).filter((k) => !VIEWS[k].flat && VIEWS[k].dir && (isCustom(d) || !VIEWS[k].pdf)).concat("front", "left", "right");
+  const shown = (k, on) => { const [x, , z] = VIEWS[k].dir, to = on.map((f) => (f.n[0] * x + f.n[1] * z) / Math.hypot(x, z)); return Math.min(...to) < -0.01 ? 0 : to.reduce((a, b) => a + b, 0) / to.length; };
+  // the two that together show the most
+  let best = ["cornerL", "cornerR"], most = 0;
+  for (const [i, a] of names.entries()) for (const b of names.slice(i + 1)) {
+    const all = things.reduce((s, { on, w }) => { const [p, q] = [shown(a, on), shown(b, on)]; return s + w * (Math.max(p, q) + 0.2 * Math.min(p, q)); }, 0);
+    if (all > most + 0.01) { most = all; best = [a, b]; }
+  }
   return ["overview", "top", ...best];
 }
 // Pictures of a closet from several angles, for its PDF. (The caller puts the open closet back in the 3D view.)
@@ -3972,6 +4062,8 @@ function momentPassed() {
   changes++;
   if (toastOn && overtaken(toastOn.scope, toastOn.at, momentNow())) hideToast();
 }
+// Why something could not be done. The next change that goes through takes it away again (commit).
+function refuse(msg) { toast(msg); refusal = toastSeq; warnedOf = ""; }
 function toast(msg, action) {
   const t = $("#toast");
   const inside = t.contains(document.activeElement); // the keyboard is on the message this one replaces
@@ -4147,12 +4239,9 @@ initOnboard({
     setTimeout(() => startTour(() => { openingHeld = false; tellOpening(said); }), 350);
   },
   draw() {
-    if (!leaveDesign()) return;
-    loadDesign(blankDesign(), null);
-    if (!ui.mode) setMode("standard");
-    ui.tab = "room";
-    $('#panel [data-preset="custom"]')?.click();
-    openDraw();
+    // with nothing of theirs on the screen, straight on to an empty room: without a drawing there are the shapes to pick from
+    if (!ui.docId && !unsavedWork() && !viaLink) return emptyRoom() && openDraw();
+    openDraw(true);
   },
 });
 showMode();
@@ -4185,6 +4274,7 @@ new MutationObserver(() => sayOpening()).observe($("#tour"), { attributes: true,
 lastGood = snap();
 remember();
 render();
+if (mine && fromHash) { dropLink(); autosave(); }
 // A link is on screen. The closet put aside may be one of the saved designs: note which, so that
 // going back opens that one and adds no copy of it (found by what it is, like the design on
 // screen). And a second closet that needed a home (`extra`, at the top) joins My designs now.

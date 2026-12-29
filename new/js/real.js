@@ -112,9 +112,9 @@ const SEEN = `${HEAD}
   }`;
 
 const boardVs = `${HEAD}${BOARD}
-  out vec3 vLocal, vAt, vRest, vRestN, vHere, vN, vLn; flat out vec4 fHalf, fPatch, fPaint; flat out vec3 fSpots;
+  out vec3 vLocal, vAt, vRest, vRestN, vHere, vN, vLn; flat out vec4 fHalf, fPatch, fPaint; flat out vec3 fSpots; flat out float fSlope;
   void main() {
-    place(); vLocal = local; vAt = onPatch; vRest = rest; vRestN = restN; vHere = here; vN = hereN; vLn = normal; fHalf = a1; fPatch = a3; fPaint = a5; fSpots = spots();
+    place(); fSlope = a4.w > 1.5 ? 1.0 : 0.0; vLocal = local; vAt = onPatch; vRest = rest; vRestN = restN; vHere = here; vN = hereN; vLn = normal; fHalf = a1; fPatch = a3; fPaint = a5; fSpots = spots();
     gl_Position = gone ? vec4(2.0, 2.0, 2.0, 1.0) : view * vec4(here, 1.0);
   }`;
 // The light on a board: each face has its patch; on a rounded edge the two faces are mixed.
@@ -130,6 +130,7 @@ const PATCH = `
 // The paper the room stands on, darkened softly round the room's outline (cells: its floor as rectangles) and a little
 // more on the side away from the light. How far a spot is from the room, and how much light is left there.
 const PAGE = `
+  flat in float fSlope;
   uniform vec4 cells[${CELLS}]; uniform int cellCount; uniform float openTop; uniform vec3 paperOpen, sliced;
   vec2 onPaper(vec2 p, vec3 soft) {
     float d = 1e5, e = 1e5; vec2 q = p - sunWay.xz * 26.0;
@@ -140,11 +141,12 @@ const PAGE = `
   // Where a wall or the floor is cut through it is drawn dark, as on a plan: the tops of the walls, and looked at
   // straight (sliced: the way to the eye) the ends of the walls beside the one you look at, with a line for the floor and
   // one along the ceiling. A column or a beam is cut through only where it runs on into the wall that is left out (postSkin).
-  // l, n: the way this face points, on its board and in the room; under: inches below the board's top; y: above the floor.
+  // l, n: the way this face points, on its board and in the room; under: inches below the board's top; y: above the floor
+  // (a low piece of wall, under a window, has no ceiling along its top; one under a slope has, however low it gets).
   bool cutFace(float skin, vec3 l, vec3 n, float under, float y) {
     bool flatOn = dot(sliced, sliced) > 0.5; int ends = int(floor((skin - 3.0) * 40.0 + 0.5)) - 1;
     bool end = ends < 0 ? abs(l.x) > 0.9 : (l.x < -0.9 && (ends & 1) > 0) || (l.x > 0.9 && (ends & 2) > 0) || (l.z < -0.9 && (ends & 4) > 0) || (l.z > 0.9 && (ends & 8) > 0);
-    return openTop > 0.5 && (skin > 2.5 && skin < 3.5 ? l.y > 0.9 || (end && dot(n, sliced) > 0.9) || (flatOn && under < 0.6 && y > 58.0) : skin > 8.5 && skin < 10.5 && l.y < 0.5 && flatOn);
+    return openTop > 0.5 && (skin > 2.5 && skin < 3.5 ? l.y > 0.9 || (end && dot(n, sliced) > 0.9) || (flatOn && under < 0.6 && (y > 58.0 || fSlope > 0.5)) : skin > 8.5 && skin < 10.5 && l.y < 0.5 && flatOn);
   }`;
 const boardFs = `${SEEN}${PATCH}${PAGE}
   in vec3 vLocal, vAt, vRest, vRestN, vHere, vN, vLn; flat in vec4 fHalf, fPatch, fPaint; flat in vec3 fSpots;
@@ -159,7 +161,7 @@ const boardFs = `${SEEN}${PATCH}${PAGE}
     vec3 soft = fromPatch(vAt, ln, fHalf.xyz, fSpots, fPatch.xy, only);
     // where a row of cabinets is cut away for the eye, the wall and the floor behind it never saw any light: they are shown as light as a shady spot
     if (skin < 10.5) for (int i = 0; i < gapCount; i++) { vec4 g = gaps[i]; if (all(greaterThan(vRest.xz, g.xy)) && all(lessThan(vRest.xz, g.zw)) && vRest.y < gapOf[i].x) soft = max(soft, paperOpen * vec3(1.05, 1.0, 0.92) * gapOf[i].y); }
-    if (cutFace(skin, ln, n, fHalf.y - vLocal.y, vRest.y)) { color = vec4(plainOut > 0.5 ? vec3(0.0105, 0.0095, 0.0085) : vec3(0.107, 0.1, 0.093), 1.0); return; }
+    if (cutFace(skin, ln, n, fHalf.y - vAt.y, vRest.y)) { color = vec4(plainOut > 0.5 ? vec3(0.0105, 0.0095, 0.0085) : vec3(0.107, 0.1, 0.093), 1.0); return; }
     if (skin < 2.5) { // wood: up and down on what stands, along the length on what lies
       bool faceUp = a.y >= a.x && a.y >= a.z, longX = fHalf.x >= fHalf.z; float shift = fPatch.w;
       vec2 at;
@@ -267,7 +269,7 @@ const penBoardFs = `${SEEN}${PATCH}${TOLD}${PAGE}
       vec2 o = onPaper(vRest.xz, soft); color = vec4(faces(n), 0.0, mix(o.y, 1.0, smoothstep(160.0, 260.0, o.x))); return;
     }
     if (skin > 13.5 && skin < 15.5) { color = vec4(faces(n), 6.0, 1.0); return; } // a lamp, and what is outside the window
-    if (cutFace(skin, ln, n, fHalf.y - vLocal.y, vRest.y)) { color = vec4(faces(n), 1.0, 0.0); return; }
+    if (cutFace(skin, ln, n, fHalf.y - vAt.y, vRest.y)) { color = vec4(faces(n), 1.0, 0.0); return; }
     if (skin > 2.5 && skin < 3.5) what = 2.0;
     float light = clay(vHere, n, soft);
     if (skin < 2.5 && fPatch.w < 0.0) what = 3.0; // the crown runs on from cabinet to cabinet

@@ -4,7 +4,7 @@
 // is a closed room with a ceiling. All sizes are inches.
 import * as THREE from "three";
 import { SKIN, UNITS, linear, postSkin } from "./real.js";
-import { activeWalls, ceilingAt, cornerOn, cornersOn, finishOf, insideCornerAt, insideShape, isCustom, isWalk, roomDepth, shapeBox, shapeWalls, ROOM_FLOORS, ROOM_WALLS } from "./design.js";
+import { activeWalls, ceilingAt, cornersOn, finishOf, insideCornerAt, insideShape, isCustom, isWalk, roomDepth, shapeBox, shapeWalls, standing, ROOM_FLOORS, ROOM_WALLS } from "./design.js";
 import { T } from "./catalog.js";
 
 export const CURB = 5.4; // how high a wall stays that is cut away, and a cabinet: just above its bottom shelf, so that it ends in a clean top
@@ -35,10 +35,10 @@ export function roomWalls(design, inside = false) {
 // Which way the closet looks: the side its cabinets open to, and from where it is best seen and lit.
 // turn: how far round from straight ahead, + is to the right; pitch: how far from above. Degrees.
 export function facing(design) {
-  const walls = roomWalls(design), on = activeWalls(design), v = [0, 0], units = isCustom(design) ? cornersOn(design) : null;
+  const walls = roomWalls(design), on = activeWalls(design), v = [0, 0], units = cornersOn(design);
   let sides = 0;
-  for (const w of walls) { // a corner unit counts for its side wall; in a custom room for both of its walls
-    const full = on.includes(w.k) && (design.walls[w.k]?.modules.length || (units ? units.some((u) => u.walls.includes(w.k)) : w.k !== "front" && w.k !== "back" && cornerOn(design, w.k)));
+  for (const w of walls) { // a corner unit counts for both of its walls
+    const full = on.includes(w.k) && (design.walls[w.k]?.modules.length || units.some((u) => u.walls.includes(w.k)));
     if (!full) continue;
     sides++; v[0] += w.n[0] * w.len; v[1] += w.n[1] * w.len;
   }
@@ -46,7 +46,28 @@ export function facing(design) {
   let turn = far > 20 ? Math.atan2(v[0], v[1]) / rad : 0;
   const both = sides > 2 || (sides === 2 && far < 20);
   if (sides <= 1) turn += 27; // one wall of cabinets is seen a little from the side
-  return { turn, pitch: !walk ? 17 : both ? 38 : 31, fov: both ? 40 : 26, side: both ? 21 : 15, up: walk ? 52 : 46 };
+  const pitch = !walk ? 17 : both ? 38 : 31, fov = both ? 40 : 26;
+  // In a room of any shape cabinets can stand on opposite sides, and a corner unit is cut away with either of its walls. Where
+  // something would be missing from there, the look round the room goes to where the least is (and to its front, where it can).
+  if (walk && sides > 1) {
+    const things = standing(design), box = isCustom(design) ? shapeBox(design) : { W: design.walls.back.width, D: roomDepth(design) }, all = things.reduce((s, t) => s + t.w, 0);
+    const away = (0.55 * Math.hypot(box.W, box.D) * Math.cos(pitch * rad)) / Math.tan((fov * rad) / 2); // about where the camera will be
+    const look = (a) => {
+      const dir = [Math.sin(a * rad), Math.cos(a * rad)], p = [box.W / 2 + dir[0] * away, box.D / 2 + dir[1] * away];
+      let lost = 0, plain = 0;
+      for (const { on, w } of things) {
+        if (on.some((f) => (p[0] - f.A[0]) * f.n[0] + (p[1] - f.A[1]) * f.n[1] < 0)) lost += w;
+        plain += (w * on.reduce((q, f) => q + f.n[0] * dir[0] + f.n[1] * dir[1], 0)) / on.length;
+      }
+      return { lost: lost / all, score: lost / all - (0.15 * plain) / all + 0.0004 * Math.abs(a) };
+    };
+    const here = look(turn);
+    if (here.lost > 0.01) {
+      let most = here.score - 0.05;
+      for (let i = 0; i < 36; i++) { const a = i * 10 - 180, { score } = look(a); if (score < most) { most = score; turn = a; } }
+    }
+  }
+  return { turn, pitch, fov, side: both ? 21 : 15, up: walk ? 52 : 46 };
 }
 // The way the sunlight goes for someone who looks from `turn` degrees round the room and `high` degrees up: it comes over
 // their right shoulder, so that shadows fall away behind what throws them, and from nearly overhead for a look from above.

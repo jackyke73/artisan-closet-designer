@@ -59,7 +59,7 @@ export class Marks {
       if (d !== this.ghosts) this.ghost.setAttribute("d", (this.ghosts = d));
     }
     for (const m of this.over ? [...this.list, this.over] : this.list) {
-      const pts = m.group.visible ? outline(m.group, camera, see, w, h) : [];
+      const pts = m.group.visible || cut.includes(m.group) ? outline(m.group, camera, see, w, h, !m.group.visible) : []; // one that is cut away: around the place where it stands
       const d = pts.length > 2 ? `M${pts.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join("L")}Z` : "";
       if (d !== m.d) { m.d = d; for (const p of m.el.children) p.setAttribute("d", d); }
       if (m !== this.over || this.tag.hidden) continue;
@@ -69,20 +69,27 @@ export class Marks {
   }
 }
 
-// The line around a cabinet: around its front if the camera looks at that, else around all that shows of it.
-function outline(group, camera, see, w, h) {
+// The line around a cabinet: around its front if the camera looks at that (of a corner unit, at both sides of it), else, or
+// with `all`, around all of it.
+function outline(group, camera, see, w, h, all = false) {
   group.updateWorldMatrix(true, false);
   const { lo, hi, line } = shape(group), at = (x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(group.matrixWorld), eye = camera.position;
   const on = (v) => { const p = new THREE.Vector4(v.x, v.y, v.z, 1).applyMatrix4(see); return p; };
   const flat = (list) => list.map((p) => [(p.x / p.w + 1) / 2 * w, (1 - p.y / p.w) / 2 * h]);
-  if (line) {
+  if (line && !all) {
     const mid = at((line[0][0] + line.at(-1)[0]) / 2, (lo.y + hi.y) / 2, (line[0][1] + line.at(-1)[1]) / 2);
     const to = camera.isOrthographicCamera ? new THREE.Vector3(0, 0, 1).transformDirection(camera.matrixWorld) : eye.clone().sub(mid).normalize();
-    const out = new THREE.Vector3(...(line.length > 2 ? [Math.sign(line[2][0] - line[1][0]), 0, 1] : [0, 0, 1])).transformDirection(group.matrixWorld);
-    if (to.y < 0.86 && to.dot(out) > 0.05) return flat(cut([...line.map(([x, z]) => at(x, lo.y, z)), ...line.slice().reverse().map(([x, z]) => at(x, hi.y, z))].map(on)));
+    const out = [[0, 0, 1], ...(line.length > 2 ? [[Math.sign(line[2][0] - line[1][0]), 0, 0]] : [])].map((n) => new THREE.Vector3(...n).transformDirection(group.matrixWorld)); // the ways its front looks
+    if (to.y < 0.86 && out.every((n) => to.dot(n) > 0.05)) return flat(cut([...line.map(([x, z]) => at(x, lo.y, z)), ...line.slice().reverse().map(([x, z]) => at(x, hi.y, z))].map(on)));
   }
-  const c = [lo.x, hi.x].flatMap((x) => [lo.y, hi.y].flatMap((y) => [lo.z, hi.z].map((z) => on(at(x, y, z))))), pts = c.filter((p) => p.w > NEAR);
-  for (let i = 0; i < 8; i++) for (const k of [1, 2, 4]) if (!(i & k)) { const a = c[i], b = c[i | k]; if (a.w > NEAR !== b.w > NEAR) pts.push(a.clone().lerp(b, (NEAR - a.w) / (b.w - a.w))); }
+  let feet = [[lo.x, lo.z], [hi.x, lo.z], [hi.x, hi.z], [lo.x, hi.z]]; // on the floor, all the way round
+  if (line?.length > 2) { // a corner unit leaves one corner of its square free
+    const [a, b, c] = line, off = (p, i) => Math.abs(p[i] - b[i]), free = [off(a, 0) > off(c, 0) ? a[0] : c[0], off(a, 1) > off(c, 1) ? a[1] : c[1]];
+    const from = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+    feet = feet.flatMap((p, i) => (from(p, free) < 3 ? [a, c].sort((q, r) => from(q, feet[(i + 3) % 4]) - from(r, feet[(i + 3) % 4])) : [p]));
+  }
+  const low = feet.map(([x, z]) => on(at(x, lo.y, z))), top = feet.map(([x, z]) => on(at(x, hi.y, z))), pts = [...low, ...top].filter((p) => p.w > NEAR);
+  for (const [a, b] of feet.flatMap((_, i) => { const j = (i + 1) % feet.length; return [[low[i], low[j]], [top[i], top[j]], [low[i], top[i]]]; })) if (a.w > NEAR !== b.w > NEAR) pts.push(a.clone().lerp(b, (NEAR - a.w) / (b.w - a.w)));
   return hull(flat(pts));
 }
 // Where cabinets stand in the room, [x0, z0, x1, z1, top]: those side by side on a wall as one box.

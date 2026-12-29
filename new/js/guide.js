@@ -1,8 +1,9 @@
 // Guided start: turns a few plain answers (closet shape, size, what is kept in it, doors) into a
 // finished closet that the customer can then change. Plain data in, a design out, so it is tested
 // on its own (test/guide.test.js).
-import { HEIGHT, CROWNS, allowedWidths, styleById } from "./catalog.js";
-import { defaultDesign, applyPreset, activeWalls, wallGeometry, addFillers, clashSet, isWalk, PRESETS, fixPlaces, fitOpenings } from "./design.js";
+import { HEIGHT, CROWNS, DEPTHS, allowedWidths, styleById } from "./catalog.js";
+import { defaultDesign, applyPreset, activeWalls, addFillers, fillerPlan, clashSet, isWalk, PRESETS, fixPlaces, fitOpenings } from "./design.js";
+import { WALKWAY } from "./kitchen.js";
 
 // What people keep, in the order the cabinets go along a wall.
 export const KEEP = [
@@ -37,6 +38,21 @@ function styleFor(need, doors, depth) {
   return doors === "glass" ? "glasshr" : "door2hr";
 }
 const depthFor = (style, depth) => (style === "shoe" ? "S" : depth); // shoe racks are 15" deep only
+
+// Which walls of a closet get cabinets, and how deep: { left, back, right } as far as the shape has them, each "S", "D" or
+// null for a wall left empty. Nothing is built that can't be walked up to. Deep cabinets become 15" ones on the walls
+// where they would leave less than 30" before them (WALKWAY), and where not even 24" would be left between two facing
+// runs, the right wall stays empty. So does a back wall with no room for a cabinet between the ones at its sides.
+// `slim`: walls that get 15" cabinets in any case.
+const SQUEEZE = 24, inches = (z) => (z ? DEPTHS[z].inches : 0);
+function wallsFor(on, width, depth, deep, slim) {
+  const sides = ["left", "right"].filter((k) => on.includes(k)), out = {}, between = () => width - inches(out.left) - inches(out.right);
+  const how = (k, clear) => (deep && !slim.has(k) && clear >= WALKWAY ? "D" : "S"); // `clear`: what deep ones would leave before them
+  for (const k of sides) out[k] = how(k, width - DEPTHS.D.inches * sides.length);
+  if (sides.length > 1 && between() < SQUEEZE) out.right = null;
+  if (on.includes("back")) out.back = sides.length && between() < Math.min(...allowedWidths("5s", "S")) ? null : how("back", depth - DEPTHS.D.inches);
+  return out;
+}
 
 export const MIN_CEILING = HEIGHT; // the cabinets are 90" tall
 export const crownFits = (ceiling, crown) => !crown || (CROWNS[crown] && ceiling >= HEIGHT + CROWNS[crown].h);
@@ -127,30 +143,48 @@ export function buildFromAnswers(answers) {
   if (!isWalk(d)) d.walls.left.width = d.walls.right.width = 72;
   d.ceiling = a.ceiling;
   d.crown = crownFits(a.ceiling, a.crown) ? a.crown : null;
-  const depth = a.deep ? "D" : "S";
   const keep = KEEP.map((k) => ({ id: k.id, weight: Math.max(0, Math.min(3, +a.keep?.[k.id] || 0)) })).filter((k) => k.weight > 0);
   if (!keep.length) keep.push({ id: "folded", weight: 1 });
   const doors = Object.hasOwn(DOORS, a.doors) ? a.doors : "open";
-  const kind = (id, weight) => {
-    const style = styleFor(id, doors, depth);
-    return { id, weight, style, depth: depthFor(style, depth), widths: allowedWidths(style, depthFor(style, depth)) };
+  const kinds = (depth) => { // what is kept, in cabinets of this depth; `spare`: shelves for a space too narrow for any of it
+    const kind = (id, weight) => {
+      const style = styleFor(id, doors, depth);
+      return { id, weight, style, depth: depthFor(style, depth), widths: allowedWidths(style, depthFor(style, depth)) };
+    };
+    return { needs: keep.map((k) => kind(k.id, k.weight)), spare: kind("folded", 0) };
   };
-  const needs = keep.map((k) => kind(k.id, k.weight));
-  const spare = kind("folded", 0);
-  const walls = activeWalls(d);
-  // Side walls start after the back wall's cabinets, so put a cabinet's depth there first.
-  for (const k of walls) d.walls[k].modules = [{ style: "5s", w: 24, depth, hinge: "L" }];
-  const geo = wallGeometry(d);
-  for (const k of walls) d.walls[k].modules = [];
-  const total = walls.reduce((s, k) => s + geo[k].end - geo[k].start, 0);
-  const weight = needs.reduce((s, n) => s + n.weight, 0);
-  const left = Object.fromEntries(needs.map((n) => [n.id, (total * n.weight) / weight]));
+  // Where the entry door swings before all of a wall, nothing is left on it. It is tried again with 15" cabinets if they were
+  // deep; a wall that stays empty takes no room from the others either, so then those are laid out again without it.
+  const slim = new Set();
+  for (let on = activeWalls(d); ;) {
+    const deep = layOut(d, a, on, slim, keep, kinds), bare = on.filter((k) => !d.walls[k].modules.length), again = bare.filter((k) => deep[k] === "D");
+    if (!bare.length || (bare.length === on.length && !again.length)) return d;
+    if (again.length) for (const k of again) slim.add(k); else on = on.filter((k) => !bare.includes(k));
+  }
+}
+// Fill these walls of `d`, a closet without cabinets otherwise. Returns how deep the cabinets on each are (wallsFor).
+function layOut(d, a, on, slim, keep, kinds) {
+  for (const k of activeWalls(d)) d.walls[k].modules = [];
+  const deep = wallsFor(on, a.width, isWalk(d) ? a.depth : Infinity, a.deep, slim), spares = {};
+  // A run stops short of the ones beside it: the sides begin in front of the back wall's cabinets, and the back wall's
+  // stand between the sides, not behind them, where nobody could reach them. (A corner unit is what would use the corner.)
+  const run = { back: [inches(deep.left), a.width - inches(deep.right)], left: [inches(deep.back), a.depth], right: [inches(deep.back), a.depth] };
+  const walls = on.filter((k) => deep[k]), length = (k) => run[k][1] - run[k][0];
+  const total = walls.reduce((s, k) => s + length(k), 0);
+  const weight = keep.reduce((s, n) => s + n.weight, 0);
+  const left = Object.fromEntries(keep.map((n) => [n.id, (total * n.weight) / weight]));
   const got = new Set();
-  const length = (k) => geo[k].end - geo[k].start;
   const longest = [...walls].sort((x, y) => length(y) - length(x));
   for (const [n, k] of longest.entries()) {
+    const { needs, spare } = kinds(deep[k]);
+    spares[k] = spare;
     const pieces = fillWall(length(k), needs, left, spare, got, longest.slice(n + 1).map(length));
-    d.walls[k].modules = pieces.map((p, i) => ({ style: p.need.style, w: p.w, depth: p.need.depth, hinge: i < pieces.length / 2 ? "L" : "R" }));
+    const mods = d.walls[k].modules = pieces.map((p, i) => ({ style: p.need.style, w: p.w, depth: p.need.depth, hinge: i < pieces.length / 2 ? "L" : "R" }));
+    if (k !== "back" || !mods.length || !(deep.left || deep.right)) continue;
+    // against the run at its side; between two of them what is left over is closed with fillers, as at the end of a wall
+    const over = length(k) - pieces.reduce((s, p) => s + p.w, 0);
+    if (deep.left && deep.right) for (const w of fillerPlan(over) || []) mods.push({ style: "filler", w, depth: deep[k], hinge: "L" });
+    mods[0].pos = run.back[0] + (deep.left ? 0 : over);
   }
   // A cabinet in the way of something (the entry door's swing, another run) is made narrower, or
   // becomes the spare shelf unit, until it stands clear; it comes out only when no size does. Last
@@ -162,7 +196,7 @@ export function buildFromAnswers(answers) {
       const hit = [...clashSet(d)].filter((key) => !key.startsWith("corner:")).map((key) => key.split(":"))
         .sort((x, y) => (y[0] === "back") - (x[0] === "back") || y[1] - x[1])[0];
       if (!hit) return;
-      const k = hit[0], i = +hit[1], m = d.walls[k].modules[i];
+      const k = hit[0], i = +hit[1], m = d.walls[k].modules[i], spare = spares[k];
       const was = { ...m, pos: m.pos || 0 };
       const sizes = styleById[was.style].filler ? [] : [
         ...allowedWidths(was.style, was.depth).filter((w) => w < was.w).reverse().map((w) => ({ w })),
@@ -177,12 +211,16 @@ export function buildFromAnswers(answers) {
   clear();
   for (const k of walls) addFillers(d, k);
   clear(); // a filler can land in a door swing too
-  return d;
+  return deep;
 }
 
 // What was asked for but is not in the closet that was built, because there was no room for it. The last question says so.
 export function leftOut(answers, design) {
-  const doors = Object.hasOwn(DOORS, answers.doors) ? answers.doors : "open", depth = answers.deep ? "D" : "S";
+  const doors = Object.hasOwn(DOORS, answers.doors) ? answers.doors : "open";
   const has = new Set(activeWalls(design).flatMap((k) => design.walls[k].modules.map((m) => m.style)));
-  return KEEP.filter((k) => answers.keep?.[k.id] > 0 && !has.has(styleFor(k.id, doors, depth)));
+  return KEEP.filter((k) => answers.keep?.[k.id] > 0 && !["S", "D"].some((depth) => has.has(styleFor(k.id, doors, depth))));
+}
+// The walls whose cabinets are 15" deep though deep ones were asked for: those would leave too little room to walk.
+export function notDeep(answers, design) {
+  return !answers.deep ? [] : activeWalls(design).filter((k) => design.walls[k].modules.some((m) => m.depth === "S" && !styleById[m.style].filler && styleById[m.style].depths.includes("D")));
 }

@@ -1,6 +1,6 @@
 // Front elevation of each wall as SVG, with closet codes and dimensions.
 import { HEIGHT as H, TOE, DRAWER_ZONE, CROWNS, doorLeaves } from "./catalog.js";
-import { fitText } from "./units.js";
+import { fitText, openWords } from "./units.js";
 import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornersOn, cornersAlong, ceilingAt, roomDepth, isWalk, WALL_NAMES, clashSet, isCustom, wallFrame, wallLength, crownPlan, picked, obstaclePart, stackTop, islandOn } from "./design.js";
 import { stackerOf, islandStyle, islandDoors, islandLength, ISLAND_H, ISLAND_TOP } from "./kitchen.js";
 
@@ -188,10 +188,14 @@ export function wallSvg(design, k, selected) {
       parts.push(`<rect x="${a}" y="0" width="${b - a}" height="${H}" class="deadzone"/>`);
       parts.push(`<text x="${(a + b) / 2}" y="${H / 2}" class="deadlabel" transform="rotate(-90 ${(a + b) / 2} ${H / 2})">corner</text>`);
     }
-  } else if (k !== "back" && !units.length && geo.runStart > 0) {
-    const bx = X(0, geo.runStart);
-    parts.push(`<rect x="${bx}" y="0" width="${geo.runStart}" height="${H}" class="deadzone"/>`);
-    parts.push(`<text x="${bx + geo.runStart / 2}" y="${H / 2}" class="deadlabel" transform="rotate(-90 ${bx + geo.runStart / 2} ${H / 2})">back run</text>`);
+  } else {
+    // the corner that the cabinets of the wall beside it stand in
+    for (const [a, b, label] of [[0, geo.runStart, k === "back" ? "left run" : "back run"], [geo.end, geo.len, "right run"]]) {
+      if (b - a < 0.01 || units.some((u) => (u.at > 0) === (a > 0))) continue; // a corner unit stands there
+      const bx = X(a, b - a), mid = bx + (b - a) / 2;
+      parts.push(`<rect x="${bx}" y="0" width="${b - a}" height="${H}" class="deadzone"/>`);
+      parts.push(`<text x="${mid}" y="${H / 2}" class="deadlabel" transform="rotate(-90 ${mid} ${H / 2})">${label}</text>`);
+    }
   }
   wall.modules.forEach((m, i) => {
     const info = moduleInfo(m);
@@ -206,7 +210,7 @@ export function wallSvg(design, k, selected) {
   for (const [a, len] of geo.opens) {
     const ox = X(a, len);
     parts.push(`<rect x="${ox}" y="0" width="${len}" height="${H}" class="free"/>`);
-    parts.push(dim(ox, ox + len, H + 10, `${len}" open`, "muted"));
+    parts.push(dim(ox, ox + len, H + 10, openWords(len), "muted"));
   }
   if (geo.tail < -0.01) parts.push(`<rect x="${X(geo.end ?? W, -geo.tail)}" y="0" width="${-geo.tail}" height="${H}" class="over"/>`);
   parts.push(dim(0, W, H + 24, `Wall ${fmt(W)}`, "strong"));

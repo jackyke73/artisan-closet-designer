@@ -52,7 +52,7 @@ export const risen = (part, s) => { const [a, b] = span[part]; return ease((s - 
 export function orderLines() {
   const d = sunRoom(), items = lineItems(d);
   const line = (k) => (k === "crown" ? items.find((i) => i.crown)
-    : d.corners[k] ? items.find((i) => i.wall === "Left wall corner")
+    : d.corners[k] ? items.find((i) => i.wall === "Back-left corner")
     : items.find((i) => i.wall.toLowerCase().startsWith(k.slice(0, -1)) && i.index === +k.at(-1)));
   const lines = [...CABINETS, "crown"].map((part) => {
     const i = line(part), w = d.corners[part] ? `${i.code.slice(2, 4)}" × ${i.code.slice(2, 4)}"` : i.module ? `${i.module.w}"` : "";

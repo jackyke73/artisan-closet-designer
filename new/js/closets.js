@@ -27,6 +27,14 @@ if (engine) walkIn({
   dark: (on) => { paper = !on; onScroll(); }, // dark words on the plan's paper, white in the room
 });
 $("#openRoom").href = `designer.html#${encode(finishedRoom())}`; // the very room in the pictures
+// With the keyboard, a link in a caption that is not up takes the page to that caption's place in the walk, as in home.js.
+$("#walk").addEventListener("focusin", (e) => {
+  const cue = e.target.closest("[data-sc-cue]"), walk = e.currentTarget;
+  if (!engine || !cue || +getComputedStyle(cue).opacity > 0.85) return;
+  e.stopPropagation(); // (the engine would only center the link, which says nothing in a scene that stays in place)
+  const [from, to] = cue.dataset.scCue.split(" ").map(Number), at = to >= 1 ? 1 : from <= 0 ? 0 : (from + to) / 2;
+  scrollTo({ top: walk.offsetTop + at * (walk.offsetHeight - innerHeight), behavior: "instant" });
+});
 
 // What the showcase turns through. Each module set uses real catalog modules; the words are the
 // boss's list of features, the same as the sections further down.

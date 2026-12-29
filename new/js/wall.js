@@ -121,7 +121,7 @@ export function stretchWall({ section, progress, changed }) {
     field.setAttribute("aria-invalid", status.textContent ? "true" : "false");
   });
   field.addEventListener("change", () => { if (!status.textContent) field.value = state.width; });
-  $("#yours").addEventListener("submit", (e) => { e.preventDefault(); if (!status.textContent) location.href = go.dataset.link; else field.focus(); });
+  $("#yours").addEventListener("submit", (e) => { e.preventDefault(); if (status.textContent) return field.focus(); try { sessionStorage.setItem("artisan-closet-made", go.dataset.link.split("#")[1]); } catch { /* private mode */ } location.href = go.dataset.link; }); // (the designer keeps it as their own: "mine" in app.js)
   crownBox.addEventListener("change", () => { hand(); state.crown = crownBox.checked; set(state.width); });
   for (const b of looks) b.addEventListener("click", () => { state.shown = b.dataset.look === "real"; hand(); });
   let hold = null;

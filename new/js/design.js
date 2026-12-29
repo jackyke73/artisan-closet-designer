@@ -1,5 +1,5 @@
 // The design: room, walls, modules, corners. Pure data and math, no DOM.
-import { T, DEPTHS, HEIGHT, styleById, cornerByCode, cornerParts, cornerCode, CORNERS, CORNER_INTERIORS, FILLER_MAX, FILLER_MIN, clampFiller, customLook, customOrder, customCode, customName, normalizeCustom, customFromLook, customProblems, STYLES, CROWNS, CROWN_STICK, WIDTHS } from "./catalog.js";
+import { DRAWER_TOP, T, DEPTHS, HEIGHT, styleById, cornerByCode, cornerParts, cornerCode, CORNERS, CORNER_INTERIORS, FILLER_MAX, FILLER_MIN, clampFiller, customLook, customOrder, customCode, customName, normalizeCustom, customFromLook, customProblems, STYLES, CROWNS, CROWN_STICK, WIDTHS } from "./catalog.js";
 import { priceOf, sumPrices } from "./pricing.js";
 import { fmtIn } from "./units.js";
 import { allowedWidths, fillWidths, doorLeaves, INSIDE_FLOOR } from "./catalog.js";
@@ -123,6 +123,7 @@ function asItCame(design, blank) {
 }
 // Returns how many cabinets of a custom room this layout leaves out (0 from any other room).
 export function applyPreset(design, key) {
+  delete design.lent;
   const p = PRESETS[key];
   let left = 0;
   if (isCustom(design)) {
@@ -273,16 +274,26 @@ function syncShapeWalls(design) {
     if (L != null) o.at = +Math.max(0, Math.min(o.at, L - o.w)).toFixed(2);
   }
 }
+// The corner a wall starts at was moved along it (`was`: that wall as it was). What stands on it is measured from there,
+// so its places are measured again: it stays where it is in the room.
+function stayPut(design, was) {
+  const now = shapeWalls(design).find((w) => w.k === was.k), by = now.len - was.len;
+  if (now.u[0] * was.u[0] + now.u[1] * was.u[1] <= 0) return; // it runs the other way now
+  for (const m of design.walls[was.k].modules) if (typeof m.pos === "number") m.pos = Math.max(0, q4(m.pos + by));
+  for (const o of design.openings) if (o.wall === was.k) o.at = Math.max(0, +(o.at + by).toFixed(2));
+}
 // Move wall i out of (negative) or into (positive) the room. The walls on either side
 // stretch or shrink. Returns false and changes nothing if the outline would break.
 export function moveShapeWall(design, i, delta) {
   const pts = design.shape.pts.map((p) => [...p]);
-  const w = shapeWalls(design)[i];
+  const before = shapeWalls(design), w = before[i];
   const N = pts.length;
   for (const j of [i, (i + 1) % N]) pts[j] = [+(pts[j][0] + w.n[0] * delta).toFixed(3), +(pts[j][1] + w.n[1] * delta).toFixed(3)];
   if (!shapeOk(pts)) return false;
+  fixPlaces(design);
   design.shape.pts = pts;
   normalizeShape(design);
+  stayPut(design, before[(i + 1) % N]);
   syncShapeWalls(design);
   return true;
 }
@@ -300,7 +311,7 @@ export function splitShapeWall(design, i, step = 12) {
   if (w.len < 2 * MIN_WALL) return false;
   const mid = Math.round((w.len / 2) * 2) / 2;
   const M = [+(w.A[0] + w.u[0] * mid).toFixed(3), +(w.A[1] + w.u[1] * mid).toFixed(3)];
-  const trial = JSON.parse(JSON.stringify(design));
+  const trial = fixPlaces(JSON.parse(JSON.stringify(design))), after = shapeWalls(design)[(i + 1) % design.shape.pts.length];
   const sh = trial.shape;
   const a = `w${sh.next++}`, b = `w${sh.next++}`;
   // wall i keeps the first half; a zero-length wall `a` and the second half `b` follow
@@ -327,6 +338,7 @@ export function splitShapeWall(design, i, step = 12) {
     for (const j of [i + 2, (i + 3) % t.shape.pts.length]) t.shape.pts[j] = [+(pts[j][0] + w.n[0] * step * dir).toFixed(3), +(pts[j][1] + w.n[1] * step * dir).toFixed(3)];
     if (!shapeOk(t.shape.pts)) continue;
     normalizeShape(t);
+    stayPut(t, after);
     syncShapeWalls(t);
     if (collisions(t).length <= before) { Object.assign(design, renumberShape(t)); return true; }
     fallback = fallback || t;
@@ -348,6 +360,7 @@ function renumberShape(design) {
   design.corners = corners;
   design.openings = design.openings.map((o) => (map[o.wall] ? { ...o, wall: map[o.wall] } : o));
   design.shape.lead = (design.shape.lead || []).map((k) => map[k]).filter(Boolean);
+  if (design.lent) design.lent = design.lent.map((k) => map[k]).filter(Boolean);
   design.shape.ids = design.shape.ids.map((k) => map[k]);
   design.shape.next = design.shape.ids.length + 1;
   return design;
@@ -360,6 +373,7 @@ const boxAside = (design) => JSON.parse(JSON.stringify({ openings: design.openin
 // Start a custom room from one of ROOM_SHAPES. Cabinets are cleared; windows and doors too,
 // except an entry door.
 export function applyShape(design, key) {
+  delete design.lent;
   const t = ROOM_SHAPES[key];
   startShape(design, t.pts, t.cab, t.door);
 }
@@ -470,6 +484,7 @@ export function applyOutline(design, points) {
 
 // Turn the current preset room into a custom rectangle, keeping its cabinets, windows and doors.
 export function toCustom(design) {
+  delete design.lent;
   if (isCustom(design)) return;
   const walk = isWalk(design);
   const W = design.walls.back.width, RD = walk ? roomDepth(design) : 96; // a reach-in becomes a small room
@@ -480,8 +495,9 @@ export function toCustom(design) {
   const ids = ["w1", "w2", "w3", "w4"];
   for (const k of Object.keys(design.walls)) if (isShapeWall(k)) delete design.walls[k];
   design.type = "custom";
-  // the back wall goes into both corners, as in the box rooms; the left wall's cabinets stay at the back
-  design.shape = { pts: [[0, 0], [W, 0], [W, RD], [0, RD]], ids, next: 5, lead: ["w1"], box: boxAside(old) };
+  // the back wall (wall 1) goes into both corners as in the box room, unless a side wall was there first; the left wall's cabinets stay at the back
+  const lead = [...(leadOfCorners(old).includes("left") ? [] : ["w1"]), ...(leadOfCorners(old).includes("right") ? ["w2"] : [])];
+  design.shape = { pts: [[0, 0], [W, 0], [W, RD], [0, RD]], ids, next: 5, lead, box: boxAside(old) };
   syncShapeWalls(design);
   const was = walk ? activeWalls(old) : ["back"];
   keys.forEach((k, i) => {
@@ -560,6 +576,13 @@ export function cornersOn(design) {
 // The corner units on wall k, each with `at`: where along the wall's run it starts.
 export const cornersAlong = (design, k, units = cornersOn(design)) => units.filter((u) => u.walls.includes(k))
   .map((u) => { const i = u.walls.indexOf(k); return { ...u, at: u.far[i] ? +(u.lens[i] - u.size).toFixed(3) : 0 }; });
+// What stands in the closet, for choosing where to look from: the cabinets of each wall, and each corner unit, with the walls
+// it stands on (`on`, as wallFrame has them) and how much of it there is.
+export function standing(design) {
+  const f = (k) => wallFrame(design, k);
+  return [...activeWalls(design).filter((k) => design.walls[k].modules.length).map((k) => ({ on: [f(k)], w: design.walls[k].modules.reduce((s, m) => s + m.w, 0) })),
+    ...cornersOn(design).map((u) => ({ on: u.walls.map(f), w: u.size * 1.5 }))];
+}
 // A corner in words: "Back-left corner", "Corner of walls 2 and 3", and the same within a sentence.
 export function cornerName(design, key) {
   if (!isCustom(design)) return `Back-${key} corner`;
@@ -711,45 +734,56 @@ function layRun(g, wall) {
   return g;
 }
 
-export function wallGeometry(design) {
-  if (isCustom(design)) return customGeometry(design);
-  const walls = activeWalls(design);
-  const back = design.walls.back;
-  const geo = {};
-  const cornerSize = (side) => (cornerOn(design, side) ? cornerByCode[design.corners[side].code].size : 0);
-  const lc = cornerSize("left"), rc = cornerSize("right");
-  if (walls.includes("back")) geo.back = { start: lc, end: back.width - rc };
-  for (const side of ["left", "right"]) {
-    if (!walls.includes(side)) continue;
-    const c = side === "left" ? lc : rc;
-    const start = c || (walls.includes("back") ? maxDepth(back.modules) : 0);
-    geo[side] = { start, end: design.walls[side].width };
+// Where two walls with cabinets meet, one of them goes into the corner and the other stops in front of its deepest cabinet
+// (a corner unit takes its size of both). That is the back wall in a walk-in, and in a custom room the wall that ends in the
+// corner; or, where the corner is listed in `lead`, the wall it is named after (cornerPlace). The list follows whose
+// cabinets stood in the corner first (keepCorners), so that a cabinet put on the other wall never pushes them out.
+const leadOfCorners = (design) => (isCustom(design) ? design.shape.lead : design.lead) || [];
+const BACK_CORNERS = [{ key: "left", walls: ["back", "left"], far: [false, false] }, { key: "right", walls: ["back", "right"], far: [true, false] }];
+// The corners of the room, each with its two walls and whether their runs end there (as cornerPlace has it).
+function meetings(design, ws) {
+  if (!isCustom(design)) return isWalk(design) ? BACK_CORNERS : [];
+  return ws.flatMap((w, i) => (insideCornerAt(ws, i) ? [{ key: w.k, walls: [w.k, ws[(i - 1 + ws.length) % ws.length].k], far: [false, true] }] : []));
+}
+// Do the cabinets of wall k stand in the corner `at`, so that ones `deep` inches deep on the other wall can't go into it?
+// `g`: the wall laid out.
+const inCorner = (design, at, k, g, deep) => {
+  const mods = design.walls[k].modules, n = mods.length;
+  return !!n && (at.far[at.walls.indexOf(k)] ? g.len - (g.xs[n - 1] + mods[n - 1].w) : g.xs[0]) < deep - 0.01;
+};
+// `start` is where the cabinets begin, `runStart` where the run begins, `lead` the gap between the two, `opens` the open
+// stretches. A wall with align "end" packs its cabinets against its far end. `deep`: how deep the cabinets are that would go
+// on an empty wall.
+export function wallGeometry(design, deep = DEPTHS.S.inches) {
+  const custom = isCustom(design), ws = custom ? shapeWalls(design) : null, on = activeWalls(design), lead = leadOfCorners(design), geo = {};
+  for (const k of custom ? on : ["back", "left", "right"].filter((w) => on.includes(w))) { const len = custom ? ws[design.shape.ids.indexOf(k)].len : design.walls[k].width; geo[k] = { len, runStart: 0, end: len }; }
+  const full = (k) => design.walls[k].modules.length > 0, half = [];
+  const cut = (at, k, by) => { if (at.far[at.walls.indexOf(k)]) geo[k].end = geo[k].len - by; else geo[k].runStart = by; };
+  for (const at of meetings(design, ws)) {
+    if (!at.walls.every((k) => geo[k])) continue;
+    const unit = design.corners?.[at.key], [into, other] = lead.includes(at.key) === (at.walls[0] === at.key) ? at.walls : [at.walls[1], at.walls[0]];
+    if (unit) for (const k of at.walls) cut(at, k, cornerByCode[unit.code].size);
+    else if (full(into) || !full(other)) cut(at, other, maxDepth(design.walls[into].modules));
+    else half.push([at, into, other]);
   }
-  for (const k of Object.keys(geo)) {
-    geo[k].runStart = geo[k].start;
-    layRun(geo[k], design.walls[k]);
-  }
+  for (const k of Object.keys(geo)) if (full(k)) layRun(geo[k], design.walls[k]);
+  // an empty wall leaves a corner to the cabinets that already stand in it
+  for (const [at, into, other] of half) if (inCorner(design, at, other, geo[other], deep)) cut(at, into, maxDepth(design.walls[other].modules));
+  for (const k of Object.keys(geo)) if (!full(k)) layRun(geo[k], design.walls[k]);
   return geo;
 }
-
-// Custom rooms: where two cabinet walls meet in an inside corner, the earlier wall's run
-// goes into the corner and the later one starts in front of it, unless the later wall is
-// listed in shape.lead (it then goes into the corner instead). A corner unit takes its size of both. A wall with align "end"
-// packs its cabinets against its far end. `start` is where the cabinets begin, `runStart`
-// where the run begins, `lead` the gap between the two, `opens` the open stretches.
-function customGeometry(design) {
-  const ws = shapeWalls(design);
-  const lead = design.shape.lead || [];
-  const geo = {};
-  const unit = (key) => { const c = cornerOn(design, key, ws); return c ? cornerByCode[c.code].size : 0; };
-  ws.forEach((w, i) => {
-    if (!design.cab[w.k]) return;
-    const prev = ws[(i - 1 + ws.length) % ws.length], next = ws[(i + 1) % ws.length];
-    const runStart = unit(w.k) || (insideCornerAt(ws, i) && design.cab[prev.k] && !lead.includes(w.k) ? maxDepth(design.walls[prev.k].modules) : 0);
-    const end = w.len - (unit(next.k) || (insideCornerAt(ws, next.i) && design.cab[next.k] && lead.includes(next.k) ? maxDepth(design.walls[next.k].modules) : 0));
-    geo[w.k] = layRun({ runStart, end }, design.walls[w.k]);
-  });
-  return geo;
+// A wall that gets its first cabinets leaves each of its corners to the other wall, if that one's already stand there.
+function keepCorners(before, design) {
+  const ws = isCustom(design) ? shapeWalls(design) : null, was = leadOfCorners(design), lead = new Set(was), geo = wallGeometry(before);
+  const had = (k) => !!geo[k] && before.walls[k].modules.length > 0;
+  for (const at of meetings(design, ws)) {
+    if (!at.walls.every((k) => design.cab[k] && design.walls[k].modules.length)) continue;
+    const first = at.walls.filter(had);
+    if (first.length !== 1 || !inCorner(before, at, first[0], geo[first[0]], maxDepth(design.walls[at.walls.find((k) => k !== first[0])].modules))) continue;
+    if (first[0] === at.key) lead.add(at.key); else lead.delete(at.key);
+  }
+  if (lead.size === was.length && was.every((k) => lead.has(k))) return;
+  if (isCustom(design)) design.shape.lead = [...lead]; else if (lead.size) design.lead = [...lead]; else delete design.lead;
 }
 
 // --- depth -------------------------------------------------------------------
@@ -831,6 +865,7 @@ export function fixPlaces(design) {
 export function keepPlaces(before, design) {
   if (!before || isCustom(before) !== isCustom(design)) return design;
   if (isCustom(design) && JSON.stringify(before.shape.pts) !== JSON.stringify(design.shape.pts)) return design; // the walls themselves changed
+  keepCorners(before, design);
   const was = wallGeometry(before), now = wallGeometry(design);
   for (const [k, g] of Object.entries(now)) {
     const shift = was[k] ? +(was[k].runStart - g.runStart).toFixed(2) : 0;
@@ -862,31 +897,49 @@ export function setRunLead(design, k, lead) {
   setPlaces(design, k, g.xs.map((x) => x + (v - g.lead)));
   return wallGeometry(design)[k].lead;
 }
-// The corners a corner unit can go in. In a walk-in: a back corner whose two walls both have cabinets. In a custom room:
-// any inside corner with room for the smallest unit along both walls. Its walls need not have cabinets yet: a unit put
-// there turns them on, as a cabinet dragged to a wall does (dragPreview).
+// The corners a corner unit can go in: the two back corners of a walk-in, and in a custom room any inside corner with room
+// for the smallest unit along both walls. Its walls need not have cabinets yet: a unit put there turns them on, as a cabinet
+// dragged to a wall of a custom room does (dragPreview).
 const LEAST_CORNER = Math.min(...CORNERS.map((c) => c.size));
 export function cornerSpots(design) {
   const ws = isCustom(design) ? shapeWalls(design) : null;
   return cornerKeys(design).filter((key) => {
     const at = cornerPlace(design, key, ws);
-    return at && (ws ? Math.min(...at.lens) >= LEAST_CORNER - 0.01 || !!cornerOn(design, key, ws) : at.walls.every((k) => design.cab[k]));
+    return at && (!ws || Math.min(...at.lens) >= LEAST_CORNER - 0.01 || !!cornerOn(design, key, ws));
   });
 }
 export const cornerFree = (design, key) => cornerSpots(design).includes(key);
+// Something is put on wall k, which has no cabinets on. It starts empty: the cabinets and corner units that were taken off
+// with its tick stay away, or they and their price would come back unasked. (Ticking the wall itself brings them back.)
+function turnOn(design, k) {
+  if (design.cab[k]) return false;
+  for (const key of cornerKeys(design)) if (design.corners?.[key] && cornerPlace(design, key)?.walls.includes(k)) design.corners[key] = null;
+  design.cab[k] = true;
+  design.walls[k].modules = [];
+  return true;
+}
 // Put a corner unit { code, interior } in a corner, or take away the one there (null). False if none can go there.
+// `design.lent`: the walls that are only on for a corner unit. They go off again when it leaves them with nothing on them.
 export function putCorner(design, key, corner) {
   if (corner && !cornerFree(design, key)) return false;
+  const { walls } = cornerPlace(design, key) || { walls: [] };
+  if (corner) for (const k of walls) if (turnOn(design, k)) design.lent = [...(design.lent || []), k];
   design.corners[key] = corner ? { code: corner.code, interior: corner.interior } : null;
-  if (corner) for (const k of cornerPlace(design, key).walls) design.cab[k] = true;
+  if (!corner && design.lent) {
+    const on = cornersOn(design);
+    for (const k of walls) if (design.lent.includes(k) && !design.walls[k].modules.length && !on.some((u) => u.walls.includes(k)) && activeWalls(design).length > 1) design.cab[k] = false;
+    design.lent = design.lent.filter((k) => design.cab[k]);
+    if (!design.lent.length) delete design.lent;
+  }
   return true;
 }
 // Move the corner unit from one corner to another (two units swap). False if it can't go there.
 export function moveCorner(design, from, to) {
   if (from === to || !design.corners[from] || !cornerFree(design, to)) return false;
   const [unit, there] = [design.corners[from], cornerOn(design, to)];
-  design.corners[from] = there;
-  return putCorner(design, to, unit);
+  if (there) { design.corners[from] = there; design.corners[to] = unit; return true; }
+  putCorner(design, to, unit); // first, so that a wall both corners share stays on
+  return putCorner(design, from, null);
 }
 // The corner a unit is carried to that is held over the floor point (x, z): the one where it would stand nearest to that
 // point. It keeps the corner it is in (`now`) until another is clearly nearer, so that it doesn't jump to and fro halfway.
@@ -1011,7 +1064,7 @@ export function dragPreview(base, sel, x, z, grab = 0) {
   // A custom room starts with cabinets on one wall only: a cabinet dragged to another wall turns
   // cabinets on for that wall, as ticking it in the panel would.
   const wall = dropWall(d, from, x, z, true);
-  if (isCustom(d) && !d.cab[wall]) d.cab[wall] = true;
+  if (isCustom(d)) turnOn(d, wall);
   const g = wallGeometry(d)[wall];
   const mods = d.walls[wall].modules, xs = g.xs.slice();
   const want = alongWall(d, wall, x, z) - grab;
@@ -1037,6 +1090,7 @@ export function dragPreview(base, sel, x, z, grab = 0) {
   lim = bx + B;
   for (let i = n; i < mods.length; i++) { xs[i] = Math.max(xs[i], lim); lim = xs[i] + mods[i].w; }
   d.walls[wall].modules = [...mods.slice(0, n), ...block.map((b) => b.m), ...mods.slice(n)];
+  keepCorners(base, d);
   setPlaces(d, wall, [...xs.slice(0, n), ...block.map((b) => bx + b.off), ...xs.slice(n)]);
   stay(wall);
   const landing = { wall, indices: block.map((_, j) => n + j) };
@@ -1084,17 +1138,48 @@ export function addFillers(design, k) {
   return list.map((f) => f.w);
 }
 
+// --- behind another wall's cabinets ---
+// In a corner the cabinets of one wall can stand before those of the next. Nothing overlaps, but what is behind them can't be
+// walked up to, and a door or a drawer there can't be opened.
+const BEFORE = 12, REACH = 9; // this near before a cabinet is in its way; this much of its front has to be free to use it
+// The stretches of wall k, along it, that cabinets of other walls stand before, when those on wall k are `deep` inches deep: [[from, to, wall]]
+function coveredBy(design, k, deep, boxes) {
+  const f = wallFrame(design, k), out = [];
+  for (const b of f ? boxes : []) {
+    if ((b.on || b.wall) === k) continue;
+    const [p, q] = [[b.x[0], b.z[0]], [b.x[1], b.z[1]]].map(([x, z]) => { const t = (x - f.A[0]) * f.u[0] + (z - f.A[1]) * f.u[1]; return [f.rev ? f.len - t : t, (x - f.A[0]) * f.n[0] + (z - f.A[1]) * f.n[1]]; });
+    if (Math.max(p[1], q[1]) > deep + 0.1 && Math.min(p[1], q[1]) > -0.1 && Math.min(p[1], q[1]) < deep + BEFORE) out.push([Math.min(p[0], q[0]), Math.max(p[0], q[0]), b.on || b.wall]);
+  }
+  return out;
+}
+// The cabinets that can't be used for that: [{ k, i, by, whole }], `whole`: out of reach; if not, only its door or drawers are blocked.
+function blockedFronts(design, boxes = footprints(design)) {
+  const out = [];
+  for (const k of activeWalls(design)) {
+    const g = wallGeometry(design)[k];
+    design.walls[k].modules.forEach((m, i) => {
+      if (styleById[m.style].filler) return;
+      const covered = coveredBy(design, k, depthOf(m), boxes).map(([a, b, by]) => [Math.max(0, Math.min(b, g.xs[i] + m.w) - Math.max(a, g.xs[i])), by]).filter(([w]) => w > 1);
+      if (!covered.length) return;
+      const free = m.w - covered.reduce((s, [w]) => s + w, 0), { look } = moduleInfo(m), whole = free < REACH;
+      if (whole || look.doors || look.drawers) out.push({ k, i, by: covered[0][1], whole, what: look.doors ? (doorLeaves(m.w, look.drawers) > 1 ? "doors" : "door") : "drawers" });
+    });
+  }
+  return out;
+}
+
 // The open stretches of wall k, cut down to where a cabinet `depth` deep can stand: clear of
-// windows, doors, columns, a low ceiling and the other walls' cabinets. [[from, length]] along the
-// wall. `clean(t)` tells whether design `t` has no new problem. Found by standing a slice of
+// windows, doors, columns, a low ceiling and the other walls' cabinets, and not behind those either.
+// [[from, length]] along the wall. `clean(t)` tells whether design `t` has no new problem. Found by standing a slice of
 // cabinet on the wall: wider and wider slices while the wall is clear, inch by inch where
 // something is in the way, and by quarter inches at the edges of that.
 function clearStretches(design, k, depth, clean) {
-  const g = wallGeometry(design)[k];
+  const g = wallGeometry(design)[k], covered = coveredBy(design, k, DEPTHS[depth].inches, footprints(design));
   const out = [];
   for (const [a, len] of g.opens) {
     const i = g.xs.filter((x) => x < a).length;
     const ok = (x0, x1) => {
+      if (covered.some(([p, q]) => x0 < q - 0.01 && x1 > p + 0.01)) return false;
       const t = JSON.parse(JSON.stringify(design));
       t.walls[k].modules.splice(i, 0, { style: "filler", w: +(x1 - x0).toFixed(2), depth, hinge: "L", pos: +(x0 - g.runStart).toFixed(2) });
       return clean(t);
@@ -1124,13 +1209,14 @@ function clearStretches(design, k, depth, clean) {
 // What is open on wall k for a cabinet this deep: { free, longest, by }. `free` is the wall less its cabinets and less what a
 // window, a door, a column or a low ceiling takes of it (`by` names it where it can only be one kind of thing), `longest` its longest open stretch.
 export function openWall(design, k, depth) {
-  const g = wallGeometry(design)[k], plain = { free: g.free, longest: g.free, by: "" };
-  if (g.free <= 0 || design.ceiling < cabinetTop(design) || !(design.openings.some((o) => openingShown(design, o)) || design.obstacles.length || design.slope)) return plain;
+  const g = wallGeometry(design, DEPTHS[depth]?.inches)[k], plain = { free: g.free, longest: g.free, by: "" };
+  const covered = g.free > 0 ? coveredBy(design, k, DEPTHS[depth].inches, footprints(design)).filter(([a, b]) => g.opens.some(([p, len]) => a < p + len - 0.01 && b > p + 0.01)) : [];
+  if (g.free <= 0 || design.ceiling < cabinetTop(design) || !(covered.length || design.openings.some((o) => openingShown(design, o)) || design.obstacles.length || design.slope)) return plain;
   const was = fixPlaces(JSON.parse(JSON.stringify(design))), before = collisions(was);
   const clear = clearStretches(was, k, depth, (t) => !newProblems(before, collisions(keepPlaces(was, t))).length).map(([, len]) => len);
   const free = +clear.reduce((a, b) => a + b, 0).toFixed(2);
   if (g.free - free < 1) return plain; // nothing in the way but the quarter inches it was looked for in
-  const on = [...design.openings.filter((o) => o.wall === k && openingShown(design, o)), ...design.obstacles].map((o) => o.kind).concat(design.slope ? "low ceiling" : []);
+  const on = [...design.openings.filter((o) => o.wall === k && openingShown(design, o)), ...design.obstacles].map((o) => o.kind).concat(design.slope ? "low ceiling" : [], !covered.length ? [] : new Set(covered.map(([, , by]) => by)).size > 1 ? "cabinets on the other walls" : `cabinets on ${wallRef(covered[0][2])}`);
   return { free, longest: Math.max(0, ...clear), by: new Set(on).size !== 1 ? "" : on.length > 1 ? `${on[0]}s` : on[0] };
 }
 
@@ -1140,12 +1226,16 @@ const settled = (before, design) => fixPlaces(keepPlaces(before, design));
 // Put new cabinet `m` on wall k, right after cabinet number `after` (by default the last one), as
 // Add and Duplicate always did. Where that spot brings a problem (a window, a door, a column, a
 // low ceiling), it goes to the first clear stretch past it that is wide enough instead, or else
-// to the first one before it. Returns the cabinet's number on the wall. With no clear spot at
-// all it is left right after `after`, for the caller's own check to refuse. Call it on a design
-// with no other change pending.
-export function placeNew(design, k, m, after = design.walls[k].modules.length - 1) {
+// to the first one before it. So does a cabinet that is just added where there is no room after
+// the last one: the others only close up to make room for it when no gap takes it. Returns the
+// cabinet's number on the wall. With no clear spot at all it is left right after `after`, for the
+// caller's own check to refuse. Call it on a design with no other change pending.
+// Where a run is built from the far end of its wall (it stands against that end, or the corner there is taken while the one
+// at the start is free), a cabinet that is just added goes in front of the first one instead: beside the others again.
+export function placeNew(design, k, m, after = null) {
   fixPlaces(design);
-  const mods = design.walls[k].modules;
+  const mods = design.walls[k].modules, added = after == null;
+  if (added) after = mods.length - 1;
   const was = JSON.parse(JSON.stringify(design)), before = collisions(was);
   const clean = (t) => !newProblems(before, collisions(t)).length;
   const trial = (i, pos) => {
@@ -1154,9 +1244,15 @@ export function placeNew(design, k, m, after = design.walls[k].modules.length - 
     return clean(settled(was, t));
   };
   delete m.pos;
-  const g = wallGeometry(was)[k];
-  if (g && !trial(after + 1)) {
-    const edge = after >= 0 ? g.xs[after] + mods[after].w : g.runStart;
+  const g = wallGeometry(was)[k], covered = g ? coveredBy(was, k, DEPTHS[m.depth].inches, footprints(was)) : [];
+  const behind = (x) => covered.some(([a, b]) => x < b - 0.01 && x + m.w > a + 0.01);
+  if (added && g && (mods.length ? g.tail < 0.01 && g.lead >= m.w : g.end < g.len - 0.01 && g.runStart < 0.01 && g.free >= m.w)) {
+    const pos = q4((mods.length ? g.xs[0] : g.end) - m.w - g.runStart);
+    if (!behind(g.runStart + pos) && trial(0, pos)) { m.pos = pos; mods.unshift(m); return 0; }
+  }
+  const pushes = added && g && mods.length && g.tail < m.w - 0.001; // after the last one it would push the others back: a gap that takes it comes first
+  const edge = !g ? 0 : after >= 0 ? g.xs[after] + mods[after].w : g.runStart;
+  if (g && (pushes || behind(edge) || !trial(after + 1))) {
     const clear = clearStretches(was, k, m.depth, (t) => clean(keepPlaces(was, t))).filter(([, len]) => len >= m.w - 0.001);
     for (const [a] of [...clear.filter(([x]) => x >= edge - 0.01), ...clear.filter(([x]) => x < edge - 0.01)]) {
       const i = g.xs.filter((x) => x < a).length, pos = +(a - g.runStart).toFixed(2);
@@ -1189,7 +1285,8 @@ export function fillRest(design, k, style, depth) {
   let t = JSON.parse(JSON.stringify(was));
   for (const w of all) t.walls[k].modules.push(cab(w));
   const fillers = addFillers(t, k);
-  if (clean(settled(was, t))) return { design: t, widths: all, fillers };
+  const covered = coveredBy(was, k, DEPTHS[depth].inches, footprints(was)).some(([a, b]) => g.opens.some(([p, len]) => a < p + len - 0.01 && b > p + 0.01));
+  if (!covered && clean(settled(was, t))) return { design: t, widths: all, fillers };
   // something is in the way: nothing moves, and each clear stretch takes what fits in it
   t = JSON.parse(JSON.stringify(was));
   const items = t.walls[k].modules.map((m, i) => ({ m, x: g.xs[i] }));
@@ -1269,7 +1366,7 @@ export function lineItems(design) {
   const items = [];
   const walls = activeWalls(design);
   for (const u of cornersOn(design)) {
-    items.push({ wall: isCustom(design) ? cornerName(design, u.key) : `${WALL_NAMES[u.key]} corner`, interior: u.interior, ...cornerInfo(u) });
+    items.push({ wall: cornerName(design, u.key), interior: u.interior, ...cornerInfo(u) });
   }
   for (const k of walls) {
     design.walls[k].modules.forEach((m, i) => {
@@ -1360,21 +1457,40 @@ export function islandItems(design) {
   return out;
 }
 
+// What you look at first from inside: where to stand along a wall whose cabinets are `runs` ([from, to] along it), so that they
+// and not a bare stretch between them are before you. `reach(c)`: how much of the wall shows to either side of you when you
+// stand before `c`. What is in the middle of the view counts twice; where it is all the same, it is the middle of them all.
+export function bestMiddle(runs, reach = () => 42) {
+  const mid = (Math.min(...runs.map(([a]) => a)) + Math.max(...runs.map(([, b]) => b))) / 2;
+  const seen = (c, r) => runs.reduce((s, [a, b]) => s + Math.max(0, Math.min(b, c + r) - Math.max(a, c - r)), 0), score = (c) => { const r = reach(c); return seen(c, r) + seen(c, r / 2); };
+  const tries = [mid, ...runs.flatMap(([a]) => runs.filter(([, b]) => b > a).map(([, b]) => (a + b) / 2))].map((c) => [c, score(c)]);
+  return tries.reduce((p, c) => (c[1] > p[1] + 0.5 || (c[1] > p[1] - 0.5 && Math.abs(c[0] - mid) < Math.abs(p[0] - mid)) ? c : p))[0];
+}
 // Stepping inside a room of any shape: stand before the wall with the most cabinets (the longest one while there are none),
 // as far back from it as the room and what stands in it allow, and face it. `far` is how far from that wall, `way` which way
 // that is: 0 looks toward the back wall, and it grows turning left. Null where there is no room to stand.
 export function standingSpot(design) {
   const { pts } = design.shape, all = footprints(design), used = activeWalls(design), units = cornersOn(design), load = (k) => (used.includes(k) ? [...design.walls[k].modules.map((m) => m.w), ...cornersAlong(design, k, units).map((u) => u.size)].reduce((s, w) => s + w, 0) : 0);
   const f = shapeWalls(design).reduce((a, w) => (load(w.k) > load(a.k) || (load(w.k) === load(a.k) && w.len > a.len + 0.01) ? w : a));
-  const along = all.filter((b) => (b.on || b.wall) === f.k).flatMap((b) => [[b.x[0], b.z[0]], [b.x[1], b.z[1]]]).map(([x, z]) => (x - f.A[0]) * f.u[0] + (z - f.A[1]) * f.u[1]);
-  const mid = along.length ? (Math.min(...along) + Math.max(...along)) / 2 : f.len / 2, solid = islandOn(design) ? [...all, islandBox(design)] : all;
-  let spot = null;
-  for (let far = 24; far <= 132; far += 4) {
-    const x = f.A[0] + f.u[0] * mid + f.n[0] * far, z = f.A[1] + f.u[1] * mid + f.n[1] * far;
-    if (!insideShape(pts, x, z)) break;
-    if (boxInShape(pts, { x: [x - 14, x + 14], z: [z - 14, z + 14] }) && !solid.some((b) => x > b.x[0] - 10 && x < b.x[1] + 10 && z > b.z[0] - 10 && z < b.z[1] + 10)) spot = { x, z, far, way: Math.atan2(f.n[0], f.n[1]) };
-  }
-  return spot;
+  // of a corner unit only what is seen from the front counts: its other leg stands before the rest
+  const runs = [...all.filter((b) => b.wall === f.k).map((b) => [[b.x[0], b.z[0]], [b.x[1], b.z[1]]].map(([x, z]) => (x - f.A[0]) * f.u[0] + (z - f.A[1]) * f.u[1]).sort((p, q) => p - q)),
+    ...(used.includes(f.k) ? cornersAlong(design, f.k, units) : []).map((u) => (u.far[u.walls.indexOf(f.k)] ? [u.at, u.at + u.size - u.d] : [u.d, u.size]))];
+  const solid = islandOn(design) ? [...all, islandBox(design)] : all;
+  const back = (P, n) => { // from the point P on a wall straight out along n, as far as there is room to stand
+    let spot = null;
+    for (let far = 24; far <= 132; far += 4) {
+      const x = P[0] + n[0] * far, z = P[1] + n[1] * far;
+      if (!insideShape(pts, x, z)) break;
+      if (boxInShape(pts, { x: [x - 14, x + 14], z: [z - 14, z + 14] }) && !solid.some((b) => x > b.x[0] - 10 && x < b.x[1] + 10 && z > b.z[0] - 10 && z < b.z[1] + 10)) spot = { x, z, far, way: Math.atan2(n[0], n[1]) };
+    }
+    return spot;
+  };
+  // before a spot on the wall, or a step or two aside where there is no room to stand (beside a corner)
+  const at = (along) => { for (let off = 0; off <= 48; off += 6) for (const way of off ? [1, -1] : [1]) { const c = along + way * off, spot = back([f.A[0] + f.u[0] * c, f.A[1] + f.u[1] * c], f.n); if (spot) return spot; } return null; };
+  // a wall that holds only a corner unit: you look straight into that corner
+  const only = used.includes(f.k) && !design.walls[f.k].modules.length && cornersAlong(design, f.k, units)[0], into = only && back(only.P, [(only.a[0] + only.b[0]) / Math.SQRT2, (only.a[1] + only.b[1]) / Math.SQRT2]);
+  if (into) return into;
+  return at(runs.length ? bestMiddle(runs, (c) => Math.min(84, (at(c)?.far || 0) * 0.85)) : f.len / 2);
 }
 
 // How far apart two floor boxes are, measured straight across or straight out: what is left to walk through.
@@ -1428,9 +1544,10 @@ export function placeIsland(design, { units, two }, rots = [0, 1]) {
     const steps = (len, size) => { const out = []; for (let v = WALKWAY; v <= len - size - WALKWAY + 0.01; v += 1) out.push(v); if (out.length) out.push((len - size) / 2); return out; };
     for (const x0 of steps(R.W, w)) for (const z0 of steps(R.D, d)) {
       const x = Math.round(x0 * 4) / 4, z = Math.round(z0 * 4) / 4, b = { x: [x, x + w], z: [z, z + d] };
+      const least = best ? room + 0.1 : room; // as near as this to anything, and there is no walking past it, or it is no better than the best so far
       let free = Infinity;
-      for (const c of solid) if ((free = Math.min(free, apart(b, c))) <= room + 0.1) break;
-      if (free <= room + 0.1 && !(best === null && free >= WALKWAY - 0.01)) continue;
+      for (const c of solid) if ((free = Math.min(free, apart(b, c))) <= least) break;
+      if (free <= least) continue;
       if (swings.some((c) => overlap(b, c)) || (isCustom(design) && !boxInShape(design.shape.pts, b)) || lowestCeiling(design, b) < ISLAND_TOP) continue;
       room = free; best = { ...il, x, z };
     }
@@ -1532,7 +1649,9 @@ export function crownPlan(design) {
       // those cabinets hide the whole front, neither end is tucked for that reason: look beside both.
       // Look 3/8" past the end, so not on the far edge of a 1/2" filler or on the face of the wall.
       const hidden = cutLo >= m.w || cutHi >= m.w;
-      return { y, d, w: m.w, lo: cutLo && !hidden ? 0 : open(-0.375), hi: cutHi && !hidden ? 0 : open(m.w + 0.375), cutLo, cutHi };
+      // nor can one be seen where the next wall's cabinets begin at the front corner of this one: they close off the corner behind them, up to the wall
+      const shut = (along, dir) => { for (let at = along; ; at += dir) { const p = onWall(f, s, m.w, at, d + 0.375); if (!inRoom(...p)) return true; if (!other(...p)) return false; } };
+      return { y, d, w: m.w, lo: (cutLo && !hidden) || shut(-0.375, -1) ? 0 : open(-0.375), hi: (cutHi && !hidden) || shut(m.w + 0.375, 1) ? 0 : open(m.w + 0.375), cutLo, cutHi };
     });
   }
   // corner units: the two ends of the L are open unless a cabinet stands beside them
@@ -1680,8 +1799,10 @@ export function newProblems(before, now) {
 // where the rest stand. Taking something away is never refused: on a wall that is too full the
 // cabinets left close up, and one may land on a window; that is said, and the customer goes on.
 export function onlyTakenAway(before, now) {
-  const rest = (d) => JSON.stringify({ ...d, walls: Object.fromEntries(Object.entries(d.walls).map(([k, w]) => [k, { ...w, modules: [] }])), corners: null, island: null });
-  if (rest(before) !== rest(now) || Object.keys(before.walls).join() !== Object.keys(now.walls).join()) return false;
+  const rest = (d) => JSON.stringify({ ...d, walls: Object.fromEntries(Object.entries(d.walls).map(([k, w]) => [k, { ...w, modules: [] }])), corners: null, island: null, cab: null, lent: null });
+  // a wall may have gone off with the corner unit that was all it held (putCorner)
+  const walls = Object.keys({ ...before.cab, ...now.cab }).every((k) => !!before.cab[k] === !!now.cab[k] || (before.cab[k] && !before.walls[k].modules.length));
+  if (!walls || rest(before) !== rest(now) || Object.keys(before.walls).join() !== Object.keys(now.walls).join()) return false;
   let fewer = false;
   if (JSON.stringify(now.island || null) !== JSON.stringify(before.island || null)) {
     if (now.island) return false;
@@ -1725,6 +1846,7 @@ export function clashWords(design) {
     if (isCustom(design) && !boxInShape(design.shape.pts, a)) out.add(key(a));
   });
   if (islandProblems(design, boxes, blocks).length) out.add("island");
+  for (const { k, i, whole } of blockedFronts(design, boxes)) out.add(`${k}:${i}`, whole ? "Out of reach" : "Can’t open");
   for (const k of activeWalls(design)) {
     design.walls[k].modules.forEach((m, i) => { if (cannotBuild(m)) words.set(`${k}:${i}`, "Can’t be built"); });
   }
@@ -1745,7 +1867,11 @@ export function problemText(m) {
   if (/^The [\d.]+" ceiling is lower than the /.test(m)) return `${said} Check the ceiling height under Room: the cabinets come in one height.`;
   return `${said} Move, narrow or remove that cabinet, or change the room.`;
 }
-export const problems = (design) => collisions(design).map(problemText);
+export const problems = (design) => [...collisions(design).map(problemText), ...blockedFronts(design).map(({ k, i, by, whole, what }) => {
+  const { code } = moduleInfo(design.walls[k].modules[i]), at = wallRef(by);
+  return whole ? `${code} on ${wallRef(k)} stands behind the cabinets on ${at}, so nobody can reach it. Move one of them, or use a corner unit there.`
+    : `${code} on ${wallRef(k)} stands partly behind the cabinets on ${at}, so its ${what} can’t open. Move one of them, or use a corner unit there.`;
+})];
 
 // --- share links ---------------------------------------------------------------
 // The link leaves out what decode() fills in by itself (the values a new design starts with), so
@@ -1784,6 +1910,7 @@ function slim(design) {
   if (isObj(d.walls)) d.walls = Object.fromEntries(Object.entries(d.walls).map(([k, w]) => [k, isObj(w) && Array.isArray(w.modules) ? { ...w, modules: w.modules.map(slimModule) } : w]));
   if (isObj(d.cab)) d.cab = Object.fromEntries(Object.entries(d.cab).filter(([, on]) => on === true));
   if (!isObj(d.corners) || !Object.values(d.corners).some(Boolean)) delete d.corners;
+  if (!d.lead?.length) delete d.lead;
   if (isObj(d.room) && d.room.wall === "white" && d.room.floor === "oak" && d.room.decor !== false) delete d.room;
   if (d.crown == null) delete d.crown;
   if (d.finish === "oak") delete d.finish;
@@ -1791,6 +1918,7 @@ function slim(design) {
   if (d.ceiling === CEILING.def) delete d.ceiling;
   if (d.slope == null) delete d.slope;
   if (!isObj(d.island)) delete d.island;
+  delete d.lent; // (putCorner: only for as long as the page is open)
   delete d.aside; // windows and doors waiting for the closet to be a walk-in again (applyPreset): no part of the closet as it is
   if (Array.isArray(d.openings) && !d.openings.length) delete d.openings;
   if (Array.isArray(d.obstacles) && !d.obstacles.length) delete d.obstacles;
@@ -1921,6 +2049,8 @@ export function decode(text) {
   const corners = isObj(raw.corners) ? raw.corners : {};
   d.corners = { left: cleanCorner(corners.left), right: cleanCorner(corners.right) };
   if (shape) for (const k of shape.ids) if (own(corners, k)) d.corners[k] = cleanCorner(corners[k]); // (null: one was taken out there, asItCame)
+  const lead = ["left", "right"].filter((k) => Array.isArray(raw.lead) && raw.lead.includes(k)); // the side walls that go into their back corner (wallGeometry)
+  if (lead.length) d.lead = lead;
   const room = isObj(raw.room) ? raw.room : {};
   d.room = { wall: own(ROOM_WALLS, room.wall) ? room.wall : "white", floor: own(ROOM_FLOORS, room.floor) ? room.floor : "oak", decor: room.decor !== false };
   // Artisan sells one crown for closets. Designs saved with an earlier profile keep a crown: the flat one.
@@ -2066,7 +2196,7 @@ export const SHOE_PAIR_WIDTH = 7.5; // inches of shelf one pair takes, side by s
 export function storageSummary(design) {
   const s = { hangIn: 0, rods: 0, shelves: 0, shelfIn: 0, drawers: 0, shoeShelves: 0, shoePairs: 0 };
   const add = (look, inside) => {
-    const rods = (look.rods || []).length, shelves = (look.shelves || []).length;
+    const rods = (look.rods || []).length, shelves = (look.shelves || []).filter((y) => !(look.drawers && y === DRAWER_TOP)).length; // the board over the drawers isn't one of them, as in the cabinet's own description
     s.rods += rods; s.hangIn += rods * inside;
     s.shelves += shelves; s.shelfIn += shelves * inside;
     if (look.drawers) s.drawers += 3;

@@ -41,7 +41,7 @@ function reader() {
   return (unit) => {
     const corner = d.corners[unit];
     const m = corner ? null : d.walls[unit.slice(0, -1)].modules[+unit.at(-1)];
-    const { code, name } = corner ? items.find((i) => i.wall.toLowerCase().startsWith(`${unit} wall corner`)) : moduleInfo(m);
+    const { code, name } = corner ? items.find((i) => i.wall === `Back-${unit} corner`) : moduleInfo(m);
     const size = corner ? Number(corner.code.slice(2, 4)) : m.w;
     return { name, code, size: corner ? `${size}" × ${size}"` : `${size}"` };
   };

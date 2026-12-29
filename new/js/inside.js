@@ -2,7 +2,8 @@
 // you, as far from what you look at as the room lets you stand. In a small closet that is the only way to see a cabinet
 // whole, and turning round never ends with your nose on a wall. All sizes are inches; a way to face is an angle that is
 // 0 looking at the back wall and grows turning left.
-import { activeWalls, boxInShape, ceilingAt, cornerOn, footprints, insideShape, isCustom, isWalk, obstaclePart, roomDepth, shapeBox, shapeWalls, standingSpot } from "./design.js";
+import { doorLeaves } from "./catalog.js";
+import { activeWalls, bestMiddle, boxInShape, ceilingAt, cornerOn, footprints, insideShape, isCustom, isWalk, moduleInfo, obstaclePart, roomDepth, shapeBox, shapeWalls, standingSpot, wallFrame } from "./design.js";
 
 const WAYS = 72;          // ways to face that are worked out; in between it is read off
 const WALL = 9, CAB = 6;  // how near a wall, or a cabinet's front, the back of your head may come
@@ -29,22 +30,38 @@ function before(design, W, D) {
     if (b.wall === "left") deep.left = Math.max(deep.left, b.x[1]);
     if (b.wall === "right") deep.right = Math.max(deep.right, W - b.x[0]);
   }
+  const runs = (k, i) => footprints(design).filter((b) => (b.on || b.wall) === k).map((b) => b[i]); // what stands on wall k, from where to where along it
   const left = full("left"), right = full("right"), k = full("back") || corner("left") || corner("right") || left === right ? "back" : left ? "left" : "right";
-  if (k === "back") return { way: 0, spot: [(deep.left + W - deep.right) / 2, (deep.back + D) / 2] };
-  const run = footprints(design).filter((b) => b.wall === k), mid = (Math.min(...run.map((b) => b.z[0])) + Math.max(...run.map((b) => b.z[1]))) / 2, z = D < 48 ? D / 2 : clamp(mid, 24, D - 24);
+  if (k === "back") {
+    const x0 = deep.left, x1 = W - deep.right, on = runs("back", "x"), mid = (x0 + x1) / 2;
+    // before the middle of the floor; or, where that is a bare piece of a wide wall and nothing stands at the sides, before its cabinets
+    const bare = !left && !right && on.length && x1 - x0 > 96 && on.every(([a, b]) => b < mid - 18 || a > mid + 18);
+    return { way: 0, spot: [bare ? clamp(bestMiddle(on), x0 + 30, x1 - 30) : mid, (deep.back + D) / 2] };
+  }
+  const mid = bestMiddle(runs(k, "z")), z = D < 48 ? D / 2 : clamp(mid, 24, D - 24);
   return k === "left" ? { way: Math.PI / 2, spot: [(deep.left + W) / 2, z] } : { way: -Math.PI / 2, spot: [(W - deep.right) / 2, z] };
+}
+
+// What stands on the floor, with the doors that stand open before it: a door right beside your head would be all you see.
+function standingOn(design, doorsOpen) {
+  return footprints(design).map((b) => {
+    const m = b.index == null ? null : design.walls[b.wall].modules[b.index], look = doorsOpen && m && moduleInfo(m).look;
+    if (!look?.doors) return b;
+    const [nx, nz] = wallFrame(design, b.wall).n, out = m.w / doorLeaves(m.w, look.drawers), to = ([lo, hi], n) => [n < -0.5 ? lo - out : lo, n > 0.5 ? hi + out : hi];
+    return { ...b, x: to(b.x, nx), z: to(b.z, nz) };
+  });
 }
 
 // { way: faced first, far: how far off the wall you face then is, at(way, back): where you stand to face that way, `back` inches
 // further back (or nearer, below zero), reach(way): the least and the most that `back` can be, high: how high the eyes are }.
-export function insideView(design) {
+export function insideView(design, doorsOpen = false) {
   const custom = isCustom(design), D = roomDepth(design), W = custom ? shapeBox(design).W : design.walls.back.width, tall = Math.min(EYE, (design.ceiling || 96) - 12);
   if (!isWalk(design) && !custom) { // a reach-in is looked at from the room in front of it
     const eye = 114, at = (way, back = 0) => [clamp(W / 2 + Math.sin(way) * back, -60, W + 60), clamp(eye + Math.cos(way) * back, D + 12, D + 126)];
     return { way: 0, far: eye, high: tall, at, reach: () => [D + 12 - eye, D + 126 - eye] };
   }
   const pts = custom ? design.shape.pts : [[0, 0], [W, 0], [W, D], [0, D]];
-  const solid = [...footprints(design), ...(design.obstacles || []).map((b) => obstaclePart(design, b)).filter((p) => p && p.y0 < EYE)];
+  const solid = [...standingOn(design, doorsOpen), ...(design.obstacles || []).map((b) => obstaclePart(design, b)).filter((p) => p && p.y0 < EYE)];
   const { way, spot } = before(design, W, D);
   const over = (x, z) => (custom ? design.ceiling || 96 : ceilingAt(design, x, z));
   const clear = (x, z) => boxInShape(pts, { x: [x - WALL, x + WALL], z: [z - WALL, z + WALL] }) && !solid.some((b) => x > b.x[0] - CAB && x < b.x[1] + CAB && z > b.z[0] - CAB && z < b.z[1] + CAB);

@@ -3,7 +3,7 @@
 import { PRESETS, totalPrice, lineItems, activeWalls, wallRef, isModuleLine } from "./design.js";
 import { CROWNS, HEIGHT } from "./catalog.js";
 import { money } from "./pricing.js";
-import { KEEP, AMOUNTS, DOORS, SIZES, defaultAnswers, buildFromAnswers, crownFits, leftOut } from "./guide.js";
+import { KEEP, AMOUNTS, DOORS, SIZES, defaultAnswers, buildFromAnswers, crownFits, leftOut, notDeep } from "./guide.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -119,9 +119,9 @@ function stepHtml(d) {
       <p class="tiny">${ans.doors === "open" ? "Everything stays open, except that the drawer cabinet comes with a door above its drawers." : !ans.deep ? "Doors over hanging clothes need the deep cabinets (step 2), so shirts stay open here. Shelves and drawers get doors." : "Long hanging and shoe racks stay open; everything else gets the doors you pick."}</p>`;
   }
   const n = lineItems(d).filter(isModuleLine).length;
-  const bare = activeWalls(d).filter((k) => !d.walls[k].modules.length).map(wallRef), out = leftOut(ans, d).map((k) => k.said);
+  const bare = activeWalls(d).filter((k) => !d.walls[k].modules.length).map(wallRef), out = leftOut(ans, d).map((k) => k.said), slim = notDeep(ans, d).map(wallRef);
   const ready = n
-    ? `<b>${n} cabinet${n === 1 ? "" : "s"} · ${money(totalPrice(d))}</b><small>Estimated MSRP. You can change any cabinet next.${bare.length ? ` Nothing fits on ${bare.join(" or ")}: the entry door’s swing, or the cabinets opposite, are in the way.` : ""}</small>${out.length ? `<small class="g-out">There was no room left for ${out.length > 1 ? `${out.slice(0, -1).join(", ")} or ${out.at(-1)}` : out[0]}. To get ${out.length > 1 ? "them" : "it"} in, go back and ask for less of something else.</small>` : ""}`
+    ? `<b>${n} cabinet${n === 1 ? "" : "s"} · ${money(totalPrice(d))}</b><small>Estimated MSRP. You can change any cabinet next.${bare.length ? ` Nothing fits on ${bare.join(" or ")}: the entry door’s swing, or the cabinets on the other walls, are in the way.` : ""}</small>${slim.length ? `<small class="g-out">The cabinets on ${slim.length > 1 ? `${slim.slice(0, -1).join(", ")} and ${slim.at(-1)}` : slim[0]} are 15″ deep: deeper ones would leave less than 30″ to walk past them.</small>` : ""}${out.length ? `<small class="g-out">There was no room left for ${out.length > 1 ? `${out.slice(0, -1).join(", ")} or ${out.at(-1)}` : out[0]}. To get ${out.length === 1 && out[0] === "long hanging" ? "it" : "them"} in, go back and ask for less of something else.</small>` : ""}`
     : `<b>No cabinet fits yet</b><small>The entry door swings into the closet, and in a room this size that leaves no wall clear for a cabinet. Go back to change the size or the shape. If your door opens outwards or slides, carry on: under Room, in “Windows and doors”, set it to “Out / sliding”, then add cabinets.</small>`;
   return `<h2 id="guideTitle">Finishing touch</h2>
     <p>Crown moulding runs along the tops of the cabinets. It needs room under the ceiling.</p>

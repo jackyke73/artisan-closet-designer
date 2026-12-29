@@ -14,6 +14,9 @@ function frac(x) {
 export const fitText = (text, room, size) =>
   (String(text).length * size * 0.64 > room ? ` textLength="${+Math.max(1, room).toFixed(2)}" lengthAdjust="spacingAndGlyphs"` : "");
 
+// An open stretch of a wall on a drawing: the number alone where the word would run over its ends.
+export const openWords = (len) => (len < 12 ? `${len}"` : `${len}" open`);
+
 export function fmtIn(inches, { feet = true } = {}) {
   const n = Math.round(Math.abs(inches) * 16) / 16; // to the sixteenth first, so 95.98" is 8', not 7' 12"
   const main = `${frac(n)}"`;

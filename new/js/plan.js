@@ -2,7 +2,7 @@
 // Plan coordinates match the 3D view: x runs along the back wall, y (the 3D z)
 // comes out from the back wall into the room.
 import { DEPTHS, HEIGHT, doorLeaves } from "./catalog.js";
-import { fitText } from "./units.js";
+import { fitText, openWords } from "./units.js";
 import { activeWalls, wallGeometry, moduleInfo, cornerInfo, cornersOn, cornersAlong, cornerPoint, cornerSpots, roomDepth, isWalk, WALL_NAMES, clashSet, isCustom, shapeWalls, shapeBox, insideCornerAt, cabinetTop, picked } from "./design.js";
 import { obstaclePart, islandOn, islandBox, islandGaps } from "./design.js";
 import { stackerOf, islandStyle, islandDoors, islandLength, islandDepth, WALKWAY } from "./kitchen.js";
@@ -11,13 +11,12 @@ let WALL = 4.5;     // drawn wall thickness, set from the design
 
 const n = (v) => +v.toFixed(2);
 
-function dimH(x0, x1, y, label, cls = "") {
+function dimH(x0, x1, y, label, cls = "", mid = (x0 + x1) / 2) {
   return `<g class="dim ${cls}"><line x1="${x0}" x2="${x1}" y1="${y}" y2="${y}"/>` +
     `<line x1="${x0}" x2="${x0}" y1="${y - 2.5}" y2="${y + 2.5}"/><line x1="${x1}" x2="${x1}" y1="${y - 2.5}" y2="${y + 2.5}"/>` +
-    `<text x="${(x0 + x1) / 2}" y="${y - 1.6}">${label}</text></g>`;
+    `<text x="${mid}" y="${y - 1.6}">${label}</text></g>`;
 }
-function dimV(y0, y1, x, label, cls = "") {
-  const ym = (y0 + y1) / 2;
+function dimV(y0, y1, x, label, cls = "", ym = (y0 + y1) / 2) {
   return `<g class="dim ${cls}"><line x1="${x}" x2="${x}" y1="${y0}" y2="${y1}"/>` +
     `<line x1="${x - 2.5}" x2="${x + 2.5}" y1="${y0}" y2="${y0}"/><line x1="${x - 2.5}" x2="${x + 2.5}" y1="${y1}" y2="${y1}"/>` +
     `<text x="${x - 1.6}" y="${ym}" transform="rotate(-90 ${x - 1.6} ${ym})">${label}</text></g>`;
@@ -193,26 +192,68 @@ function clearances(design, W, RD) {
   }
   if (B) {
     const v = RD - B;
-    out.push(dimV(B, RD, Math.max(L + 8, W - R - 8), `Clear ${n(v)}"${v < 30 ? " · tight" : ""}`, `clear${tight(v)}`));
+    out.push(dimV(B, RD, Math.max(L + 8, W - R - 8), `Clear ${n(v)}"${v < 30 ? " · tight" : ""}`, `clear${tight(v)}`, B + v * (L || R ? 0.25 : 0.5))); // clear of the walkway's line
   }
   return out;
 }
 
 // A dimension line from a to b (floor points), with the label turned to read along it.
-function dimAt(a, b, label, cls = "") {
+// `slide`: how far along the line the text is from its middle; `on`: the piece of line that goes on to a text past its end.
+function dimAt(a, b, label, cls = "", slide = 0, on = null) {
   const [x0, y0] = a, [x1, y1] = b;
   const len = Math.hypot(x1 - x0, y1 - y0) || 1;
   const nx = -(y1 - y0) / len * 2.5, ny = (x1 - x0) / len * 2.5;
   let ang = (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI;
   if (ang > 90.5 || ang <= -89.5) ang += 180;
-  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  const mx = (x0 + x1) / 2 + ((x1 - x0) / len) * slide, my = (y0 + y1) / 2 + ((y1 - y0) / len) * slide;
   const off = 1.6;
   // text sits on the side the line was offset to (above it when read)
   const r = (ang * Math.PI) / 180;
   const tx = mx + Math.sin(r) * off, ty = my - Math.cos(r) * off;
   return `<g class="dim ${cls}"><line x1="${n(x0)}" y1="${n(y0)}" x2="${n(x1)}" y2="${n(y1)}"/>` +
     `<line x1="${n(x0 - nx)}" y1="${n(y0 - ny)}" x2="${n(x0 + nx)}" y2="${n(y0 + ny)}"/><line x1="${n(x1 - nx)}" y1="${n(y1 - ny)}" x2="${n(x1 + nx)}" y2="${n(y1 + ny)}"/>` +
-    `<text x="${n(tx)}" y="${n(ty)}" transform="rotate(${n(ang)} ${n(tx)} ${n(ty)})">${label}</text></g>`;
+    (on ? `<line x1="${n(on[0][0])}" y1="${n(on[0][1])}" x2="${n(on[1][0])}" y2="${n(on[1][1])}"/>` : "") +
+    (label ? `<text x="${n(tx)}" y="${n(ty)}" transform="rotate(${n(ang)} ${n(tx)} ${n(ty)})">${label}</text>` : "") + `</g>`;
+}
+
+// In a notch (a room with an outside corner) the sizes of two walls are drawn in the same space, and a door that swings out
+// takes some of it too. There each text looks for a place along its line that is clear of the walls, the doors, the other
+// texts and the lines that cross it: the walls' lengths first, if need be past the end of their line, which is then drawn on
+// to them. An open stretch with no such place goes without. `solid`: the boxes no text may cover, as [left, top, right,
+// bottom]; `frame`: the drawing's own edges.
+function placeTexts(dims, solid, frame) {
+  const hit = (p, q, gap) => p[0] < q[2] + gap && q[0] < p[2] + gap && p[1] < q[3] + gap && q[1] < p[3] + gap;
+  const lines = dims.map(({ a, b }) => {
+    const [x0, x1, y0, y1] = [Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1])], [tx, ty] = y1 - y0 > x1 - x0 ? [2.5, 0] : [0, 2.5];
+    return [[x0, y0, x1, y1], [x0 - tx, y0 - ty, x0 + tx, y0 + ty], [x1 - tx, y1 - ty, x1 + tx, y1 + ty]]; // with its two end marks
+  });
+  const taken = [];
+  const strong = (d) => d.cls.includes("strong");
+  const place = (d) => {
+    const len = Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]) || 1, u = [(d.b[0] - d.a[0]) / len, (d.b[1] - d.a[1]) / len], size = strong(d) ? 3.4 : 3, half = d.label.length * size * 0.27;
+    const at = (s) => {
+      const x = (d.a[0] + d.b[0]) / 2 + u[0] * s, y = (d.a[1] + d.b[1]) / 2 + u[1] * s;
+      return Math.abs(u[0]) > 0.5 ? [x - half, y - 1.6 - size * 0.75, x + half, y - 1.6] : [x + 1.6, y - half, x + 1.6 + size * 0.75, y + half];
+    };
+    const cost = (s) => {
+      const t = at(s);
+      let c = Math.abs(s) * 0.2 + Math.max(0, Math.abs(s) + half - len / 2) * 0.3;
+      for (const q of taken) if (hit(t, q, 1)) c += 100;
+      for (const q of solid) if (hit(t, q, 0.5)) c += 100;
+      if (t[0] < frame[0] || t[1] < frame[1] || t[2] > frame[2] || t[3] > frame[3]) c += 100;
+      lines.forEach((l, j) => { if (dims[j].k !== d.k) for (const q of l) if (hit(t, q, 0.5)) c += 40; });
+      return c;
+    };
+    const far = strong(d) ? len / 2 + half + 30 : Math.max(0, len / 2 - half - 0.5);
+    let best = 0, least = cost(0);
+    for (let s = 1; s <= far && least > s * 0.2; s++) for (const q of [s, -s]) { const c = cost(q); if (c < least) [best, least] = [q, c]; }
+    if (least >= 40 && d.cls === "muted") d.label = "";
+    else taken.push(at(best));
+    d.slide = best;
+    const over = Math.abs(best) + half - len / 2;
+    if (strong(d) && over > 0.5) { const [p, w] = best > 0 ? [d.b, u] : [d.a, [-u[0], -u[1]]]; d.on = [p, [p[0] + w[0] * over, p[1] + w[1] * over]]; }
+  };
+  for (const first of [true, false]) for (const d of dims) if (strong(d) === first) place(d);
 }
 
 // Floor plan of a custom room: the outline's walls (which can be dragged to resize the room),
@@ -262,20 +303,20 @@ function customPlan(design, selected, { grid = false, drag = null, paper = false
     const cabs = design.cab[f.k] ? design.walls[f.k].modules : [];
     cabs.forEach((m, j) => {
       const d = DEPTHS[m.depth].inches;
-      const flip = upright ? ` transform="rotate(180 ${m.w / 2} ${d / 2 + (stackerOf(m) ? 0 : 1.5)})"` : "";
+      const flip = upright ? ` transform="rotate(180 ${m.w / 2} ${d / 2})"` : "";
       out.push(cabinet(m, f.k, j, tf(f.k, xs[j]), { selected, clash, drag, flip }));
     });
     // dimensions outside the wall: what the corner units take of it and module widths, then the wall's length
     let off = WALL + 7;
     const ends = cornersAlong(design, f.k, units);
     if (cabs.length || ends.length) {
-      for (const u of ends) dims.push(dimAt(P(f, u.at, off), P(f, u.at + u.size, off), `${u.size}"`));
-      for (let j = 0; j < cabs.length; j++) dims.push(dimAt(P(f, xs[j], off), P(f, xs[j] + cabs[j].w, off), `${cabs[j].w}"`));
-      const g = geo[f.k];
-      for (const [a, len] of g.opens) dims.push(dimAt(P(f, a, off), P(f, a + len, off), `${len}" open`, "muted"));
+      const size = (at, len, label, cls = "") => dims.push({ k: f.k, a: P(f, at, off), b: P(f, at + len, off), label, cls });
+      for (const u of ends) size(u.at, u.size, `${u.size}"`);
+      for (let j = 0; j < cabs.length; j++) size(xs[j], cabs[j].w, `${cabs[j].w}"`);
+      for (const [a, len] of geo[f.k].opens) size(a, len, openWords(len), "muted");
       off += 9;
     }
-    dims.push(dimAt(P(f, 0, off), P(f, f.len, off), `${WALL_NAMES[f.k]} · ${n(f.len)}"`, "strong wlen"));
+    dims.push({ k: f.k, a: P(f, 0, off), b: P(f, f.len, off), label: `${WALL_NAMES[f.k]} · ${n(f.len)}"`, cls: "strong wlen" });
     // wall name inside the room, clear of the wall's windows and doors; with no clear spot it is left out
     // (the name is also on the wall's length outside)
     const tName = [0.5, 0.25, 0.75, 0.15, 0.85].map((q) => f.len * q).find((t) => !ops.some((o) => t > o.at - 10 && t < o.at + o.w + 10) && !ends.some((u) => t > u.at - 10 && t < u.at + u.size + 10));
@@ -289,6 +330,9 @@ function customPlan(design, selected, { grid = false, drag = null, paper = false
   // an out-swinging door reaches its own width beyond the wall: the frame grows to show the whole swing
   const pad = WALL + Math.max(30, ...design.openings.filter((o) => o.kind === "door" && o.swing === "out").map((o) => o.w + 2));
   const x0 = box.x0 - pad, y0 = box.z0 - pad, x1 = box.x0 + box.W + pad, y1 = box.z0 + box.D + pad;
+  const area = (f, t0, t1, o0, o1) => { const [p, q] = [P(f, t0, o0), P(f, t1, o1)]; return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])]; };
+  const swings = ws.flatMap((f) => design.openings.filter((o) => o.wall === f.k && o.kind === "door" && o.swing === "out").map((o) => area(f, o.at, o.at + o.w, WALL, WALL + o.w)));
+  if (swings.length || ws.some((f, i) => !insideCornerAt(ws, i))) placeTexts(dims, [...ws.map((f) => area(f, 0, f.len, -30, WALL)), ...swings], [x0, y0, x1, y1]); // the walls with the room right behind them
   const poly = design.shape.pts.map((p) => p.join(",")).join(" ");
   let gridLines = "";
   if (grid) {
@@ -303,7 +347,7 @@ function customPlan(design, selected, { grid = false, drag = null, paper = false
     ${gridLines}
     ${out.join("")}
     ${over.join("")}
-    ${dims.join("")}
+    ${dims.map((d) => dimAt(d.a, d.b, d.label, d.cls, d.slide, d.on)).join("")}
     ${ghosts(drag, tf)}
   </svg></figure>`;
 }
@@ -361,10 +405,15 @@ export function planHtml(design, selected, { grid = false, clear = true, drag = 
       if (k === "left") out.push(dimV(s, s + m.w, -WALL - 8, `${m.w}"`));
       if (k === "right") out.push(dimV(s, s + m.w, W + WALL + 12, `${m.w}"`));
     });
+    for (const u of cornersAlong(design, k)) { // what a corner unit takes of the wall
+      if (k === "back") out.push(dimH(u.at, u.at + u.size, -WALL - 8, `${u.size}"`));
+      if (k === "left") out.push(dimV(u.at, u.at + u.size, -WALL - 8, `${u.size}"`));
+      if (k === "right") out.push(dimV(u.at, u.at + u.size, W + WALL + 12, `${u.size}"`));
+    }
     for (const [a, len] of g.opens) {
-      if (k === "back") out.push(dimH(a, a + len, -WALL - 8, `${len}" open`, "muted"));
-      if (k === "left") out.push(dimV(a, a + len, -WALL - 8, `${len}" open`, "muted"));
-      if (k === "right") out.push(dimV(a, a + len, W + WALL + 12, `${len}" open`, "muted"));
+      if (k === "back") out.push(dimH(a, a + len, -WALL - 8, openWords(len), "muted"));
+      if (k === "left") out.push(dimV(a, a + len, -WALL - 8, openWords(len), "muted"));
+      if (k === "right") out.push(dimV(a, a + len, W + WALL + 12, openWords(len), "muted"));
     }
   }
 
@@ -372,9 +421,13 @@ export function planHtml(design, selected, { grid = false, clear = true, drag = 
   out.push(islandPlan(design, selected, clash));
   if (clear) out.push(...(islandOn(design) ? islandWalk(design) : clearances(design, W, RD)));
   // overall dimensions
-  out.push(dimH(0, W, -WALL - 20, `Back wall ${n(W)}"`, "strong"));
+  const beside = (k, len) => { // where a wall's length is written: in the middle, or beside a door there that swings out over it
+    const door = design.openings.find((o) => o.wall === k && o.kind === "door" && o.swing === "out" && o.at < len / 2 + 14 && o.at + o.w > len / 2 - 14);
+    return !door ? len / 2 : door.at > len - door.at - door.w ? door.at / 2 : (door.at + door.w + len) / 2;
+  };
+  out.push(dimH(0, W, -WALL - 20, `Back wall ${n(W)}"`, "strong", beside("back", W)));
   if (!reach) {
-    out.push(dimV(0, RD, -WALL - 20, `Room depth ${n(RD)}"`, "strong"));
+    out.push(dimV(0, RD, -WALL - 20, `Room depth ${n(RD)}"`, "strong", beside("left", RD)));
   }
 
   // an out-swinging door reaches its own width beyond the wall: the frame grows to show the whole swing

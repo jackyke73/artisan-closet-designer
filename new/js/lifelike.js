@@ -75,7 +75,11 @@ export class Lifelike {
     const sign = this.signOf(design, doorsOpen, inside);
     this.doors = doorsOpen ? 1 : 0;
     this.pen = sketch ? 1 : 0;
-    if (sign === this.sign) { this.fresh = true; for (const c of this.cabinets) c.unit = this.units.get(c.uid) ?? c.unit; } else {
+    if (sign === this.sign) {
+      this.fresh = true;
+      for (const c of this.cabinets) c.unit = this.units.get(c.uid) ?? c.unit;
+      for (const [of, p] of this.house.posts) p.o = v.posts.find((o) => o.userData.obstacle.of === of) ?? p.o; // the view's own columns and beams are new: whether one is cut away is asked of those
+    } else {
       this.sign = sign; this.dirty = true;
       this.house = handOver(this.real, v, design, { inside, things: this.things });
       this.units = this.house.units;
