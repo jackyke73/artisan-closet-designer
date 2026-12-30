@@ -1,11 +1,11 @@
 // The 3D half of the "turn it" viewer (spin.js): one closet from the Artisan GLB library on a plain
 // ground, turned by dragging, with doors, drawers and hamper that open. The files in models/ are the
-// library's own models without the wood picture inside each one (they all share img/3d/slab-oak.jpg)
+// library's own models without the wood picture inside each one (they all share img/slab/swatch.jpg)
 // and with smaller number types, so a closet is 80 to 460 KB and loads only when it is opened.
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { IN, dress } from "./library3d.js";
+import { IN, dress, tone } from "./library3d.js";
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
@@ -47,7 +47,7 @@ export function spinner(host, area) {
   scene.add(pivot);
   const camera = new THREE.PerspectiveCamera(FOV, 1, 10, 3000);
 
-  const wood = new THREE.TextureLoader().loadAsync(new URL("../img/3d/slab-oak.jpg", import.meta.url).href).then((t) => {
+  const wood = new THREE.TextureLoader().loadAsync(new URL("../img/slab/swatch.jpg", import.meta.url).href).then((t) => {
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.flipY = false; // the way GLB files expect their pictures
@@ -65,7 +65,7 @@ export function spinner(host, area) {
         g.add(gltf.scene);
         g.updateMatrixWorld(true);
         gltf.scene.traverse((o) => {
-          if (o.isMesh && o.material.userData.swatch && !o.material.map) { o.material.map = tex; o.material.needsUpdate = true; }
+          if (o.isMesh) tone(o.material, o.material.userData.swatch && !o.material.map && tex);
         });
         dress(g, { open: true, seed });
         g.traverse((o) => { if (o.isMesh) { o.castShadow = !o.material.transparent; o.receiveShadow = true; } });

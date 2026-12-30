@@ -1,12 +1,24 @@
 // What the Artisan GLB library (one model per catalog code) needs before it can be shown: finding
 // parts by their catalog names, and the designer's own clothes and shoes (js/decor.js) placed on its
-// shelves, rails and shoe tiers. Used for the features page's pictures (stills.js), the finished
+// shelves, rails and shoe tiers. Used for the Slab Oak page's pictures (stills.js), the finished
 // room (roomshot.js) and the closets that turn (spin3d.js).
 import * as THREE from "three";
 import { hangClothes, shelfItems, shoePair } from "./decor.js";
 import { T } from "./catalog.js";
 
 export const IN = 39.3701; // the library is in metres; the designer and its props are in inches
+
+// The drawer boxes are birch: the library draws them with the oak's picture and a tint. This one goes with the swatch in
+// the color of Artisan's picture of the boards (img/slab/swatch.jpg).
+const BIRCH = [1.3, 1.36, 1.3];
+// One material of a model in the page's colors: `wood` is the swatch as a texture. The ends of the dovetails are the same
+// birch cut across, a little darker.
+export function tone(m, wood) {
+  if (m.name === "Dovetail marking") m.color.setRGB(0.5, 0.35, 0.21);
+  if (!wood) return;
+  m.map = wood; m.needsUpdate = true;
+  if (m.name === "Birch") m.color.setRGB(...BIRCH);
+}
 
 // GLTFLoader renames parts as it loads them: "Left gable" becomes "Left_gable", and a second
 // "Hanging rail" becomes "Hanging_rail_1". Look them up the same way.

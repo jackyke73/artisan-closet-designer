@@ -45,8 +45,8 @@ const svg = (tag, attrs) => { const e = document.createElementNS("http://www.w3.
 
 // section: the pinned section. plate: the box inside it that is exactly the size and place of the pictures.
 // order: the order's list, one line for each part, already written in the page. progress(): how far through the
-// section the page has scrolled, 0 to 1. inside(on): the room now fills the screen.
-export function buildFilm({ section, plate, order, progress, inside }) {
+// section the page has scrolled, 0 to 1. inside(on): the room now fills the screen. priced: whether prices show.
+export function buildFilm({ section, plate, order, priced, progress, inside }) {
   const stage = section.firstElementChild, drawing = plate.querySelector(".film-plan"), lines = plate.querySelector(".film-lines");
   const layer = (e) => { plate.insertBefore(e, lines); return e; };
   const canvas = layer(el("canvas", "film-pic")), cx = canvas.getContext("2d", { alpha: false });
@@ -67,7 +67,7 @@ export function buildFilm({ section, plate, order, progress, inside }) {
   const names = CABINETS.map((part, i) => {
     const item = items.find((x) => x.part === part), li = el("li", `name ${part.startsWith("left") ? "left" : "up"}`);
     li.dataset.part = part;
-    li.append(el("b", "", item.name), el("small", "", money(item.price)));
+    li.append(el("b", "", item.name), el("small", "", priced ? money(item.price) : item.code));
     const lead = svg("g", { class: "lead" }), path = svg("path", { pathLength: 1 }), dot = svg("circle", { r: 4.5 });
     lead.append(path, dot); lines.append(lead); list.append(li);
     return { part, li, lead, path, dot, after: 0.34 + i * 0.075, on: false, state: "" };
@@ -139,6 +139,7 @@ export function buildFilm({ section, plate, order, progress, inside }) {
       r.row.classList.toggle("on", k > 0.02); r.row.classList.toggle("now", k > 0.02 && s < r.span[1] + 0.004);
     }
     room.classList.toggle("on", s > 0.05); room.classList.toggle("now", s > 0.05 && s < 0.144);
+    if (!priced) return;
     const text = exact(s >= rows.at(-1).span[1] - 0.004 ? total : so);
     if (text !== summed) sum.textContent = summed = text;
   }

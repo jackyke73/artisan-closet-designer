@@ -14,17 +14,18 @@ import { fmtIn } from "./units.js";
 import { turnedWall, moveArrows, cabinetKey, undoFromField, typedHeight, sameHeight, addHeight, heightRange, fillerNote } from "./controls.js";
 import { moduleSpecs, styleSummary } from "./specs.js";
 import { record, recordVisit } from "./stats.js";
-import { initAuth, signedIn, SIGN_IN_REQUIRED } from "./auth.js";
+import { initAuth, signedIn, isGuest, askSignIn } from "./auth.js";
 import { initOnboard, showWelcome, welcomed, startTour, openGuide } from "./onboard.js";
 import { loadLibrary, storeLibrary, find, designOf, sameWork, itemFor, linkPlan, syncDesign, keepApart, ownWork, othersHere, addDesign, renameDesign, copyDesign, forkDesign, removeDesign, cardOf, cartOf, sendable, suggestName, cleanName, pack, MAX_DESIGNS } from "./library.js";
 import { mailtoMax } from "./mail.js";
 import { roomText, isModuleLine, designLink, requestProblems, planRequest } from "./request.js";
 import { viewsOf, keepViews } from "./views.js";
+import { SHAPES, frameIn, around, fileName } from "./picture.js";
 import { messageBand, messageBottom, overtaken, openingWords, ESCAPE_FIRST, ONE_COLUMN } from "./messages.js";
 import { ico, dressUp } from "./icons.js";
 
 const SALES_EMAIL = "sales@artisancabinets.co", PHONE_NUMBER = "657-888-3713";
-const CATALOG = "files/Artisan-Closet-Catalog-17.pdf?v=2"; // Artisan's closet catalog, with the phone number put right. A changed file gets a new number, or browsers would keep handing out the one before (also in index.html and closets.html)
+const CATALOG = "files/Artisan-Closet-Catalog-17.pdf?v=2"; // Artisan's closet catalog, with the phone number put right. A changed file gets a new number, or browsers would keep handing out the one before (also in index.html and on the page about the material)
 const STORE_KEY = "artisan-closet-design-v1";
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -42,6 +43,9 @@ const badLink = !link && location.hash.length > 40;
 // The wall the customer put together on the front page (wall.js) comes as a link too, but it is their own closet: it is kept from the start.
 let mine = false;
 try { mine = !!link && sessionStorage.getItem("artisan-closet-made") === location.hash.slice(1); sessionStorage.removeItem("artisan-closet-made"); } catch { /* private mode */ }
+// "Sign in to see it" on the front page, in the place of a price: the sign-in card comes up for that (at the end of this file).
+let wants = "";
+try { wants = sessionStorage.getItem("artisan-closet-want") || ""; sessionStorage.removeItem("artisan-closet-want"); } catch { /* private mode */ }
 const BAD_LINK = "This design link is incomplete, so the closet it was for could not be opened. Ask for the link to be sent again.";
 let saved = null;
 try { saved = decode(localStorage.getItem(STORE_KEY) || ""); } catch { /* private mode */ }
@@ -125,9 +129,27 @@ const ui = {
   vb: {},          // zoomed drawings: { figureKey: [x, y, w, h] }
 };
 // Standard mode keeps the panel short; Pro shows every tool. Remembered on this browser.
+// Pro is not open yet: its button says "Coming soon". PRO_OPEN opens it for everyone. The address with ?pro behind it
+// (designer.html?pro) opens it in one browser, to work on it and to show it, and ?pro=off closes it there again.
+const PRO_OPEN = false;
+const PRO_KEY = "artisan-closet-pro";
+const PRO_SOON = "Pro mode is coming soon: stacker cabinets, an island, filler strips, sloped ceilings, columns and measuring.";
+const proOpen = PRO_OPEN || (() => {
+  const ask = new URLSearchParams(location.search).get("pro");
+  try {
+    if (ask === "off") localStorage.removeItem(PRO_KEY); else if (ask !== null) localStorage.setItem(PRO_KEY, "1");
+    return localStorage.getItem(PRO_KEY) === "1";
+  } catch { return ask !== null && ask !== "off"; } // private mode: for this visit
+})();
 const MODE_KEY = "artisan-closet-mode";
 try { ui.mode = ["standard", "pro"].includes(localStorage.getItem(MODE_KEY)) ? localStorage.getItem(MODE_KEY) : null; } catch { ui.mode = null; }
+if (ui.mode === "pro" && !proOpen) ui.mode = "standard";
 const pro = () => ui.mode === "pro";
+// The prices and the PDF are for people who are signed in (js/auth.js). A guest sees everything else, and where a price
+// would stand a way to it.
+const priced = () => !!owner;
+const cost = (n, before = " · ") => (priced() ? `${before}${money(n)}` : ""); // at the end of a line of facts
+const seePrice = (words = "See price") => `<button type="button" class="see-price" data-see>${ico("lock")}${words}</button>`;
 const MAX_SHOTS = 6;
 const TOUCH = matchMedia("(pointer: coarse)").matches;
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -1054,7 +1076,7 @@ function drawLib() {
       ${thumbs.get(c.hash) ? `<img src="${thumbs.get(c.hash)}" alt="" width="96" height="72">` : `<span class="lib-nopic" data-pic="${c.id}"></span>`}
       <div class="lib-meta"><span class="lib-name"><b title="${name}">${name}</b>${now ? `<span class="lib-tag">Open now</span>` : ""}</span>
         <i>${esc(c.layout)} · ${c.modules} cabinet${c.modules === 1 ? "" : "s"} · saved ${when(c.updated)}</i></div>
-      <em>${exact(c.total)}</em>
+      ${priced() ? `<em>${exact(c.total)}</em>` : ""}
       <div class="lib-acts">
         <button type="button" class="btn ghost sm" data-lib="open" data-id="${c.id}" ${now ? "disabled" : ""} aria-label="Open ${name}">Open</button>
         <button type="button" class="btn ghost sm" data-lib="rename" data-id="${c.id}" aria-label="Rename ${name}">Rename</button>
@@ -1069,13 +1091,13 @@ function drawLib() {
     ${cards.length ? `<ul class="lib">${cards.map(row).join("")}</ul>` : `<p class="lib-empty">No saved designs yet.${unsaved ? "" : " Add a cabinet to your closet, then save it here."}</p>`}
     <div class="lib-foot">
       <p class="lib-flash" ${libNote ? "" : "hidden"}>${esc(libNote)}</p>
-      <p class="lib-sum">${n ? `<span>${n} closet${n === 1 ? "" : "s"} in this request</span><b>${exactHtml(chosen.total)}</b>` : `<span>${cards.length ? "Tick the closets you want to send together." : ""}</span>`}</p>
+      <p class="lib-sum">${n ? `<span>${n} closet${n === 1 ? "" : "s"} in this request</span>${priced() ? `<b>${exactHtml(chosen.total)}</b>` : ""}` : `<span>${cards.length ? "Tick the closets you want to send together." : ""}</span>`}</p>
       <div class="dlg-actions">
         <button type="button" class="btn ghost" data-lib="new">New design</button>
         <button type="button" class="btn ghost" data-lib="close">Close</button>
         <button type="button" class="btn primary" data-lib="send" ${n ? "" : "disabled"}>${n > 1 ? `Send ${n} closets to Artisan` : "Send to Artisan"}</button>
       </div>
-      <p class="lib-demo">Demo: this list is kept in this browser. With a real account it follows you to any device.</p>
+      <p class="lib-demo">${owner ? "Demo: this list is kept in this browser. With a real account it follows you to any device." : "You are here as a guest, so this list is kept in this browser only. When you sign in, it goes along into your account."}</p>
     </div>`;
 }
 $("#libBody").addEventListener("change", (e) => {
@@ -1365,21 +1387,20 @@ function keepFocusIn(sel, drawFn) {
   else if (again) (["#drawUse", "#drawShut", "#drawAdd"].map((s) => $(s)).find((b) => b && !b.disabled) || $(`${sel} [data-close]`)).focus();
 }
 
-// Someone else signs in (or this person signs out): the list and the open design are theirs, not the next person's.
-function switchOwner(user) {
+// Someone else is at the designer from here on (`user`: null when they signed out): the list and the open design are
+// theirs, not the last person's. `how`: { guest, stay }, see joinAccount.
+function switchOwner(user, { guest = false, stay = false } = {}) {
   const next = user?.email || null;
   if ((next || "").toLowerCase() === (owner || "").toLowerCase()) return;
-  const leaving = owner; // null when nobody was signed in (the sign-in screen was up)
+  keptTold = true; // what is kept from here on is said below
+  // Nobody was signed in, and what is in this browser was made by whoever signs in now: they had been here as a guest,
+  // or no one else has an account in it.
+  if (!owner && (guest || !othersHere(next))) return joinAccount(next, guest, stay);
+  const leaving = owner; // null: someone else's guest closet may still be here
   const hadDoc = !!ui.docId;
-  // Signing in over a closet that was in this browser before anyone signed in (made before the
-  // designer asked for a sign-in): when nobody else has signed in here it is this person's, so it
-  // is not filed under nobody's name. On screen it stays theirs (`stray`); put aside for a link
-  // it stays behind "Back to my own design".
-  const theirsBefore = !leaving && !!next && !othersHere(next);
-  const stray = theirsBefore && !viaLink && !ui.docId && ownWork(D()) ? D() : null;
   // (No message here: the sign-in screen is going up or coming down. Before a sign-out,
   // beforeSignOut() has already made sure there is room, or the customer chose to go without.)
-  if (!stray) leaveDesign(true);
+  leaveDesign(true);
   const wasSaved = hadDoc || !!ui.docId;
   if (leaving) {
     // So is the design that was put aside for a shared link. With nothing else of theirs open, it
@@ -1389,51 +1410,77 @@ function switchOwner(user) {
     if (mine && !ui.docId) { ui.docId = mine.id; saveLib(); }
     ownHere = true; // nothing is aside now
   }
-  if (memLib) memLibs.set(owner, memLib);
-  owner = next;
-  memLib = memLibs.get(next) || null; libWarned = false;
-  cart.clear(); thumbs.clear();
+  newOwner(next);
   ui.docId = null;
-  lib = freshLib();
-  // A closet filed for nobody (the second closet of theirs when a link opened before anyone signed
-  // in, see the end of this file) is this person's as well, on the same terms as `stray`.
-  const nobody = theirsBefore && !memLib ? loadLibrary(null).items : [];
-  const adopted = nobody.length ? saveLib((l) => nobody.map((it) => itemFor(l, designOf(it), true) || addDesign(l, designOf(it), suggestName(l, designOf(it)))).filter(Boolean)) : [];
-  if (adopted?.length === nobody.length && nobody.length && !memLib) storeLibrary(null, { ...loadLibrary(null), items: [] }); // (not while they are only in this tab's copy)
-  const adoptedNote = adopted?.length ? filedNote(adopted[0].name) : "";
-  momentPassed(); // a message with a button, or news, for the person who has just left is not for the next one
-  if (!next) hideToast(); // nor any other
+  if (!next) hideToast(); // no message for the person who has just left stays for the next one
   if (viaLink && next) {
     // Signing in on someone's link: it stays on screen. The design this person had open waits in
     // My designs and behind "Back to my own design", as it does when a link opens while signed in.
     // What this browser had stored was left by whoever used it signed out; from here it is theirs.
-    // (Unless the closet put aside was this person's already, see `theirsBefore`: their saved one is in My designs.)
     const mine = find(lib, lib.current);
-    const before = theirsBefore && ownWork(ownDesign());
     try {
-      if (before) { /* it stays where it is */ }
-      else if (mine) { localStorage.setItem(OWN_KEY, mine.hash); localStorage.setItem(STORE_KEY, mine.hash); }
+      if (mine) { localStorage.setItem(OWN_KEY, mine.hash); localStorage.setItem(STORE_KEY, mine.hash); }
       else localStorage.removeItem(OWN_KEY);
     } catch { /* private mode */ }
-    if (mine && !before) saveLib((l) => { l.aside = l.current; });
+    if (mine) saveLib((l) => { l.aside = l.current; });
     render();
     // (said here, not at start-up: then it was behind the sign-in screen, about the sample closet)
-    if (mine || before) tellOpening(`This closet came with the link you opened. Your own is kept.${adoptedNote}`, !!adoptedNote, OWN_AGAIN);
+    if (mine) tellOpening("This closet came with the link you opened. Your own is kept.", false, OWN_AGAIN);
     return;
   }
   const item = find(lib, lib.current), design = designOf(item);
-  if (stray) {
-    // The design they had open last comes up as for anyone signing in, and the closet that was
-    // here joins My designs. With no such design, or no room in the list, it stays on screen.
-    const filed = design && saveLib((l) => itemFor(l, stray, true) || addDesign(l, stray, suggestName(l, stray)));
-    if (!filed) return render();
-    loadDesign(design, item.id);
-    tellOpening(`The closet that was in this browser before you signed in is in My designs as “${filed.name}”.`, true);
-    return;
-  }
   if (design) loadDesign(design, item.id);
   else if (wasSaved || leaving) loadDesign(defaultDesign(), null); // after a sign-out the next person starts clean: no room and no undo history of the last one
   else render();
+}
+// The list on show is `next`'s from here on.
+function newOwner(next) {
+  if (memLib) memLibs.set(owner, memLib);
+  owner = next;
+  memLib = memLibs.get(next) || null; libWarned = false;
+  cart.clear(); thumbs.clear();
+  lib = freshLib();
+  momentPassed(); // a message with a button, or news, for the person before is not for this one
+}
+// A guest signs in. It is the same person, with an account now: the closet on the screen stays there with its undo history,
+// and what they saved as a guest goes along into the account's list. (So it is for someone who signs in at the front screen,
+// where no one else has an account in this browser.) `stay`: they came for something about the closet on the screen, its
+// price or its PDF. Otherwise, with nothing of theirs on it, the closet they had open last comes up.
+function joinAccount(next, guest, stay) {
+  if (ui.docId) syncDoc();
+  const had = freshLib(), doc = ui.docId, theirs = stay || viaLink || !!doc || ownWork(D()), ticked = [...cart];
+  newOwner(next);
+  const last = find(lib, lib.current), moved = new Map();
+  ui.docId = null;
+  saveLib((l) => {
+    const there = new Set(l.items);
+    for (const it of had.items.slice().reverse()) { // the newest is added last, so that it stays on top
+      // (One the account has already, by its name and all, is that one. Two that are alike but have names of their own are two closets.)
+      const design = designOf(it), twin = [...there].find((o) => o.name === it.name && sameWork(designOf(o), design));
+      there.delete(twin);
+      const to = twin || addDesign(l, design, it.name);
+      if (to) moved.set(it.id, to.id);
+    }
+    ui.docId = moved.get(doc) || null;
+    l.aside = moved.get(had.aside) || l.aside;
+  });
+  for (const id of ticked) if (moved.has(id)) cart.add(moved.get(id)); // what they were about to send is still that
+  for (const c of sending?.cards || []) c.id = moved.get(c.id) || c.id;
+  const left = had.items.filter((it) => !moved.has(it.id)), rest = { ...had, items: left, current: null, aside: null };
+  if (memLibs.has(null)) memLibs.set(null, rest);
+  else if (had.items.length && !memLib) storeLibrary(null, rest); // (not while the account's list is only in this tab: then they stay where they are as well)
+  let back = false; // a closet of theirs waits behind "Back to my own design"
+  if (viaLink && last && !ownWork(ownDesign())) {
+    try { localStorage.setItem(OWN_KEY, last.hash); localStorage.setItem(STORE_KEY, last.hash); back = true; } catch { /* private mode */ }
+    if (back) saveLib((l) => { l.aside = last.id; });
+  }
+  if (!theirs && last) loadDesign(designOf(last), last.id); else render();
+  if ($("#sendDlg").open) fillSend();
+  if (libOpen()) renderLib();
+  const n = moved.size, full = left.length && ` My designs is full (${MAX_DESIGNS}), so ${left.length === 1 ? "one of them stays" : `${left.length} of them stay`} in this browser’s guest list.`;
+  const along = n ? `${n === 1 ? `“${find(lib, moved.values().next().value)?.name}”` : `The ${n} closets you saved here`} ${n === 1 ? "is" : "are"} in your account now.${full || ""}` : "";
+  if (guest) toast(["You’re signed in, and the prices are showing.", along].filter(Boolean).join(" "), full ? STAY : undefined);
+  else if (along || back) tellOpening([back && "This closet came with the link you opened. Your own is kept.", along].filter(Boolean).join(" "), !!full, back ? OWN_AGAIN : null);
 }
 function icon(look, w) {
   return `<svg viewBox="-2 -6 ${w + 4} ${HEIGHT + 10}" class="mini">${drawModule(0, w, look, "", false)}</svg>`;
@@ -1741,7 +1788,7 @@ function cabinetPane() {
     if (st.filler) {
       return `<li class="${sel ? "sel" : ""} filler-row${bad}" data-index="${i}">
       ${pic("filler")}
-      <button type="button" class="meta" data-act="pick" aria-expanded="${sel}"><b>Filler strip${bad ? ` <em class="clash-tag">⚠ ${why}</em>` : ""}</b><span>${m.w}" wide · ${info.code} · ${money(info.price)}</span></button>
+      <button type="button" class="meta" data-act="pick" aria-expanded="${sel}"><b>Filler strip${bad ? ` <em class="clash-tag">⚠ ${why}</em>` : ""}</b><span>${m.w}" wide · ${info.code}${cost(info.price)}</span></button>
       <div class="order">${moreBtn}${gone}</div>
       ${sel ? `<div class="row-ctl">${pro() ? `<label class="fw">Width ${num(`min="${FILLER_MIN}" max="${FILLER_MAX}" step="0.25" data-act="fwidth"`, m.w)}</label>` : ""}<div class="row-acts">${moves}</div></div>` : ""}</li>`;
     }
@@ -1754,7 +1801,7 @@ function cabinetPane() {
     // one line each; the picked one opens
     return `<li class="${sel ? "sel" : ""}${bad}" data-index="${i}">
       ${picOf(m, info.look)}
-      <button type="button" class="meta" data-act="pick" aria-expanded="${sel}"><b>${esc(info.custom ? "Your own interior" : info.name)}${bad ? ` <em class="clash-tag">⚠ ${why}</em>` : ""}</b><span>${m.w}" wide · ${info.code} · ${money(info.price)}${up ? ` + ${money(up.price)} stacker` : ""}</span></button>
+      <button type="button" class="meta" data-act="pick" aria-expanded="${sel}"><b>${esc(info.custom ? "Your own interior" : info.name)}${bad ? ` <em class="clash-tag">⚠ ${why}</em>` : ""}</b><span>${m.w}" wide · ${info.code}${cost(info.price)}${up ? `${cost(up.price, " + ") || " +"} stacker` : ""}</span></button>
       <div class="order">${moreBtn}${gone}</div>
       ${sel ? `<div class="row-ctl"><select data-act="style">${styleOpts}</select><select data-act="width" title="Width">${widthOpts}</select>
         <div class="row-acts"><button class="mini-btn" data-act="interior" title="Choose shelves, rods, drawers and doors">${ico("interior")}Interior…</button>
@@ -1788,7 +1835,7 @@ function cabinetPane() {
       ${styleCards}
       ${corner ? cornerPick : `<h3>Width</h3>${filler ? fillerPick : `<div class="chips widths">${widthChips}</div>`}`}
       <div class="add-row">
-        <div class="add-info"><b>${preview.price == null ? "Your own" : money(preview.price)}</b><span>${custom ? "You choose the interior next" : preview.code}</span></div>
+        <div class="add-info">${priced() || preview.price == null ? `<b>${preview.price == null ? "Your own" : money(preview.price)}</b><span>${custom ? "You choose the interior next" : preview.code}</span>` : `<b>${preview.code}</b>${seePrice()}`}</div>
         <button class="btn primary" id="addBtn" ${corner && (!cornerSides.length || sameCorner) ? "disabled" : ""}>${addLabel}</button>
       </div>
       <div class="more-add">
@@ -1806,8 +1853,8 @@ function cabinetPane() {
 function stackHtml(d) {
   const mods = walls().flatMap((k) => d.walls[k].modules).filter((m) => !styleById[m.style].filler);
   const ups = mods.map(stackInfo).filter(Boolean);
-  const head = `<div class="extra">${picture("x-stack", 480, 360)}<h3>Stacker cabinets${ups.length ? ` <small>${ups.length} · ${money(ups.reduce((a, s) => a + s.price, 0))}</small>` : ""}</h3>`;
-  if (!pro()) return `${head}<p>${ups.length ? `${ups.length} on top of your cabinets. Change them in Pro mode.` : "Closed cabinets on top of the closet, up to the ceiling, for what you seldom need."}</p></div>`;
+  const head = `<div class="extra">${picture("x-stack", 480, 360)}<h3>Stacker cabinets${ups.length ? ` <small>${ups.length}${cost(ups.reduce((a, s) => a + s.price, 0))}</small>` : ""}</h3>`;
+  if (!pro()) return `${head}<p>${!ups.length ? "Closed cabinets on top of the closet, up to the ceiling, for what you seldom need." : `${ups.length} on top of your cabinets. ${proOpen ? "Change them in Pro mode." : "To change one, open its options (the three dots in the cabinet list)."}`}</p></div>`;
   const all = (h) => mods.length > 0 && mods.every((m) => (m.stack || 0) === h);
   const fits = STACK_HEIGHTS.filter((h) => stackFits(d, h)), need = HEIGHT + (CROWNS[d.crown]?.h || 0) + STACK_HEIGHTS[0];
   return `${head}<p>${fits.length ? "A row of cabinets with doors on top of your closet, up to the ceiling." : `Cabinets with doors on top of your closet. They need a ceiling of at least ${need}"${d.crown ? " with this crown" : ""}; yours is ${d.ceiling}".`}</p>
@@ -1825,7 +1872,7 @@ function islandHtml(d) {
   if (!on) return `${head}<p>${what}</p><button class="btn ghost full" data-iact="add">Add an island</button></div>`;
   const il = d.island, b = islandBox(d), g = islandGaps(d), price = islandItems(d).reduce((a, it) => a + Math.round(it.price * 100), 0) / 100;
   const size = `${+(b.x[1] - b.x[0]).toFixed(2)}" × ${+(b.z[1] - b.z[0]).toFixed(2)}"`;
-  if (!pro()) return `${head}<p>${size}, ${money(price)}. Change it in Pro mode.</p><button class="btn ghost full" data-iact="remove">Remove the island</button></div>`;
+  if (!pro()) return `${head}<p>${size}${cost(price, ", ")}.${proOpen ? " Change it in Pro mode." : ""}</p><button class="btn ghost full" data-iact="remove">Remove the island</button></div>`;
   const styles = (v) => ISLAND_STYLES.map((s) => `<option value="${s.id}" ${s.id === v ? "selected" : ""}>${s.name}</option>`).join("");
   const rows = il.units.map((u, i) => `<div class="orow" data-iu="${i}">
       <div class="orow-h"><b>Cabinet ${i + 1}</b><span class="grow"></span><button class="icon-btn del" data-iact="less" title="Remove" aria-label="Remove cabinet ${i + 1}" ${il.units.length > 1 ? "" : "disabled"}>${ico("close")}</button></div>
@@ -1836,7 +1883,7 @@ function islandHtml(d) {
       </div></div>`).join("");
   const walk = [["left", g.left], ["right", g.right], ["back", g.back], ["front", g.front]].filter(([, v]) => v != null);
   return `${head}
-      <p><b>${size} · ${money(price)}</b> ${what}</p>
+      <p><b>${size}${cost(price)}</b> ${what}</p>
       <div class="segs" aria-label="Cabinets on">${[["one", "One side"], ["two", "Both sides"]].map(([v, t]) => `<button class="seg ${!!il.two === (v === "two") ? "on" : ""}" data-iact="${v}">${t}</button>`).join("")}</div>
       ${rows}
       <button class="btn ghost full" data-iact="more" ${il.units.length < ISLAND_MAX ? "" : "disabled"}>+ Cabinet, to make it longer</button>
@@ -1905,7 +1952,7 @@ function finishPane() {
 function crownHtml(d) {
   const item = crownItem(d);
   const btn = (id, label, note) => `<button class="crown-opt ${(d.crown || "") === id ? "on" : ""}" data-crown="${id}" title="${esc(note)}">${picture(`crown-${id || "none"}`, 256, 176)}<span>${label}</span></button>`;
-  return `<h3>Crown moulding <small>${item ? `${money(item.price)} · ${Math.ceil(item.inches / 12)} ft` : "optional"}</small></h3>
+  return `<h3>Crown moulding <small>${item ? `${priced() ? `${money(item.price)} · ` : ""}${Math.ceil(item.inches / 12)} ft` : "optional"}</small></h3>
     <div class="crowns" aria-label="Crown moulding">${btn("", "None", "No crown moulding")}${Object.entries(CROWNS).map(([k, cr]) => btn(k, cr.name, `${cr.name}: ${cr.note}, ${cr.h}" tall`)).join("")}</div>
     <p class="tiny">${d.crown ? `${CROWNS[d.crown].name} crown runs along the tops of all the cabinets in the cabinet finish and turns back along open ends. It adds ${CROWNS[d.crown].h}", so the closet is ${cabinetTop(d)}" tall and needs a ceiling at least that high.` : `Finishes the tops of the cabinets in the cabinet finish. Adds ${Object.values(CROWNS).map((c) => `${c.h}"`).join(" or ")} to the height: pick by how much room there is below the ceiling.`}</p>`;
 }
@@ -1934,7 +1981,8 @@ function extrasPane() {
   return `
       ${stackHtml(d)}
       ${islandHtml(d)}
-      ${pro() ? "" : `<div class="pro-note"><b>Extras are picked in Pro mode</b><p>Pro also has filler strips, exact positions, sloped ceilings, columns and measuring.</p><button type="button" class="btn dark sm" data-do="pro">Switch to Pro</button></div>`}`;
+      ${pro() ? "" : proOpen ? `<div class="pro-note"><b>Extras are picked in Pro mode</b><p>Pro also has filler strips, exact positions, sloped ceilings, columns and measuring.</p><button type="button" class="btn dark sm" data-do="pro">Switch to Pro</button></div>`
+        : `<div class="pro-note"><b>Pro mode <em class="soon">Coming soon</em></b><p>Stacker cabinets and an island are part of it, with filler strips, exact positions, sloped ceilings, columns and measuring.</p></div>`}`;
 }
 
 // The panel: one part of it on show at a time, under the tabs. All of them are drawn, so that what
@@ -1985,13 +2033,47 @@ function openCloset(on) {
   try { localStorage.setItem(CLOSET_KEY, on ? "1" : ""); } catch { /* private mode: for this visit */ }
   showParts();
 }
-$("#sideTabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) openTab(b.dataset.tab, { top: tabNow() === b.dataset.tab }); });
-$("#priceBtn").addEventListener("click", () => { openCloset(PHONE.matches ? tabNow() !== "closet" : !ui.closet); if (ui.closet && !PHONE.matches) $("#summary").focus({ preventScroll: true }); });
+$("#sideTabs").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-tab]");
+  if (!b) return;
+  const was = tabNow();
+  openTab(b.dataset.tab, { top: was === b.dataset.tab });
+  if (b.dataset.tab === "closet" && was !== "closet") askForPrice();
+});
+$("#priceBtn").addEventListener("click", () => {
+  const on = PHONE.matches ? tabNow() !== "closet" : !ui.closet;
+  openCloset(on);
+  if (ui.closet && !PHONE.matches) $("#summary").focus({ preventScroll: true });
+  if (on) askForPrice();
+});
+
+// ---- what a guest has to sign in for --------------------------------------------------------
+// The sign-in window says what it is for; once they are in, `then` goes on with it. True when it is in the way.
+const NEEDS = {
+  price: ["Sign in to see your price", "Your closet stays exactly as it is. The total and the price of every cabinet show as soon as you’re in."],
+  pdf: ["Sign in to download your PDF", "It shows your closet from four angles, with the floor plan, a drawing of every wall and the parts list with prices."],
+};
+function needAccount(what, then) {
+  if (owner) return false;
+  const [title, text] = NEEDS[what];
+  askSignIn({ title, text, stay: true, then });
+  return true;
+}
+document.addEventListener("click", (e) => { if (e.target.closest?.("[data-see]")) needAccount("price"); });
+// The price in the top bar opens the closet's card, which a guest needs as well: it has the list and the link to share.
+// So the window comes up with it once a visit; after that the card has a button for it.
+let askedForPrice = false;
+function askForPrice() {
+  if (owner || askedForPrice) return;
+  askedForPrice = true;
+  needAccount("price");
+}
 for (const q of [PHONE, OVER]) q.addEventListener("change", () => showParts());
 
 // How much of the picture the cards and bars cover: the closet stays in the middle of what is left.
 let bars = { t: 58, b: 84 };
 function fitStage() {
+  if (frame.on) return placeFrame(); // a picture is being framed: the panels are away
   const st = $("#stage"), W = st.clientWidth, H = st.clientHeight;
   if (!W || !H) return;
   const gap = PHONE.matches ? 0 : parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--gap")) || 0;
@@ -2025,14 +2107,16 @@ function renderSummary() {
   $("#view3d").setAttribute("aria-label", `3D picture of the closet. ${words.short} The full description is under “Read this design as text”.`);
   // say what changed, but not on the first draw
   const state = `${total}|${warn.join("|")}`;
-  if (spokenState !== null && state !== spokenState) announce(`Estimated price ${money(total)}.${warn.length ? ` ${warn.length === 1 ? "1 problem" : `${warn.length} problems`} to fix: ${warn[0]}` : ""}`);
+  const news = [priced() && `Estimated price ${money(total)}.`, warn.length && `${warn.length === 1 ? "1 problem" : `${warn.length} problems`} to fix: ${warn[0]}`].filter(Boolean).join(" ");
+  if (spokenState !== null && state !== spokenState && news) announce(news);
   spokenState = state;
-  $("#total").textContent = money(total);
+  if (priced()) $("#total").textContent = money(total); else $("#total").innerHTML = `${ico("lock")}See price`;
+  $("#priceBtn").title = priced() ? "The price, the cabinets and the parts of your closet" : "Sign in to see the price";
   const doc = docItem();
   const n = items.filter(isModuleLine).length;
   // which closet this is, along the top (and again in its card)
   $("#docbar").innerHTML = doc
-    ? `<button type="button" class="doc-name" data-doc="rename" title="Rename “${esc(doc.name)}”"><b>${esc(doc.name)}</b><small>${memLib ? "Kept until you close this tab" : `${ico("cloud")}Saved`}</small></button>`
+    ? `<button type="button" class="doc-name" data-doc="rename" title="Rename “${esc(doc.name)}”"><b>${esc(doc.name)}</b><small>${memLib ? "Kept until you close this tab" : `${ico("cloud")}${owner ? "Saved" : "Saved in this browser"}`}</small></button>`
     : `<span class="doc-name"><b>${viaLink ? "Opened from a link" : items.length ? "Unsaved closet" : "New closet"}</b><small>${unkept ? "This browser isn’t keeping it" : "Not in My designs yet"}</small></span><button type="button" class="btn ghost sm" data-doc="save" ${items.length ? "" : "disabled"} title="Keep this closet in My designs">Save</button>`;
   $("#fixBtn").hidden = !warn.length || !!ui.dragShow; // while a cabinet is on its way, the picture itself says where it can't go
   $("#fixBtn").innerHTML = `${ico("warn")}${warn.length === 1 ? "1 problem" : `${warn.length} problems`} to fix`;
@@ -2040,9 +2124,12 @@ function renderSummary() {
   const thumb = (it) => (it.module ? picOf(it.module, it.module.custom ? moduleInfo(it.module).look : null) : it.crown ? snap(`crown-${d.crown}`) : it.stack ? snap("x-stack") : it.island ? snap("x-island") : cornerPic({ interior: it.interior }));
   $("#summary").innerHTML = `
     <div class="sum-head"><h2>Your closet</h2><button type="button" class="icon-btn" id="sumClose" title="Close" aria-label="Close your closet’s price and list">${ico("close")}</button></div>
-    <div class="total-card"><span>Estimated MSRP</span><b>${exactHtml(total)}</b>
+    ${priced() ? "" : `<div class="total-card locked"><span>Estimated MSRP</span>
+      <p>Sign in to see the price of your closet and of every cabinet in it.</p>
+      <button type="button" class="btn dark full" data-see>${ico("lock")}Sign in to see the price</button></div>`}
+    ${!priced() ? "" : `<div class="total-card"><span>Estimated MSRP</span><b>${exactHtml(total)}</b>
       ${PRICES_ARE_SAMPLE ? `<small class="sample">Sample prices for the demo. Final pricing confirmed by Artisan.</small>` : ""}
-      ${madeToOrder(d) ? `<small class="sample">Priced in Slab Oak. ${esc(finishOf(d).name)} is made to order: Artisan confirms its price.</small>` : ""}</div>
+      ${madeToOrder(d) ? `<small class="sample">Priced in Slab Oak. ${esc(finishOf(d).name)} is made to order: Artisan confirms its price.</small>` : ""}</div>`}
     <div class="doc">${doc
       ? `<span><small>${memLib ? "Kept until you close this tab" : "Saved in My designs"}</small><b>${esc(doc.name)}</b></span><button class="btn ghost sm" id="renameBtn" aria-label="Rename this design">Rename</button>
         <p class="doc-note">${memLib ? "This browser isn’t saving designs, so nothing here outlasts this tab." : "Changes save as you go."} <button type="button" class="link" id="copyBtn">Save a copy</button> to keep this one as it is.</p>`
@@ -2052,14 +2139,14 @@ function renderSummary() {
     ${warn.length ? `<div class="warn-box" id="warnBox" tabindex="-1"><b>${warn.length === 1 ? "1 problem" : `${warn.length} problems`} to fix before ordering</b>${warn.map((w) => `<p class="warn">${esc(w)}</p>`).join("")}${overlaps(d) ? "<small>Cabinets in red overlap something. Undo, move or remove them.</small>" : ""}</div>` : ""}
     <button class="btn primary full" id="sendBtn2" ${items.length ? "" : "disabled"}>Send design to Artisan</button>
     <h3>What’s in it <small>${n} cabinet${n === 1 ? "" : "s"}</small></h3>
-    <ul class="lines">${items.map((it) => `<li>${thumb(it)}<span><b>${esc(it.name)}</b><i>${esc(it.wall)} · ${it.code}</i></span><em>${exact(it.price)}</em></li>`).join("") || `<li class="empty">Nothing added yet.</li>`}</ul>
+    <ul class="lines">${items.map((it) => `<li>${thumb(it)}<span><b>${esc(it.name)}</b><i>${esc(it.wall)} · ${it.code}</i></span>${priced() ? `<em>${exact(it.price)}</em>` : ""}</li>`).join("") || `<li class="empty">Nothing added yet.</li>`}</ul>
     ${holds.length ? `<h3>Storage</h3><dl class="storage">${holds.map(([k, v, note]) => `<div><dt>${k}</dt><dd>${v}${note ? ` <small>${note}</small>` : ""}</dd></div>`).join("")}</dl>` : ""}
     <details data-keep="parts" ${ui.open.parts ? "open" : ""}><summary>Parts list (${parts.reduce((a, p) => a + p.qty, 0)} parts)</summary>
-      <table class="parts"><thead><tr><th>Part</th><th>Qty</th><th>Total</th></tr></thead>
-      <tbody>${parts.map((p) => `<tr><td>${esc(p.part)}</td><td>${p.qty}</td><td>${exact(p.total)}</td></tr>`).join("")}</tbody></table>
+      <table class="parts"><thead><tr><th>Part</th><th>Qty</th>${priced() ? "<th>Total</th>" : ""}</tr></thead>
+      <tbody>${parts.map((p) => `<tr><td>${esc(p.part)}</td><td>${p.qty}</td>${priced() ? `<td>${exact(p.total)}</td>` : ""}</tr>`).join("")}</tbody></table>
     </details>
     <details class="words" data-keep="words" ${ui.open.words ? "open" : ""}><summary>Read this design as text</summary>
-      <ul>${words.lines.map((l) => `<li>${esc(l)}</li>`).join("")}<li>Estimated MSRP ${exact(total)}${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}.</li></ul>
+      <ul>${words.lines.map((l) => `<li>${esc(l)}</li>`).join("")}${priced() ? `<li>Estimated MSRP ${exact(total)}${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}.</li>` : ""}</ul>
     </details>
     <div class="side-actions">
       <button class="btn ghost" id="shareBtn">Copy link to this design</button>
@@ -2170,15 +2257,15 @@ function drawPicked() {
   if (el.hidden) { el.innerHTML = ""; return; }
   if (sel.island) {
     const b = islandBox(d);
-    return show("", "Island", `${+(b.x[1] - b.x[0]).toFixed(2)}" × ${+(b.z[1] - b.z[0]).toFixed(2)}" · ${money(islandItems(d).reduce((a, it) => a + Math.round(it.price * 100), 0) / 100)}`, act("island", "interior", "Options", "main") + act("noisland", "close", "Remove", "del"));
+    return show("", "Island", `${+(b.x[1] - b.x[0]).toFixed(2)}" × ${+(b.z[1] - b.z[0]).toFixed(2)}"${cost(islandItems(d).reduce((a, it) => a + Math.round(it.price * 100), 0) / 100)}`, act("island", "interior", "Options", "main") + act("noisland", "close", "Remove", "del"));
   }
   if (sel.corner) {
     const c = cornerInfo(d.corners[sel.wall]);
-    return show(cornerPic(d.corners[sel.wall]), c.name, `<i>${c.code} · </i>${money(c.price)}`, act("corner", "interior", "Options", "main") + act("nocorner", "close", "Remove", "del"));
+    return show(cornerPic(d.corners[sel.wall]), c.name, priced() ? `<i>${c.code} · </i>${money(c.price)}` : c.code, act("corner", "interior", "Options", "main") + act("nocorner", "close", "Remove", "del"));
   }
   if (sel.indices?.length > 1) return show("", `${sel.indices.length} cabinets picked`, "Drag one to move them together", act("dup", "copy", "Duplicate", "", "Add a copy of each one after them (D)") + act("remove", "close", "Remove", "del", "Remove them (Delete)"));
   const m = d.walls[sel.wall].modules[sel.index], info = moduleInfo(m), up = stackInfo(m), filler = styleById[m.style].filler;
-  show(filler ? pic("filler") : picOf(m, info.look), info.custom ? "Your own interior" : filler ? "Filler strip" : info.name, `${m.w}" · <i>${info.code} · </i>${money(info.price)}${up ? ` + ${money(up.price)}` : ""}`,
+  show(filler ? pic("filler") : picOf(m, info.look), info.custom ? "Your own interior" : filler ? "Filler strip" : info.name, priced() ? `${m.w}" · <i>${info.code} · </i>${money(info.price)}${up ? ` + ${money(up.price)}` : ""}` : `${m.w}" · ${info.code}`,
     (filler ? "" : act("interior", "interior", "Interior", "main", "Choose shelves, rods, drawers and doors") + act("dup", "copy", "Duplicate", "", "Add a copy next to it (D)")) + act("remove", "close", "Remove", "del", "Remove it (Delete)") + act("more", "more", "More", "", "Style, width, depth, and moving it to another wall"), m.custom || filler ? "" : SHORT[m.style]);
 }
 $("#picked").addEventListener("click", (e) => {
@@ -2647,7 +2734,7 @@ function panelClick(e) {
   if (b.dataset.delopen) { d.openings.splice(+b.dataset.delopen, 1); return commit({ room: true }); }
   if (b.dataset.delob) { d.obstacles.splice(+b.dataset.delob, 1); return commit({ room: true }); }
   if (b.dataset.act === "pick") { ui.selected = { wall: ui.wall, index: +b.closest(".mods li").dataset.index }; ui.selCorner = null; ui.selIsland = false; return render(); }
-  if (b.dataset.do === "pro") { setMode("pro"); return toast("Pro mode: every tool is showing."); }
+  if (b.dataset.do === "pro" && proOpen) { setMode("pro"); return toast("Pro mode: every tool is showing."); }
   if (b.dataset.act === "interior") { const li = b.closest(".mods li"); return openInterior({ wall: ui.wall, index: +li.dataset.index }); }
   if (b.dataset.act === "more") { const li = b.closest(".mods li"), r = b.getBoundingClientRect(); return openMenu({ wall: ui.wall, index: +li.dataset.index }, r.left, r.bottom + 4); }
   if (b.dataset.wallcolor) { d.room.wall = b.dataset.wallcolor; return commit(); }
@@ -2828,10 +2915,11 @@ function addObstacle(kind) {
 // so nothing has to be scrolled to. Pointing at a style (or tabbing to it) shows a few facts.
 // Both read the same choices as the picker below the cards, so the two always agree.
 let flyParts = null; // set each time the picker is drawn
+const SEE_IN = "Sign in to see it";
 const tipText = {
   custom: () => `<b>Build your own</b><p>Choose your own shelves, rods, drawers and doors, in any width from ${WIDTHS[0]}" to ${WIDTHS[WIDTHS.length - 1]}".</p>`,
-  corner: () => `<b>Corner unit</b><p>An L-shaped unit for the corner where two walls of cabinets meet.</p><dl><dt>Sizes</dt><dd>${CORNERS.map((c) => `${c.size}"`).join(", ")} along each wall</dd><dt>Inside</dt><dd>Shelves, hanging or doors</dd><dt>Price</dt><dd>from ${money(Math.min(...CORNERS.flatMap((c) => CORNER_INTERIORS.filter((i) => !i.only || i.only === c.code).map((i) => cornerInfo({ code: c.code, interior: i.id }).price))))}</dd></dl>`,
-  filler: () => `<b>Filler strip</b><p>Closes a gap between the cabinets and a wall. Cut to fit on site.</p><dl><dt>Width</dt><dd>${FILLER_MIN}" to ${FILLER_MAX}"</dd><dt>Price</dt><dd>${money(moduleInfo({ style: "filler", w: 3, depth: ui.depth, hinge: "L" }).price)}</dd></dl>`,
+  corner: () => `<b>Corner unit</b><p>An L-shaped unit for the corner where two walls of cabinets meet.</p><dl><dt>Sizes</dt><dd>${CORNERS.map((c) => `${c.size}"`).join(", ")} along each wall</dd><dt>Inside</dt><dd>Shelves, hanging or doors</dd><dt>Price</dt><dd>${!priced() ? SEE_IN : `from ${money(Math.min(...CORNERS.flatMap((c) => CORNER_INTERIORS.filter((i) => !i.only || i.only === c.code).map((i) => cornerInfo({ code: c.code, interior: i.id }).price))))}`}</dd></dl>`,
+  filler: () => `<b>Filler strip</b><p>Closes a gap between the cabinets and a wall. Cut to fit on site.</p><dl><dt>Width</dt><dd>${FILLER_MIN}" to ${FILLER_MAX}"</dd><dt>Price</dt><dd>${priced() ? money(moduleInfo({ style: "filler", w: 3, depth: ui.depth, hinge: "L" }).price) : SEE_IN}</dd></dl>`,
 };
 function tipHtml(id) {
   if (tipText[id]) return tipText[id]();
@@ -2842,7 +2930,7 @@ function tipHtml(id) {
     <dl><dt>Inside</dt><dd>${g.inside.map(esc).join(", ")}</dd>
       <dt>Widths</dt><dd>${w.length > 4 ? `${w[0]}" to ${w[w.length - 1]}" (${w.length} sizes)` : w.map((x) => `${x}"`).join(", ")}</dd>
       <dt>Depth</dt><dd>${g.depths.join(" or ")}${g.onlyDeep || g.onlyShallow ? " only" : ""}</dd>
-      <dt>Price</dt><dd>${g.from === g.to ? money(g.from) : `${money(g.from)} to ${money(g.to)}`}${PRICES_ARE_SAMPLE ? " (sample)" : ""}</dd></dl>`;
+      <dt>Price</dt><dd>${!priced() ? SEE_IN : g.from === g.to ? money(g.from) : `${money(g.from)} to ${money(g.to)}`}${PRICES_ARE_SAMPLE && priced() ? " (sample)" : ""}</dd></dl>`;
 }
 // Put a floating box beside the picker, level with the card it belongs to.
 function placeBeside(el, id) {
@@ -2913,7 +3001,7 @@ function drawFly() {
     : `<h3>Width</h3><div class="chips widths">${p.widthChips}</div><h3>Depth</h3>${p.depthPick}`;
   el.innerHTML = `
     <div class="fly-top">${p.corner ? cornerPic(p.cn) : pic(ui.style)}<div>
-      <div class="fly-head"><div><b>${esc(title)}</b><span>${esc(p.preview.code)}</span>${p.preview.price == null ? "" : `<span class="fly-price">${money(p.preview.price)}${PRICES_ARE_SAMPLE ? " <small>sample</small>" : ""}</span>`}</div>
+      <div class="fly-head"><div><b>${esc(title)}</b><span>${esc(p.preview.code)}</span>${p.preview.price == null ? "" : !priced() ? seePrice() : `<span class="fly-price">${money(p.preview.price)}${PRICES_ARE_SAMPLE ? " <small>sample</small>" : ""}</span>`}</div>
         <button class="icon-btn" data-do="closefly" title="Close" aria-label="Close these options">${ico("close")}</button></div>
       ${options}</div></div>
     <h3>What you get</h3>
@@ -3163,7 +3251,7 @@ function drawInterior(list, { w, depth, c, probs, info, parts, price, bottom }) 
       ${c.doors && scene.lifelike ? `<button type="button" class="btn ghost sm" data-iv="shut" aria-pressed="${!!iv.shut}">${ico("doors")}${iv.shut ? "Open the doors" : "Close the doors"}</button>` : ""}
       <p class="tiny">Drag a shelf or rod to move it, or type its height in the list. Heights are measured inside the cabinet, up from its floor<span class="more">. The inside is ${INSIDE_H}" tall: ${HEIGHT}" less the ${TOE}" toe kick and the ${T}" panels top and bottom</span>.</p></div>
     <div class="iv-ctl">
-      <div class="ctx-head"><b>${info.code}</b><span>${info.custom ? "" : `Same as the catalog ${esc(info.name.toLowerCase())} · `}${w}" wide · ${DEPTHS[depth].label} · ${money(price)}</span></div>
+      <div class="ctx-head"><b>${info.code}</b><span>${info.custom ? "" : `Same as the catalog ${esc(info.name.toLowerCase())} · `}${w}" wide · ${DEPTHS[depth].label}${cost(price)}</span></div>
       <label class="ctx-row"><span>Start from a catalog style</span><select data-iv="from"><option value="">Choose…</option>
         ${STYLES.filter((st) => st.depths.includes(depth)).map((st) => `<option value="${st.id}">${esc(st.name)}</option>`).join("")}</select></label>
       <div class="ctx-row"><span>Doors</span><div class="segs">${[["", "None"], ["solid", "Solid"], ["glass", "Glass"]].map(([v, l]) =>
@@ -3349,7 +3437,7 @@ function drawMenu() {
     const opts = CORNERS.flatMap((cc) => CORNER_INTERIORS.filter((i) => !i.only || i.only === cc.code).map((i) =>
       `<option value="${cc.code}|${i.id}" ${c.code === cc.code && c.interior === i.id ? "selected" : ""}>${cc.code} · ${cc.size}" · ${i.name}</option>`)).join("");
     $("#ctx").innerHTML = `
-      <div class="ctx-head"><b>${info.code}</b><span>${esc(info.name)} · ${money(info.price)}</span></div>
+      <div class="ctx-head"><b>${info.code}</b><span>${esc(info.name)}${cost(info.price)}</span></div>
       <label class="ctx-row"><span>Corner</span><select data-cact="corner">${opts}</select></label>
       ${custom && canDragCorner(at.wall) ? `<label class="ctx-row"><span>Where it stands</span><select data-cact="cmove">${cornerSpots(d).map((k) => `<option value="${k}" ${k === at.wall ? "selected" : ""}>${cornerName(d, k)}</option>`).join("")}</select></label>` : ""}
       <div class="ctx-acts">${custom ? "" : `<button data-cact="cmove">Move to the back-${other} corner</button>`}<button data-cact="remove" class="danger">Remove corner</button></div>`;
@@ -3363,7 +3451,7 @@ function drawMenu() {
   const otherWallBtns = walls().filter((k) => k !== at.wall).map((k) => `<button data-cact="towall" data-v="${k}">To ${WALL_NAMES[k].toLowerCase()}</button>`).join("");
   if (st.filler) {
     $("#ctx").innerHTML = `
-      <div class="ctx-head"><b>${info.code}</b><span>Filler strip · ${esc(WALL_NAMES[at.wall])} · ${money(info.price)}</span></div>
+      <div class="ctx-head"><b>${info.code}</b><span>Filler strip · ${esc(WALL_NAMES[at.wall])}${cost(info.price)}</span></div>
       <label class="ctx-row"><span>Width (${FILLER_MIN}–${FILLER_MAX}")</span><input type="number" min="${FILLER_MIN}" max="${FILLER_MAX}" step="0.25" value="${m.w}" data-cact="fwidth"></label>
       <p class="ctx-note">Fillers close the gap between the cabinets and a wall. Artisan cuts them to fit on site.</p>
       <div class="ctx-acts">
@@ -3383,12 +3471,12 @@ function drawMenu() {
   const otherWalls = walls().filter((k) => k !== at.wall);
   const up = stackInfo(m);
   $("#ctx").innerHTML = `
-    <div class="ctx-head"><b>${info.code}</b><span>${m.custom ? esc(info.name) + " · " : ""}${esc(WALL_NAMES[at.wall])} · ${money(info.price)}</span></div>
+    <div class="ctx-head"><b>${info.code}</b><span>${m.custom ? esc(info.name) + " · " : ""}${esc(WALL_NAMES[at.wall])}${cost(info.price)}</span></div>
     <label class="ctx-row"><span>Style</span><select data-cact="style">${styleOpts}</select></label>
     <button class="btn ghost full sm" data-cact="interior">Customize interior…</button>
     <div class="ctx-row"><span>Width</span><div class="chips">${widths}</div></div>
     <div class="ctx-row"><span>Depth</span><div class="segs">${depths}</div></div>
-    ${pro() || up ? `<div class="ctx-row"><span>Stacker on top${up ? ` · ${up.code} · ${money(up.price)}` : ""}</span><div class="segs">${[0, ...STACK_HEIGHTS].map((h) =>
+    ${pro() || up ? `<div class="ctx-row"><span>Stacker on top${up ? ` · ${up.code}${cost(up.price)}` : ""}</span><div class="segs">${[0, ...STACK_HEIGHTS].map((h) =>
       `<button class="seg ${(m.stack || 0) === h ? "on" : ""}" data-cact="stack" data-v="${h}" ${!h || h === m.stack || stackFits(d, h) ? "" : `disabled title="Needs a higher ceiling"`}>${h ? `${h}"` : "None"}</button>`).join("")}</div></div>` : ""}
     ${hasDoors && doorLeaves(m.w, info.look.drawers) === 1 ? `<div class="ctx-row"><span>Door hinge</span><div class="segs">
       <button class="seg ${m.hinge !== "R" ? "on" : ""}" data-cact="hinge" data-v="L">Left</button>
@@ -3697,46 +3785,127 @@ function renderShots() {
         `<figure><img src="${s}" alt="View ${i + 1}"><button type="button" data-shot="${i}" title="Remove this view" aria-label="Remove view ${i + 1}">${ico("close")}</button></figure>`).join("")}</div><p class="tiny">An email can’t carry pictures by itself. To send these too, download the PDF and attach it.</p>`
     : `<span class="lbl">Views for your PDF</span><p class="tiny">Your PDF shows the closet from four angles.${canAdd ? " Tip: use “Add to PDF” under the 3D picture to add your own." : ""}</p>`;
 }
-// The photo: the closet with all its light and smooth edges, large enough to print. From where the picture stands
-// now, from outside with the whole closet in, or from inside the finished room. While the line drawing is on, that too.
-const PHOTOS = () => (ui.sketch ? { sketch: "Line drawing", screen: "In color" } : { screen: "This view" });
-let photoFrom = "screen";
-const photoChoices = (from) => {
-  $("#photoFrom").innerHTML = Object.entries({ ...PHOTOS(), whole: "Whole closet", inside: "From inside" }).map(([k, v]) => `<button type="button" class="seg ${k === from ? "on" : ""}" data-from="${k}">${v}</button>`).join("");
-  polish($("#photoDlg"));
-};
-function takePhoto(from) {
-  photoFrom = from;
-  for (const b of $("#photoFrom").children) b.classList.toggle("on", b.dataset.from === from);
-  polish($("#photoDlg"));
-  $("#photoFrame").classList.add("busy");
-  $("#photoWait").textContent = "Taking the photo…";
-  $("#photoShot").hidden = !pro() || PHONE.matches;
-  // after the window is on screen: the photo takes the graphics card a moment
-  setTimeout(() => requestAnimationFrame(() => {
-    if (!$("#photoDlg").open || photoFrom !== from) return;
-    const size = TOUCH ? [1500, 1000] : [2400, 1600], sketch = from === "sketch", here = sketch || from === "screen", how = { most: TOUCH ? 24 : 48, type: "image/jpeg" }, look = { doorsOpen: ui.doorsOpen, selected: null, sketch };
-    if (here) scene.update(D(), look);
-    const url = here ? scene.snapshot({ long: size[0], ...how }) : from === "whole" ? scene.renderDesign(D(), "overview", look, size, how) : scene.renderPose(D(), look, INSIDE, size, how);
-    scene.update(D(), { doorsOpen: ui.doorsOpen, selected: shownSel(), sketch: ui.sketch });
-    if (!url) { $("#photoWait").textContent = "This browser can’t show the 3D view, so it can’t take a photo either."; return; }
-    $("#photoImg").src = url;
-    $("#photoFrame").classList.remove("busy");
-    announce("The photo is ready.");
+// ---- save an image --------------------------------------------------------------------------
+// The picture is framed right where it is: the panels go, and a frame stands over the 3D view, a square to begin with. What is
+// in the frame is what the file will show. It can be turned, zoomed and moved in it, seen from another side or from inside,
+// with its doors open or shut, in another shape, and saved as often as wanted. None of it changes the closet: when it is
+// closed the view is back as it was. (The shapes and the frame's place: js/picture.js.)
+const ANGLES = { whole: "Whole closet", front: "Front", inside: "Inside" };
+const PIXELS = { square: [2000, 2000], tall: [1600, 2000], wide: [2400, 1600] }; // of the file; a phone's is three quarters of that
+const frame = { on: false, shape: "square", from: "", was: null, busy: false };
+const frameSay = (msg) => { $("#frameSay").textContent = msg; };
+function openFrame() {
+  if (scene === NO_SCENE) return toast(NO_3D);
+  if (frame.on) return;
+  const was = { view: scene.holdView(), doors: ui.doorsOpen, look: ui.look, measure: ui.measure, picked: [ui.selected, ui.selCorner, ui.selIsland], closet: encode(D()) };
+  closeMenu(); closeFly(); hideTip(); hideToast(); unpick();
+  if (ui.measure) setMeasure(false);
+  Object.assign(frame, { on: true, shape: "square", from: ui.look ? "inside" : "", was });
+  document.body.classList.add("framing");
+  $("#frameUi").hidden = false;
+  frameSay("");
+  scene.setFramed(true);
+  render();
+  drawFrame();
+  placeFrame(true);
+  $("#frameSave").focus({ preventScroll: true });
+}
+function closeFrame() {
+  if (!frame.on) return;
+  const { view, doors, look, measure, picked, closet } = frame.was;
+  frame.on = false;
+  document.body.classList.remove("framing");
+  $("#frameUi").hidden = true;
+  scene.setFramed(false);
+  if (ui.look !== look) { ui.look = look; scene.setLook(look); }
+  ui.doorsOpen = doors;
+  if (closet === encode(D())) [ui.selected, ui.selCorner, ui.selIsland] = picked;
+  if (measure) setMeasure(true); else render(); // (and with it the panels' insets, fitStage)
+  scene.backTo(view);
+  $("#imageBtn").focus({ preventScroll: true });
+}
+function drawFrame() {
+  const seg = (k, on, words, attr, icon = "") => `<button type="button" class="seg${on ? " on" : ""}" ${attr}="${k}" aria-pressed="${on}">${icon}<span>${words}</span></button>`;
+  keepFocus(() => {
+    $("#frameShape").innerHTML = Object.entries(SHAPES).map(([k, s]) => seg(k, k === frame.shape, s.name, "data-fshape", ico(k))).join("");
+    $("#frameFrom").innerHTML = Object.entries(ANGLES).map(([k, words]) => seg(k, k === frame.from, words, "data-ffrom")).join("");
+  });
+  $("#frameDoors span").textContent = ui.doorsOpen ? "Close doors" : "Open doors";
+  $("#frameDoors").setAttribute("aria-pressed", ui.doorsOpen);
+  $("#frameHint").textContent = ui.look ? (TOUCH ? "Drag to look around, + and − to step in or back" : "Drag to look around · scroll to step in or back")
+    : TOUCH ? "Drag to turn, pinch to zoom, two fingers to move it" : "Drag to turn · scroll to zoom · Shift and drag to move it";
+}
+// The frame is as large as the bars above and below it leave room for, and the closet is fitted to it.
+function placeFrame(instant = false) {
+  const st = $("#stage"), W = st.clientWidth, H = st.clientHeight, top = $("#frameTop"), foot = $("#frameFoot");
+  if (!W || !H) return;
+  const f = frameIn(W, H, SHAPES[frame.shape].a, { t: top.offsetTop + top.offsetHeight + 12, b: H - foot.offsetTop + 12, side: PHONE.matches ? 12 : 28 });
+  Object.assign($("#frameHole").style, { left: `${f.x}px`, top: `${f.y}px`, width: `${f.w}px`, height: `${f.h}px` });
+  scene.setInsets(around(f, W, H), { instant });
+}
+function frameLook(from) {
+  frame.from = from;
+  const inside = from === "inside";
+  if (ui.look !== inside) { ui.look = inside; scene.setLook(inside); render(); }
+  else if (inside) { scene.setLook(false, { forPicture: true }); scene.setLook(true); render(); } // back to the starting spot
+  if (from === "whole") scene.setView("overview");
+  if (from === "front") scene.lookFrom([0, 0.1, 1]);
+  drawFrame();
+}
+function saveImage() {
+  if (frame.busy) return;
+  frame.busy = true;
+  frameSay("Making your image…");
+  $("#frameSave").setAttribute("aria-busy", "true");
+  // after these words are on the screen: the picture takes the graphics card a moment
+  setTimeout(() => requestAnimationFrame(async () => {
+    const size = PIXELS[frame.shape].map((n) => (TOUCH ? n * 0.75 : n)), name = fileName(docItem()?.name);
+    const url = frame.on && scene.snapshot({ size, most: TOUCH ? 24 : 48, type: "image/jpeg" });
+    frame.busy = false;
+    $("#frameSave").removeAttribute("aria-busy");
+    if (!frame.on) return;
+    if (!url) return frameSay("This browser can’t make the image.");
+    const how = await handOver(url, name);
+    frameSay(how === "shared" ? "Here is your image. Change the picture and save another, or close." : how === "put away" ? "" : `Saved as ${name}. Change the picture and save another, or close.`);
   }), 60);
 }
-const INSIDE = { look: true, view: "overview", aspect: 1.5 }; // from the spot Step inside starts at
-$("#photoBtn").addEventListener("click", () => { const from = ui.sketch ? "sketch" : "screen"; $("#photoImg").removeAttribute("src"); photoChoices(from); $("#photoDlg").showModal(); takePhoto(from); });
-$("#photoFrom").addEventListener("click", (e) => { const b = e.target.closest("[data-from]"); if (b) { takePhoto(b.dataset.from); $(`#photoFrom [data-from="${b.dataset.from}"]`)?.focus(); } });
-$("#photoDownload").addEventListener("click", () => { if ($("#photoImg").src) download($("#photoImg").src, "artisan-closet.jpg"); });
-$("#photoShot").addEventListener("click", () => {
-  if (ui.shots.length >= MAX_SHOTS) { $("#photoDlg").close(); return toast(`Up to ${MAX_SHOTS} views. Remove one in the send window first.`); }
-  ui.shots.push({ pose: photoFrom === "inside" ? INSIDE : photoFrom === "whole" ? { whole: true } : scene.getPose(), sketch: photoFrom === "sketch", doorsOpen: ui.doorsOpen });
-  $("#photoDlg").close();
-  keepShots();
-  render();
-  toast(`View ${ui.shots.length} added. It will be in your PDF.`);
+// On an iPhone or iPad a downloaded file goes to Files; the share sheet has Save Image, which puts it with the photos.
+const APPLE_TOUCH = /iPhone|iPad|iPod/.test(navigator.userAgent) || (MAC && navigator.maxTouchPoints > 1);
+async function handOver(url, name) {
+  if (APPLE_TOUCH && navigator.canShare) {
+    try {
+      const file = new File([await (await fetch(url)).blob()], name, { type: "image/jpeg" });
+      if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return "shared"; }
+    } catch (e) { if (e.name === "AbortError") return "put away"; /* closed without saving; anything else: as a download */ }
+  }
+  download(url, name);
+  return "saved";
+}
+$("#imageBtn").addEventListener("click", openFrame);
+$("#frameUi").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.id === "frameClose") return closeFrame();
+  if (b.id === "frameSave") return saveImage();
+  if (!frame.busy) frameSay("");
+  if (b.dataset.fshape) { frame.shape = b.dataset.fshape; drawFrame(); return placeFrame(); }
+  if (b.dataset.ffrom) return frameLook(b.dataset.ffrom);
+  if (b.dataset.fzoom) return scene.zoomBy(b.dataset.fzoom === "in" ? 1.18 : 1 / 1.18);
+  if (b.id === "frameDoors") { ui.doorsOpen = !ui.doorsOpen; render(); drawFrame(); }
 });
+new ResizeObserver(() => { if (frame.on) placeFrame(true); }).observe($("#stage"));
+// The frame's keys: Escape closes it, the arrows turn the closet, + and - zoom. No other shortcut reaches the closet meanwhile.
+document.addEventListener("keydown", (e) => {
+  if (!frame.on || document.querySelector("dialog[open]")) return;
+  const step = { ArrowLeft: [-0.09, 0], ArrowRight: [0.09, 0], ArrowUp: [0, 0.06], ArrowDown: [0, -0.06] }[e.key];
+  if (e.key === "Escape") closeFrame();
+  else if (step) scene.turnBy(...step);
+  else if (e.key === "+" || e.key === "=") scene.zoomBy(1.18);
+  else if (e.key === "-") scene.zoomBy(1 / 1.18);
+  else { if (!["Tab", "Enter", " "].includes(e.key)) e.stopImmediatePropagation(); return; }
+  e.preventDefault(); e.stopImmediatePropagation();
+}, true);
+$("#view3d").addEventListener("pointerdown", () => { if (frame.on && frame.from && !frame.busy) { frame.from = ui.look ? "inside" : ""; drawFrame(); } }); // turned by hand it is none of the angles any more
 
 $("#summary").addEventListener("toggle", (e) => { const k = e.target.dataset?.keep; if (k) ui.open[k] = e.target.open; }, true);
 $("#summary").addEventListener("click", (e) => {
@@ -3787,7 +3956,7 @@ let sending = null;
 function sendCard() {
   const d = D(), n = lineItems(d).filter(isModuleLine).length, url = scene.thumbnail(d);
   if (url) scene.update(d, { doorsOpen: ui.doorsOpen, selected: shownSel(), sketch: ui.sketch }); // the picture on screen is back
-  return `<div class="send-one">${url ? `<img src="${url}" alt="">` : ""}<div><b>${esc(docItem()?.name || layoutName(d))}</b><span>${docItem() ? `${esc(layoutName(d))} · ` : ""}${n} cabinet${n === 1 ? "" : "s"} · ${esc(finishOf(d).name)}</span><em>${exact(totalPrice(d))}</em></div></div>`;
+  return `<div class="send-one">${url ? `<img src="${url}" alt="">` : ""}<div><b>${esc(docItem()?.name || layoutName(d))}</b><span>${docItem() ? `${esc(layoutName(d))} · ` : ""}${n} cabinet${n === 1 ? "" : "s"} · ${esc(finishOf(d).name)}</span>${priced() ? `<em>${exact(totalPrice(d))}</em>` : seePrice()}</div></div>`;
 }
 function openSend(ids) {
   sending = null;
@@ -3798,6 +3967,14 @@ function openSend(ids) {
     if (!(picked.cards.length === 1 && picked.cards[0].id === ui.docId)) sending = picked; // just the open one: the usual window, with its views
   }
   if (!sending && !lineItems(D()).length) return toast("There is nothing to send yet. Add a cabinet to your closet first."); // from the top bar: that Send button is never greyed out
+  fillSend();
+  $("#shotsField").hidden = !!sending;
+  if (!sending) renderShots();
+  $("#sendLong").hidden = true;
+  showAtTop("#sendDlg");
+}
+// What is being sent, at the top of the window. (Drawn again when a guest signs in from it.)
+function fillSend() {
   const n = sending?.cards.length;
   const others = lib.items.length - (ui.docId ? 1 : 0);
   const issues = requestProblems(request()); // the same list the email carries
@@ -3806,13 +3983,10 @@ function openSend(ids) {
       <p class="tiny">You can still send it. Artisan will see ${issues.length === 1 ? "this problem" : "these problems"} in the email and help you sort ${issues.length === 1 ? "it" : "them"} out, and the price may change. Or go back and fix ${issues.length === 1 ? "it" : "them"} first.</p></div>` : "";
   $("#sendTitle").textContent = sending ? (n === 1 ? "Send this closet to Artisan" : `Send ${n} closets to Artisan`) : "Send your design to Artisan";
   $("#sendWhat").innerHTML = warn + (sending
-    ? `<ul class="lines">${sending.cards.map((c) => `<li><span><b>${esc(c.name)}</b><i>${esc(c.layout)} · ${c.modules} cabinet${c.modules === 1 ? "" : "s"}</i></span><em>${exact(c.total)}</em></li>`).join("")}</ul>
-       ${n > 1 ? `<p class="send-total"><span>Together${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}</span><b>${exactHtml(sending.total)}</b></p>` : ""}`
+    ? `<ul class="lines">${sending.cards.map((c) => `<li><span><b>${esc(c.name)}</b><i>${esc(c.layout)} · ${c.modules} cabinet${c.modules === 1 ? "" : "s"}</i></span>${priced() ? `<em>${exact(c.total)}</em>` : ""}</li>`).join("")}</ul>
+       ${!priced() ? `<p class="send-total">${seePrice("See the price")}</p>` : n > 1 ? `<p class="send-total"><span>Together${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}</span><b>${exactHtml(sending.total)}</b></p>` : ""}`
     : sendCard()) + (!sending && others > 0 && !$("#libDlg").open ? `<p class="tiny">Sending more than one closet? <button type="button" class="link" id="sendMore">Choose them in My designs</button></p>` : "");
-  $("#shotsField").hidden = !!sending;
-  if (!sending) renderShots();
-  $("#sendLong").hidden = true;
-  showAtTop("#sendDlg");
+  $("#printBtn").innerHTML = `${priced() ? "" : ico("lock")}Download PDF`;
 }
 $("#sendWhat").addEventListener("click", (e) => {
   if (e.target.id !== "sendMore") return;
@@ -3822,7 +3996,7 @@ $("#sendWhat").addEventListener("click", (e) => {
 });
 
 // What is being sent, as js/request.js needs it to write the email.
-const request = () => ({ design: D(), name: docItem()?.name || "", shots: ui.shots.length, sending, base: `${location.origin}${location.pathname}` });
+const request = () => ({ design: D(), name: docItem()?.name || "", shots: ui.shots.length, sending, base: `${location.origin}${location.pathname}`, priced: priced() });
 
 const typed = (form) => Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, String(v).trim()]));
 // A name of only spaces passes for filled in: the browser is told it isn't, and says so at the field.
@@ -3873,7 +4047,10 @@ function sendTooLong(text) {
   $("#sendCopy").focus();
 }
 $("#sendForm").addEventListener("input", () => { $("#sendLong").hidden = true; });
-$("#printBtn").addEventListener("click", () => { record("pdf", { closets: sending?.cards.length || 1 }); printSummary(typed($("#sendForm"))); });
+$("#printBtn").addEventListener("click", () => {
+  if (needAccount("pdf", () => $("#printBtn").click())) return;
+  record("pdf", { closets: sending?.cards.length || 1 }); printSummary(typed($("#sendForm")));
+});
 document.querySelectorAll("dialog [data-close]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
 
 // The four pictures of a closet for its PDF: all of it, from above, and the two other views that show the most of its cabinets.
@@ -4187,6 +4364,7 @@ document.addEventListener("keydown", (e) => {
 // ---- Standard and Pro, the welcome, the guided start and the tour ------------------------
 function showMode() {
   document.body.classList.toggle("std", !pro());
+  document.body.classList.toggle("pro-soon", !proOpen);
   document.querySelectorAll(".mode-switch [data-mode]").forEach((b) => {
     const on = b.dataset.mode === (ui.mode || "standard");
     b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
@@ -4210,9 +4388,11 @@ function setMode(mode) {
 document.querySelector(".mode-switch").addEventListener("click", (e) => {
   const b = e.target.closest("[data-mode]");
   if (!b || b.dataset.mode === ui.mode) return;
+  if (b.dataset.mode === "pro" && !proOpen) return toast(PRO_SOON);
   setMode(b.dataset.mode);
   toast(pro() ? "Pro mode: every tool is showing." : "Standard mode: the simpler set of tools. Your closet hasn’t changed.");
 });
+if (proOpen) document.querySelectorAll('[data-mode="pro"]').forEach((b) => { b.textContent = "Pro"; b.removeAttribute("aria-disabled"); });
 let tourTab = null; // the part of the panel that was open when the tour began
 initOnboard({
   // a stop of the tour may point into a part of the panel that is not on show; afterwards the part that was open is back
@@ -4224,7 +4404,7 @@ initOnboard({
   pro: () => setMode("pro"),
   standard: () => setMode("standard"),
   settle: () => { if (!ui.mode) setMode("standard"); if (!$("dialog[open]")) scene.unveil(); },
-  now: () => ({ pro: pro(), walls: walls().length }),
+  now: () => ({ pro: pro(), proOpen, priced: priced(), walls: walls().length }),
   build(design, first) {
     if (!leaveDesign()) return;
     loadDesign(design, null);
@@ -4284,28 +4464,43 @@ if (fromHash && (keptAside || lib.aside)) saveLib((l) => {
   if (extra) filed = itemFor(l, extra, true) || addDesign(l, extra, suggestName(l, extra));
   l.aside = itemFor(l, ownDesign(), true)?.id ?? null;
 });
-// (Not said to nobody: before anyone signs in, switchOwner() works out at sign-in what is kept.)
-if (keptAside && (owner || !SIGN_IN_REQUIRED)) {
-  const also = filed ? filedNote(filed.name) : "";
-  tellOpening(`${viaLink ? "This closet came with the link you opened. Your own is kept." : "Your own design is kept."}${also}`, !!filed, OWN_AGAIN);
+// (Said once it is known who is here: not behind the front screen, which someone else may sign in at.)
+let keptTold = false;
+function tellKept() {
+  if (keptTold) return;
+  keptTold = true;
+  if (keptAside) tellOpening(`${viaLink ? "This closet came with the link you opened. Your own is kept." : "Your own design is kept."}${filed ? filedNote(filed.name) : ""}`, !!filed, OWN_AGAIN);
+  if (filedHere && lib.items.some((it) => it.name === filedHere)) tellOpening(filedNote(filedHere).trim(), true);
 }
-if (filedHere && (owner || !SIGN_IN_REQUIRED) && lib.items.some((it) => it.name === filedHere)) tellOpening(filedNote(filedHere).trim(), true);
+if (owner || isGuest()) tellKept();
 if (noKeep) tellOpening("This browser couldn’t put your own closet aside (its storage is full or switched off), so the shared design was not opened. Your closet is still here. Delete a design to make room, then open the link again.", true);
 if (noRoom) tellOpening(`My designs is full (${MAX_DESIGNS}), so the shared design was not opened: the closet you were working on would have had no place to go. Delete a design to make room, then open the link again.`, true);
 if (scene === NO_SCENE) tellOpening(NO_3D);
 recordVisit(); // statistics: one visit per browser session, nothing about who
-// Sign-in screen (demo), on top of the designer.
-// First visit: the welcome (after signing in, when that is asked for). Not over someone's shared link.
+// The front screen (js/auth.js, demo): sign in, or go on as a guest.
+// First visit: after it the welcome. Not over someone's shared link.
 // A link that could not be read says so once the designer is on show, in place of the welcome:
 // otherwise the closet on screen is taken for the one that was sent.
+let greeted = false;
 const greet = () => {
-  if (badLink) tellOpening(BAD_LINK, true);
+  if (badLink && !greeted) tellOpening(BAD_LINK, true);
   else if (!welcomed() && !link && !ownWork(saved)) showWelcome(); // (someone who came by a link the first time and worked on it has a closet here: they are back to go on with it)
   if (!$("dialog[open]")) scene.unveil();
-  openingReady = true;
+  greeted = openingReady = true;
   sayOpening();
 };
-initAuth({ onUser: (u) => { switchOwner(u); if (u) greet(); }, onDesigns: openLib, beforeSignOut });
+initAuth({
+  guests: true,
+  gate: wants === "price" ? { once: true, title: NEEDS.price[0], text: "The closet you picked is open behind this card. Its total and the price of every cabinet show as soon as you’re in." } : {},
+  onUser: (u, how) => {
+    if (!u) { closeFrame(); for (const dlg of document.querySelectorAll("dialog[open]")) dlg.close(); } // signed out in another tab: no window of theirs stays open under the front screen
+    switchOwner(u, how);
+    if (u && !how.guest) greet();
+  },
+  onGuest: () => { tellKept(); greet(); },
+  onDesigns: openLib,
+  beforeSignOut,
+});
 // A design link opened in this very tab (pasted into the address, or the browser's Back button)
 // changes only the part after "#", and the browser does not load the page again by itself. Loading
 // it again is the safe way to open it: the start-up lines at the top then put aside or file
@@ -4342,4 +4537,5 @@ window.addEventListener("storage", (e) => {
   if (e.key !== OWN_KEY && e.key !== null) return;
   if (!ownHere && ownBack() !== !!$("#ownBtn")) render();
 });
-if (!SIGN_IN_REQUIRED || signedIn()) greet();
+if (signedIn() || isGuest()) greet();
+if (wants === "price" && isGuest()) askForPrice();

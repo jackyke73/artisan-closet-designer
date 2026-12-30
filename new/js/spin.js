@@ -1,8 +1,5 @@
-// The collection's "turn it" viewer: every card opens full screen as a closet you can turn, open and
-// start a design with. The 3D part (spin3d.js) and the model load the first time somebody asks; until
+// The collection's "turn it" viewer: every card opens full screen as a closet you can turn and open. The 3D part (spin3d.js) and the model load the first time somebody asks; until
 // then, and wherever 3D can't run, the card's own picture stands in.
-import { startWith } from "./rooms.js";
-import { encode } from "./design.js";
 
 // what the button says, by catalog page: [to open, to shut]
 const OPENS = {
@@ -15,7 +12,7 @@ const OPENS = {
 
 export function spinCards({ dialog, cards, reveal }) {
   const $ = (s) => dialog.querySelector(s);
-  const host = $(".spin-stage"), still = $(".spin-still"), openBtn = $(".spin-open"), start = $(".spin-start");
+  const host = $(".spin-stage"), still = $(".spin-still"), openBtn = $(".spin-open");
   const items = [...cards].map((li) => {
     const [pic, openPic] = li.querySelectorAll("img");
     const id = pic.getAttribute("src").match(/([^/]+)\.webp$/)[1];
@@ -53,9 +50,6 @@ export function spinCards({ dialog, cards, reveal }) {
     still.src = it.pic;
     still.alt = it.name;
     setOpen(false);
-    const design = startWith(it.id);
-    start.href = design ? `designer.html#${encode(design)}` : "designer.html";
-    start.textContent = design ? "Start a design with it" : "Open the designer";
     host.setAttribute("aria-label", `${it.name} in 3D. Left and right arrow keys turn it.`);
     host.classList.remove("live");
     try {

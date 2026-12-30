@@ -1,5 +1,5 @@
-// The floor plan at the top of the features page draws itself when the page opens: the walls first, then the
-// cabinets around the room, then the rug. Two pictures go in (js/roomsketch.js makes them): the drawing, and
+// A floor plan that draws itself, at the top of the landing page and in the room of the Slab Oak page: the walls first,
+// then the cabinets around the room, then the rug. Two pictures go in (js/roomsketch.js makes them): the drawing, and
 // a map of when each spot of it is drawn.
 const VERT = "#version 300 es\nin vec2 p; out vec2 v; void main() { v = vec2(p.x, 1.0 - p.y); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }";
 const FRAG = `#version 300 es

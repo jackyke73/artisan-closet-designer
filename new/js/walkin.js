@@ -1,4 +1,4 @@
-// The top of the features page. It opens on the floor plan of the finished room, with a pointer to the name of
+// The room on the Slab Oak page. It opens on the floor plan of the finished room, with a pointer to the name of
 // each cabinet. Scrolling stands the plan up into the real room, comes down to the door, walks in, and rests at
 // each wall, where the cabinets are labeled again up close. It was all drawn ahead of time, picture by picture,
 // with real light and shadow (js/roomshot.js), so it looks the same on every phone and laptop. The plan is an
@@ -17,7 +17,8 @@ const KEEP = 14;  // and kept around it; decoded pictures are big, so the rest w
 // The moments run from the plan (-1) through the whole room from above (-0.5) and the door (0) to the last view.
 const PLAN = -1, END = 1;
 const RESTS = [PLAN, ...Object.values(STOPS), END];
-// How far down the section (0 to 1) each moment comes. The captions' data-sc-cue in closets.html follow these.
+// How far down the section (0 to 1) each moment comes. The captions' data-sc-cue in slab-oak.html follow these (counted
+// there from where the doors begin to open over the plan: LAP in js/slab-oak.js).
 const PATH = [
   [0.006, PLAN], [0.165, STOPS.house], [0.235, STOPS.house], [0.345, STOPS.door], [0.395, STOPS.door],
   [0.495, STOPS.back], [0.57, STOPS.back], [0.655, STOPS.left], [0.725, STOPS.left], [0.81, STOPS.right], [0.875, STOPS.right], [0.96, END],
@@ -43,8 +44,8 @@ const svg = (tag, attrs) => { const e = document.createElementNS("http://www.w3.
 
 // section: the pinned section. plate: the box inside it that is exactly the size and place of the pictures.
 // progress(): how far through the section the page has scrolled, 0 to 1. dark(on): what stands behind the top
-// bar has gone from paper to wall.
-export function walkIn({ section, plate, progress, dark }) {
+// bar has gone from paper to wall. when(): the plan is in sight, so that it may draw itself.
+export function walkIn({ section, plate, progress, dark, when = () => true }) {
   const stage = section.firstElementChild, drawing = plate.querySelector(".walk-plan"), lines = plate.querySelector(".walk-lines");
   const layer = (e) => { plate.insertBefore(e, lines); return e; };
   const canvas = layer(el("canvas", "walk-pic")), cx = canvas.getContext("2d", { alpha: false });
@@ -182,7 +183,7 @@ export function walkIn({ section, plate, progress, dark }) {
         const paper = getComputedStyle(section).backgroundColor.match(/[\d.]+/g).slice(0, 3).map((v) => v / 255);
         const play = await drawPlan(c, { plan: `img/room/${kind}/plan.webp`, map: `img/room/${kind}/map.webp`, paper });
         // the page lets the plan show by itself when this takes too long; then it is too late to draw it
-        if (mine !== run || performance.now() - begun > 2900 || progress() > PATH[0][0]) play.free();
+        if (mine !== run || (when() && performance.now() - begun > 2900) || progress() > PATH[0][0]) play.free();
         else { play.draw(0); layer(c); pen = { play, canvas: c }; drawing.style.opacity = 0; }
       } catch (e) { console.warn("The plan shows without drawing itself.", e); }
     }
@@ -253,8 +254,8 @@ export function walkIn({ section, plate, progress, dark }) {
     // the plan drawing itself
     let drawn = opened ? 1 : 0;
     if (pen) {
-      drawnAt ??= now;
-      drawn = at > PLAN || pen.play.lost ? 1 : clamp((now - drawnAt) / 2800);
+      if (when()) drawnAt ??= now;
+      drawn = at > PLAN || pen.play.lost ? 1 : drawnAt == null ? 0 : clamp((now - drawnAt) / 2800);
       if (drawn < 1) pen.play.draw(drawn); else putDown();
     }
 

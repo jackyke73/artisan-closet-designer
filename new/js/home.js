@@ -6,11 +6,28 @@ import { stretchWall } from "./wall.js";
 import { partsList, storageSummary, totalPrice } from "./design.js";
 import { wallSvg } from "./elevation.js";
 import { planHtml } from "./plan.js";
-import { exact } from "./pricing.js";
+import { exact, money } from "./pricing.js";
 import { feet, wallFor } from "./wallfit.js";
+import { orderLines } from "./buildplan.js";
+import { STARTS } from "./starts.js";
+import { signedIn } from "./auth.js";
 
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
+// Prices are for people who are signed in, here as in the designer: the page itself has none, and for someone who is they
+// are put in now. Everybody else has a link in their place, to the same closet in the designer with the sign-in card up.
+const priced = !!signedIn();
+if (priced) {
+  for (const l of orderLines().lines) { const li = $(`#order [data-part="${l.part}"]`), [, em, small] = li.children; if (em.textContent) small.textContent += ` · ${em.textContent}`; em.textContent = exact(l.price); }
+  $("#order h2").textContent = "The price adds up as you go.";
+  document.querySelectorAll(".begin-list li").forEach((li, i) => { li.querySelector("p b").textContent = money(totalPrice(STARTS[i].design())); });
+  for (const b of document.querySelectorAll("[data-total], [data-price]")) b.textContent = "";
+} else $("#order .see").href = $(".film-first .line-link").href; // the closet that is being built
+// They signed in or out in the designer and came back to this page as they had left it, or did so in another tab.
+const again = () => { if (!!signedIn() !== priced) location.reload(); };
+addEventListener("pageshow", (e) => { if (e.persisted) again(); });
+addEventListener("storage", again);
+document.addEventListener("click", (e) => { if (e.target.closest?.("[data-want]")) try { sessionStorage.setItem("artisan-closet-want", "price"); } catch { /* private mode: the card says what it always says */ } });
 // When this file is very late the page has already laid itself out without it (the script in its head does that).
 // For a reader still at the top it starts as usual; further down nothing may move under their eyes any more.
 if (!root.classList.contains("js") && scrollY < 40) {
@@ -35,7 +52,7 @@ addEventListener("resize", bar);
 bar();
 
 // ---- the plan that becomes a closet ------------------------------------------------------------------------
-if (engine) buildFilm({ section: film, plate: $("#filmPlate"), order: $("#order"), progress: () => progress("film"), inside: (on) => nav.classList.toggle("in-room", on) });
+if (engine) buildFilm({ section: film, plate: $("#filmPlate"), order: $("#order"), priced, progress: () => progress("film"), inside: (on) => nav.classList.toggle("in-room", on) });
 
 // With the keyboard, a link in a caption that is not up yet takes the page to that caption's place in the film: its
 // start or its end. (The engine would only center the link, which says nothing in a scene that stays in place.)
@@ -62,9 +79,9 @@ function papers() {
   const row = (cls, ...cells) => { const tr = document.createElement("tr"); tr.className = cls; for (const c of cells) tr.append(Object.assign(document.createElement("td"), { textContent: c })); return tr; };
   const rest = parts.slice(most);
   $("#paperParts").replaceChildren(
-    ...parts.slice(0, most).map((p) => row("", p.part, `× ${p.qty}`, exact(p.total))),
-    ...(rest.length ? [row("more", `and ${rest.length} more`, `× ${rest.reduce((n, p) => n + p.qty, 0)}`, exact(rest.reduce((n, p) => n + p.total, 0)))] : []),
-    row("sum", "Estimated MSRP", "", exact(totalPrice(d))),
+    ...parts.slice(0, most).map((p) => row("", p.part, `× ${p.qty}`, ...(priced ? [exact(p.total)] : []))),
+    ...(rest.length ? [row("more", `and ${rest.length} more`, `× ${rest.reduce((n, p) => n + p.qty, 0)}`, ...(priced ? [exact(rest.reduce((n, p) => n + p.total, 0))] : []))] : []),
+    ...(priced ? [row("sum", "Estimated MSRP", "", exact(totalPrice(d)))] : []),
   );
   const st = storageSummary(d), ft = (n) => `${+(n / 12).toFixed(1)} ft`;
   const holds = [["Hanging", st.rods && ft(st.hangIn), st.rods === 1 ? "1 rod" : `${st.rods} rods`], ["Shelves", st.shelves, `${ft(st.shelfIn)} of shelf`], ["Drawers", st.drawers, ""], ["Shoes", st.shoePairs && `about ${st.shoePairs} pairs`, `${st.shoeShelves} slanted shelves`]].filter((h) => h[1]);
@@ -77,6 +94,7 @@ function papers() {
 }
 if (engine) stretchWall({
   section: wall,
+  priced,
   progress: () => progress("wall"),
   changed(design) {
     latest = design;

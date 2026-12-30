@@ -4,97 +4,100 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Closet Designer · Artisan Cabinets</title>
+<title>Closet Designer (beta version) · Artisan Cabinets</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23141414'/><circle cx='22' cy='21' r='3.2' fill='%23ee3c24'/><path d='M8 21V11h6v10' fill='none' stroke='%23fff' stroke-width='2.4'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- The font comes from Google and is loaded on the side (it only counts once it has arrived), so the page shows and starts even while Google does not answer. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Montserrat:wght@800&display=swap" rel="stylesheet" media="print" id="fontCss">
-<link rel="stylesheet" href="css/app.css?v=8">
+<link rel="stylesheet" href="css/app.css?v=9">
 <!-- Every file of the designer carries the same number. Raise all of them at each publishing (test/startup.test.js checks): a browser
      that still has last week's files would otherwise mix them with the new ones, and the page would not start. -->
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
-  "./js/auth.js": "./js/auth.js?v=8",
-  "./js/catalog.js": "./js/catalog.js?v=8",
-  "./js/controls.js": "./js/controls.js?v=8",
-  "./js/decor.js": "./js/decor.js?v=8",
-  "./js/design.js": "./js/design.js?v=8",
-  "./js/elevation.js": "./js/elevation.js?v=8",
-  "./js/guide.js": "./js/guide.js?v=8",
-  "./js/icons.js": "./js/icons.js?v=8",
-  "./js/inside.js": "./js/inside.js?v=8",
-  "./js/kitchen.js": "./js/kitchen.js?v=8",
-  "./js/library.js": "./js/library.js?v=8",
-  "./js/lifelike.js": "./js/lifelike.js?v=8",
-  "./js/mail.js": "./js/mail.js?v=8",
-  "./js/marks.js": "./js/marks.js?v=8",
-  "./js/messages.js": "./js/messages.js?v=8",
-  "./js/model.js": "./js/model.js?v=8",
-  "./js/noscene.js": "./js/noscene.js?v=8",
-  "./js/onboard.js": "./js/onboard.js?v=8",
-  "./js/plan.js": "./js/plan.js?v=8",
-  "./js/pricing.js": "./js/pricing.js?v=8",
-  "./js/real.js": "./js/real.js?v=8",
-  "./js/request.js": "./js/request.js?v=8",
-  "./js/scene.js": "./js/scene.js?v=8",
-  "./js/specs.js": "./js/specs.js?v=8",
-  "./js/stats.js": "./js/stats.js?v=8",
-  "./js/things.js": "./js/things.js?v=8",
-  "./js/units.js": "./js/units.js?v=8",
-  "./js/views.js": "./js/views.js?v=8"
+  "./js/auth.js": "./js/auth.js?v=9",
+  "./js/catalog.js": "./js/catalog.js?v=9",
+  "./js/controls.js": "./js/controls.js?v=9",
+  "./js/decor.js": "./js/decor.js?v=9",
+  "./js/design.js": "./js/design.js?v=9",
+  "./js/elevation.js": "./js/elevation.js?v=9",
+  "./js/guide.js": "./js/guide.js?v=9",
+  "./js/icons.js": "./js/icons.js?v=9",
+  "./js/inside.js": "./js/inside.js?v=9",
+  "./js/kitchen.js": "./js/kitchen.js?v=9",
+  "./js/library.js": "./js/library.js?v=9",
+  "./js/lifelike.js": "./js/lifelike.js?v=9",
+  "./js/mail.js": "./js/mail.js?v=9",
+  "./js/marks.js": "./js/marks.js?v=9",
+  "./js/messages.js": "./js/messages.js?v=9",
+  "./js/model.js": "./js/model.js?v=9",
+  "./js/noscene.js": "./js/noscene.js?v=9",
+  "./js/onboard.js": "./js/onboard.js?v=9",
+  "./js/picture.js": "./js/picture.js?v=9",
+  "./js/plan.js": "./js/plan.js?v=9",
+  "./js/pricing.js": "./js/pricing.js?v=9",
+  "./js/real.js": "./js/real.js?v=9",
+  "./js/request.js": "./js/request.js?v=9",
+  "./js/scene.js": "./js/scene.js?v=9",
+  "./js/specs.js": "./js/specs.js?v=9",
+  "./js/stats.js": "./js/stats.js?v=9",
+  "./js/things.js": "./js/things.js?v=9",
+  "./js/units.js": "./js/units.js?v=9",
+  "./js/views.js": "./js/views.js?v=9"
 } }
 </script>
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js">
-<link rel="modulepreload" href="js/app.js?v=8">
-<link rel="modulepreload" href="js/auth.js?v=8">
-<link rel="modulepreload" href="js/catalog.js?v=8">
-<link rel="modulepreload" href="js/controls.js?v=8">
-<link rel="modulepreload" href="js/decor.js?v=8">
-<link rel="modulepreload" href="js/design.js?v=8">
-<link rel="modulepreload" href="js/elevation.js?v=8">
-<link rel="modulepreload" href="js/guide.js?v=8">
-<link rel="modulepreload" href="js/icons.js?v=8">
-<link rel="modulepreload" href="js/inside.js?v=8">
-<link rel="modulepreload" href="js/kitchen.js?v=8">
-<link rel="modulepreload" href="js/library.js?v=8">
-<link rel="modulepreload" href="js/lifelike.js?v=8">
-<link rel="modulepreload" href="js/mail.js?v=8">
-<link rel="modulepreload" href="js/marks.js?v=8">
-<link rel="modulepreload" href="js/messages.js?v=8">
-<link rel="modulepreload" href="js/model.js?v=8">
-<link rel="modulepreload" href="js/noscene.js?v=8">
-<link rel="modulepreload" href="js/onboard.js?v=8">
-<link rel="modulepreload" href="js/plan.js?v=8">
-<link rel="modulepreload" href="js/pricing.js?v=8">
-<link rel="modulepreload" href="js/real.js?v=8">
-<link rel="modulepreload" href="js/request.js?v=8">
-<link rel="modulepreload" href="js/scene.js?v=8">
-<link rel="modulepreload" href="js/specs.js?v=8">
-<link rel="modulepreload" href="js/stats.js?v=8">
-<link rel="modulepreload" href="js/things.js?v=8">
-<link rel="modulepreload" href="js/units.js?v=8">
-<link rel="modulepreload" href="js/views.js?v=8">
+<link rel="modulepreload" href="js/app.js?v=9">
+<link rel="modulepreload" href="js/auth.js?v=9">
+<link rel="modulepreload" href="js/catalog.js?v=9">
+<link rel="modulepreload" href="js/controls.js?v=9">
+<link rel="modulepreload" href="js/decor.js?v=9">
+<link rel="modulepreload" href="js/design.js?v=9">
+<link rel="modulepreload" href="js/elevation.js?v=9">
+<link rel="modulepreload" href="js/guide.js?v=9">
+<link rel="modulepreload" href="js/icons.js?v=9">
+<link rel="modulepreload" href="js/inside.js?v=9">
+<link rel="modulepreload" href="js/kitchen.js?v=9">
+<link rel="modulepreload" href="js/library.js?v=9">
+<link rel="modulepreload" href="js/lifelike.js?v=9">
+<link rel="modulepreload" href="js/mail.js?v=9">
+<link rel="modulepreload" href="js/marks.js?v=9">
+<link rel="modulepreload" href="js/messages.js?v=9">
+<link rel="modulepreload" href="js/model.js?v=9">
+<link rel="modulepreload" href="js/noscene.js?v=9">
+<link rel="modulepreload" href="js/onboard.js?v=9">
+<link rel="modulepreload" href="js/picture.js?v=9">
+<link rel="modulepreload" href="js/plan.js?v=9">
+<link rel="modulepreload" href="js/pricing.js?v=9">
+<link rel="modulepreload" href="js/real.js?v=9">
+<link rel="modulepreload" href="js/request.js?v=9">
+<link rel="modulepreload" href="js/scene.js?v=9">
+<link rel="modulepreload" href="js/specs.js?v=9">
+<link rel="modulepreload" href="js/stats.js?v=9">
+<link rel="modulepreload" href="js/things.js?v=9">
+<link rel="modulepreload" href="js/units.js?v=9">
+<link rel="modulepreload" href="js/views.js?v=9">
 </head>
 <body>
 <a class="skip" href="#panel">Skip to the room settings</a>
 <header class="top app-top">
   <a class="brand" href="https://artisancabinets.co">artisan<span>.</span></a>
   <a class="product" href="./" title="About the closet designer">Closet Designer</a>
+  <span class="beta">Beta version</span>
   <div class="docbar" id="docbar"></div>
   <div class="undo">
     <button class="btn ghost sm" id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo" data-ico="undo"></button>
     <button class="btn ghost sm" id="redoBtn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" data-ico="redo"></button>
   </div>
-  <div class="mode-switch" role="group" aria-label="Designer mode" title="Standard keeps it simple. Pro shows every tool.">
-    <button type="button" data-mode="standard">Standard</button><button type="button" data-mode="pro">Pro</button>
+  <div class="mode-switch" role="group" aria-label="Designer mode">
+    <button type="button" data-mode="standard">Standard</button><button type="button" data-mode="pro" aria-disabled="true">Pro <small>Coming soon</small></button>
   </div>
   <button class="btn ghost sm help-btn" id="helpBtn" type="button" title="Show me around" aria-label="Help: show me around" data-ico="help"></button>
   <button class="btn ghost sm" id="libBtn" title="The closets you have saved">My designs</button>
   <div class="buy">
-    <button type="button" class="price-btn" id="priceBtn" aria-controls="summary" aria-expanded="false" title="The price, the cabinets and the parts of your closet"><span>Estimated MSRP</span><b id="total">$0</b></button>
+    <button type="button" class="price-btn" id="priceBtn" aria-controls="summary" aria-expanded="false" title="The price, the cabinets and the parts of your closet"><span>Estimated MSRP</span><b id="total">&nbsp;</b></button>
     <button class="btn primary" id="sendBtn" aria-label="Send to Artisan">Send<span class="wide-only"> to Artisan</span></button>
   </div>
   <div class="account" id="account" hidden></div>
@@ -138,10 +141,32 @@
           <div class="stage-tools">
             <button class="tb only3d" id="sketchBtn" data-ico="sketch" title="Show the closet as a line drawing"><span>Sketch</span></button>
             <button class="tb only3d" id="shotBtn" data-ico="addview" title="Add this view to your PDF"><span>Add to PDF</span></button>
-            <button class="tb only3d photo" id="photoBtn" data-ico="photo" title="A finished picture of your closet, to keep or share"><span>Photo</span></button>
+            <button class="tb only3d photo" id="imageBtn" data-ico="image" title="An image of your closet, to keep or share"><span>Save image</span></button>
           </div>
         </div>
         <p class="stage-hint" id="hint">Drag to turn · scroll or pinch to zoom · click a cabinet to select it</p>
+      </div>
+    </div>
+    <!-- "Save image": a frame over the 3D view, and what is in it is what the file shows (js/app.js) -->
+    <div class="frame-ui" id="frameUi" role="dialog" aria-labelledby="frameTitle" hidden>
+      <div class="frame-hole" id="frameHole" aria-hidden="true"></div>
+      <div class="frame-top" id="frameTop">
+        <h2 id="frameTitle">Save an image</h2>
+        <div class="segs" id="frameShape" role="group" aria-label="Shape of the image"></div>
+        <button type="button" class="icon-btn" id="frameClose" data-ico="close" title="Close (Esc)" aria-label="Close"></button>
+      </div>
+      <div class="frame-foot" id="frameFoot">
+        <p class="stage-hint" id="frameHint"></p>
+        <div class="frame-bar">
+          <div class="segs" id="frameFrom" role="group" aria-label="Where the image is taken from"></div>
+          <div class="frame-tools">
+            <button type="button" class="tb" data-fzoom="out" data-ico="minus" title="Smaller (-)" aria-label="Zoom out"></button>
+            <button type="button" class="tb" data-fzoom="in" data-ico="plus" title="Larger (+)" aria-label="Zoom in"></button>
+            <button type="button" class="tb" id="frameDoors" data-ico="doors" title="Open or close every door"><span>Open doors</span></button>
+          </div>
+          <button type="button" class="btn primary" id="frameSave" data-ico="save">Save image</button>
+        </div>
+        <p class="frame-say" id="frameSay" role="status"></p>
       </div>
     </div>
   </section>
@@ -224,17 +249,6 @@
   </form>
 </dialog>
 
-<dialog id="photoDlg" class="photo-dlg" aria-labelledby="photoTitle">
-  <div class="photo-head"><h2 id="photoTitle">A photo of your closet</h2>
-    <div class="segs" id="photoFrom" role="group" aria-label="Where the photo is taken from"></div></div>
-  <div class="photo-frame" id="photoFrame"><img id="photoImg" alt="Your closet, as it will look"><p class="photo-wait" id="photoWait" role="status"></p></div>
-  <div class="dlg-actions">
-    <button type="button" class="btn ghost" id="photoShot">Add it to your PDF</button>
-    <button type="button" class="btn ghost" data-close>Close</button>
-    <button type="button" class="btn primary" id="photoDownload">Download</button>
-  </div>
-</dialog>
-
 <dialog id="interiorDlg" class="iv-dlg" aria-labelledby="ivTitle">
   <h2 id="ivTitle">Customize the interior</h2>
   <div id="ivBody" class="iv-body"></div>
@@ -250,12 +264,14 @@
 <div id="tip" class="tip" hidden role="tooltip"></div>
 <dialog id="welcomeDlg" class="welcome-dlg" aria-labelledby="welcomeTitle">
   <h2 id="welcomeTitle">Let’s design your closet</h2>
-  <p>Pick how you’d like to start. You can switch between Standard and Pro at the top at any time.</p>
+  <p>Pick how you’d like to start. You can change everything later.</p>
   <div class="start-opts">
-    <button type="button" class="start-opt" data-start="guide"><img src="img/pick/room-U.webp" alt="" width="400" height="300"><b>Help me build it</b><span>Answer 4 quick questions about your closet and what you keep in it. We lay it out for you, then show you around.</span><em>Standard mode</em></button>
-    <button type="button" class="start-opt" data-start="pro"><img src="img/pick/x-island.webp" alt="" width="480" height="360"><b>I know what I want</b><span>Every tool from the start: exact sizes and positions, stacker cabinets, an island, filler strips, sloped ceilings, columns and measuring.</span><em>Pro mode</em></button>
+    <button type="button" class="start-opt" data-start="guide"><img src="img/pick/room-U.webp" alt="" width="400" height="300"><b>Help me build it</b><span>Answer 4 quick questions about your closet and what you keep in it. We lay it out for you, then show you around.</span></button>
+    <button type="button" class="start-opt" data-start="self"><img src="img/pick/room-reach.webp" alt="" width="400" height="300"><b>I’ll build it myself</b><span>Begin with a sample closet. Set the size of your room, then add, move and change the cabinets.</span></button>
+    <button type="button" class="start-opt" data-start="pro" hidden><img src="img/pick/x-island.webp" alt="" width="480" height="360"><b>I know what I want</b><span>Every tool from the start: exact sizes and positions, stacker cabinets, an island, filler strips, sloped ceilings, columns and measuring.</span><em>Pro mode</em></button>
   </div>
-  <form method="dialog"><button class="link">Skip, I’ll look around myself</button></form>
+  <p class="pro-line"><b>Pro mode <em class="soon">Coming soon</em></b> Stacker cabinets, an island, filler strips, sloped ceilings, columns and measuring.</p>
+  <form method="dialog"><button class="link">Skip the introduction</button></form>
 </dialog>
 <dialog id="guideDlg" class="guide-dlg" aria-labelledby="guideTitle"></dialog>
 <div id="tour" class="tour" hidden></div>
@@ -269,7 +285,7 @@
     <button type="button" class="btn primary" id="bootAgain">Load the page again</button>
   </div>
 </div>
-<script type="module" src="js/app.js?v=8" id="appScript"></script>
+<script type="module" src="js/app.js?v=9" id="appScript"></script>
 <script>
   // Start-up watchdog. A plain script in old syntax on purpose: it has to run when js/app.js, or a file
   // it imports (the 3D library comes from another server), does not. The designer has started once

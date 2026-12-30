@@ -9,6 +9,7 @@
 //   shots,    how many views the customer added for the PDF
 //   sending,  null for the closet on screen, or the closets ticked in My designs (cartOf in library.js)
 //   base,     the designer's address, to which each design's link is added
+//   priced,   false for a guest, who has not been shown a price: then the email says so and carries none
 // }
 import { WALL_NAMES, wallGeometry, layoutName, finishText, isCustom, isWalk, shapeWalls, shapeBox, roomDepth, wallRef, activeWalls, problems, lineItems, partsList, totalPrice, encode, isModuleLine, islandOn, islandBox } from "./design.js";
 import { money, exact, PRICES_ARE_SAMPLE } from "./pricing.js";
@@ -51,7 +52,7 @@ function problemCount({ design, sending }) {
 
 // The lines that describe one closet in the email.
 // (The link to open the design goes at the top of the email, where a cut can't reach it.)
-export function designLines(d, { parts = true, modules = true } = {}) {
+export function designLines(d, { parts = true, modules = true, priced = true } = {}) {
   const geo = wallGeometry(d);
   return [
     `Layout: ${layoutName(d)}`,
@@ -63,10 +64,9 @@ export function designLines(d, { parts = true, modules = true } = {}) {
     ...(islandOn(d) ? [islandLine(d)] : []),
     ...activeWalls(d).map((k) => `${WALL_NAMES[k]} cabinets: ${+geo[k].space.toFixed(2)}" of wall (${geo[k].free}" left open)`),
     ...(problems(d).length ? [``, `PROBLEMS TO SORT OUT`, ...problems(d).map((p) => `- ${p}`)] : []),
-    ...(modules ? [``, `CABINETS`, ...lineItems(d).map((it) => `- ${it.code}  (${it.wall}, ${it.name})  ${exact(it.price)}`)] : []),
+    ...(modules ? [``, `CABINETS`, ...lineItems(d).map((it) => `- ${it.code}  (${it.wall}, ${it.name})${priced ? `  ${exact(it.price)}` : ""}`)] : []),
     ...(parts ? [``, `PARTS`, ...partsList(d).map((p) => `- ${p.part} x${p.qty}`)] : []),
-    ``,
-    `Estimated MSRP: ${exact(totalPrice(d))}${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}`,
+    ...(priced ? [``, `Estimated MSRP: ${exact(totalPrice(d))}${PRICES_ARE_SAMPLE ? " (sample prices)" : ""}`] : []),
   ];
 }
 
@@ -78,7 +78,7 @@ export function designLines(d, { parts = true, modules = true } = {}) {
 // email: listed one by one, or, in the very last version tried (`listed: false`), counted, for
 // the design links to show.
 export function summaryText(form, req, { parts = true, modules = true, details = true, listed = true } = {}) {
-  const { design, name, shots, sending, base } = req;
+  const { design, name, shots, sending, base, priced = true } = req;
   const n = sending?.cards.length;
   const link = (d) => designLink(base, d);
   const sample = PRICES_ARE_SAMPLE ? " (sample prices)" : "";
@@ -89,7 +89,7 @@ export function summaryText(form, req, { parts = true, modules = true, details =
     ``,
     `Name: ${form.name}`, `Email: ${form.email}`, `Phone: ${form.phone || "-"}`, `ZIP: ${form.zip || "-"}`,
     ``,
-    n > 1 ? `TOTAL FOR ALL ${n} CLOSETS: ${exact(sending.total)}${sample}` : `Estimated MSRP: ${exact(sending ? sending.total : totalPrice(design))}${sample}`,
+    !priced ? "Sent as a guest. The customer has not been shown a price." : n > 1 ? `TOTAL FOR ALL ${n} CLOSETS: ${exact(sending.total)}${sample}` : `Estimated MSRP: ${exact(sending ? sending.total : totalPrice(design))}${sample}`,
     !sending && shots ? `Views saved for the PDF: ${shots}` : "",
     form.notes ? `Notes: ${form.notes}` : "",
     ...(n > 1
@@ -99,12 +99,12 @@ export function summaryText(form, req, { parts = true, modules = true, details =
     ``,
     ...(!details ? [one ? `\nDesign: ${one}` : "", ...(!issues.length ? [] : listed ? [`PROBLEMS TO SORT OUT`, ...issues.map((p) => `- ${p}`)] : [problemCount(req)])] : sending
       ? [
-          ...sending.cards.flatMap((c, i) => [``, n > 1 ? `CLOSET ${i + 1} OF ${n}: ${c.name}` : `Design: ${c.name}`, ...designLines(c.design, { parts: parts && n === 1, modules })]),
+          ...sending.cards.flatMap((c, i) => [``, n > 1 ? `CLOSET ${i + 1} OF ${n}: ${c.name}` : `Design: ${c.name}`, ...designLines(c.design, { parts: parts && n === 1, modules, priced })]),
           ...(n > 1 && parts ? [``, `PARTS FOR ALL ${n} CLOSETS`, ...sending.parts.map((p) => `- ${p.part} x${p.qty}`)] : []),
         ]
-      : [name ? `Design: ${name}` : "", ...designLines(design, { parts, modules })]),
+      : [name ? `Design: ${name}` : "", ...designLines(design, { parts, modules, priced })]),
   ];
-  return lines.filter((l) => l !== "").join("\n").replace(/\n(TOTAL FOR ALL|OPEN THE|Open the design|PROBLEMS|CABINETS|PARTS|Layout|Estimated|CLOSET \d|\(The )/g, "\n\n$1");
+  return lines.filter((l) => l !== "").join("\n").replace(/\n(TOTAL FOR ALL|Sent as a guest|OPEN THE|Open the design|PROBLEMS|CABINETS|PARTS|Layout|Estimated|CLOSET \d|\(The )/g, "\n\n$1");
 }
 
 // The versions of the email, fullest first: without the parts lists, then without the cabinet
@@ -113,9 +113,9 @@ export function summaryText(form, req, { parts = true, modules = true, details =
 // from the links, which every version carries).
 export const LEVELS = [{}, { parts: false }, { parts: false, modules: false }, { parts: false, modules: false, details: false }, { parts: false, modules: false, details: false, listed: false }];
 
-export function requestSubject(form, { design, sending }) {
+export function requestSubject(form, { design, sending, priced = true }) {
   const n = sending?.cards.length;
-  return `${n > 1 ? `${n} closet designs` : "Closet design"}: ${form.name} · ${money(sending ? sending.total : totalPrice(design))}`;
+  return `${n > 1 ? `${n} closet designs` : "Closet design"}: ${form.name}${priced ? ` · ${money(sending ? sending.total : totalPrice(design))}` : ""}`;
 }
 
 // What Send does with a filled-in form: the email link (the fullest version that fits in `max`

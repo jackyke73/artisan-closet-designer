@@ -37,9 +37,9 @@ function pic(name) { // starts loading it the first time it is asked for; null u
 }
 let wake = () => {};
 
-// section: the pinned section. progress(): how far through it the page has scrolled. changed(design, link): called
-// with every new wall.
-export function stretchWall({ section, progress, changed }) {
+// section: the pinned section. priced: whether prices show; without them there is a link to the designer in the total's
+// place. progress(): how far through it the page has scrolled. changed(design, link): called with every new wall.
+export function stretchWall({ section, priced, progress, changed }) {
   const $ = (s) => section.querySelector(s), stage = section.firstElementChild;
   const canvas = $(".wall-pic"), cx = canvas.getContext("2d", { alpha: false }), glass = document.createElement("canvas"), gx = glass.getContext("2d");
   const lines = $(".wall-draw"), names = $(".wall-names"), grip = $(".wall-grip"), dim = $(".wall-dim"), field = $("#yourWidth"), status = $("#yourStatus"), price = $("[data-price]"), go = $("[data-go]"), crownBox = $("#wallCrown"), say = $(".wall-say");
@@ -74,6 +74,7 @@ export function stretchWall({ section, progress, changed }) {
     write();
     if (!quiet) changed?.(design, `designer.html#${encode(design)}`);
     go.dataset.link = `designer.html#${encode(design)}`;
+    if (!priced) price.firstElementChild.href = go.dataset.link;
     dirty = true; wake();
     return true;
   }
@@ -92,8 +93,8 @@ export function stretchWall({ section, progress, changed }) {
     }
     cabs.forEach((m, i) => {
       const b = names.children[i].firstChild, [name, cost] = b.firstChild.children;
-      name.textContent = m.name; cost.textContent = money(m.price);
-      b.setAttribute("aria-label", `${m.name}, ${m.w} inches, ${money(m.price)}. Change what is inside.`);
+      name.textContent = m.name; cost.textContent = priced ? money(m.price) : `${m.w}"`;
+      b.setAttribute("aria-label", `${m.name}, ${m.w} inches${priced ? `, ${money(m.price)}` : ""}. Change what is inside.`);
       names.children[i].dataset.key = m.key;
     });
     lines.setAttribute("viewBox", `0 ${-(ROOM - TALL)} ${state.width} ${ROOM}`);
@@ -107,7 +108,7 @@ export function stretchWall({ section, progress, changed }) {
     state.swaps[i] = to;
     set(state.width);
     const now = row.filter((r) => !r.filler)[i];
-    say.textContent = `${now.name}, ${now.w} inches wide: ${money(now.price)}`;
+    say.textContent = `${now.name}, ${now.w} inches wide${priced ? `: ${money(now.price)}` : ""}`;
   }
 
   // ---- hands on ----
@@ -121,7 +122,9 @@ export function stretchWall({ section, progress, changed }) {
     field.setAttribute("aria-invalid", status.textContent ? "true" : "false");
   });
   field.addEventListener("change", () => { if (!status.textContent) field.value = state.width; });
-  $("#yours").addEventListener("submit", (e) => { e.preventDefault(); if (status.textContent) return field.focus(); try { sessionStorage.setItem("artisan-closet-made", go.dataset.link.split("#")[1]); } catch { /* private mode */ } location.href = go.dataset.link; }); // (the designer keeps it as their own: "mine" in app.js)
+  const made = () => { try { sessionStorage.setItem("artisan-closet-made", go.dataset.link.split("#")[1]); } catch { /* private mode */ } }; // the designer keeps it as their own ("mine" in app.js)
+  $("#yours").addEventListener("submit", (e) => { e.preventDefault(); if (status.textContent) return field.focus(); made(); location.href = go.dataset.link; });
+  if (!priced) price.firstElementChild.addEventListener("click", made);
   crownBox.addEventListener("change", () => { hand(); state.crown = crownBox.checked; set(state.width); });
   for (const b of looks) b.addEventListener("click", () => { state.shown = b.dataset.look === "real"; hand(); });
   let hold = null;
@@ -258,7 +261,7 @@ export function stretchWall({ section, progress, changed }) {
     Object.assign(grip.style, { left: `${b}px`, top: `${top}px`, height: `${floor - top}px` });
     Object.assign(dim.style, { left: `${a}px`, width: `${b - a}px`, top: `${floor + (narrow ? 12 : 18)}px` });
     dim.firstElementChild.textContent = feet(state.width);
-    price.textContent = money(counted);
+    if (priced) price.textContent = money(counted);
   }
 
   // ---- time ----

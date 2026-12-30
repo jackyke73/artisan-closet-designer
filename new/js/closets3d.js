@@ -1,12 +1,13 @@
-// The features page's 3D showcase: one Artisan closet floating in a warm studio, turning slowly.
+// The Slab Oak page's 3D showcase: one Artisan closet floating in a warm studio, turning slowly.
 // Every few seconds it spins away and comes back as another module set, and the page's colors and
 // words change with it. The closets are built by the designer's own 3D view (js/scene.js), so what
-// turns here is exactly what the designer sells, in the same Slab Oak. closets.js loads this file
-// on the side: if three.js or WebGL can't start, the photo already in the showcase stays.
+// turns here is exactly what the designer sells, in the color of Artisan's picture of the boards. slab-oak.js loads this
+// file on the side: if three.js or WebGL can't start, the photo already in the showcase stays.
 import * as THREE from "three";
 import { ClosetScene } from "./scene.js";
 import { defaultDesign } from "./design.js";
 
+ClosetScene.wood = "../img/slab/swatch.jpg";
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const SWAP_MS = 1500;   // the spin from one closet to the next
 const HOLD_MS = 5000;   // how long each closet stays

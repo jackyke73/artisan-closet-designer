@@ -78,6 +78,7 @@ const ORBIT_FAR = 900;    // how far the camera can be pulled back from the room
 const SNAP_R = 2.5;       // measuring snaps to a corner this close, inches
 const PICTURE = [1600, 1200]; // a picture to keep (the PDF), pixels
 const FILL = 0.93;        // how much of the picture the closet takes up
+const LOWER = 0.3;        // a picture from inside: how far it is slid down, so that the camera can be held level (_renderPose)
 // Camera views. dir points from the room toward the camera; flat views start without perspective.
 export const VIEWS = {
   overview: { name: "3D" },
@@ -136,11 +137,12 @@ function woodTexture(vertical, base = "#c9a273") {
 }
 
 // Slab Oak is the photo of Artisan's swatch from the catalog (img/3d/slab-oak.jpg), grain running
-// along its height. Loaded the first time a Slab Oak closet is drawn.
+// along its height. Loaded the first time a Slab Oak closet is drawn. (The Slab Oak page has it in the
+// color of Artisan's picture of the boards: ClosetScene.wood.)
 let slabTex = null;
 function slabOak() {
   if (!slabTex) {
-    slabTex = new THREE.TextureLoader().load(new URL("../img/3d/slab-oak.jpg", import.meta.url).href);
+    slabTex = new THREE.TextureLoader().load(new URL(ClosetScene.wood, import.meta.url).href);
     slabTex.colorSpace = THREE.SRGBColorSpace;
     slabTex.wrapS = slabTex.wrapT = THREE.RepeatWrapping;
     slabTex.anisotropy = 8;
@@ -171,6 +173,7 @@ function mulberry(seed) {
 }
 
 export class ClosetScene {
+  static wood = "../img/3d/slab-oak.jpg";
   // `lifelike`: draw the closet with real light (lifelike.js) where the graphics card can; the plain picture
   // below stays for Sketch, and for a device that can't.
   constructor(container, { onPick, onMenu, onDrag, onDragEnd, onMeasure, onStep, canDragCorner, nameOf, lifelike = null } = {}) {
@@ -278,6 +281,7 @@ export class ClosetScene {
     this.eye = new THREE.Vector3(0, EYE, 100); this.way = 0; this.far = 100;
     this.inset = { l: 0, r: 0, t: 0, b: 0 }; // how much of each edge the page's panels cover (setInsets)
     this.sheet = null;     // [width, height] of the picture being taken, while one is
+    this.framed = false;   // a picture is being framed (setFramed)
 
     if (lifelike) try { this.life = new Lifelike(this, { ...lifelike, things: new Things(lifelike) }); } catch (e) { console.warn("The plain 3D picture is used:", e.message); this.life = null; }
     this.marks = this.life ? new Marks(container, this.labels.domElement) : null; // what is picked, pointed at or in the way
@@ -353,12 +357,12 @@ export class ClosetScene {
   _free() {
     if (this.sheet) { const [w, h] = this.sheet; return { x: 0, y: 0, w, h, W: w, H: h }; }
     const c = this.renderer.domElement, k = this.renderer.getPixelRatio?.() || 1, i = this.inset || { l: 0, r: 0, t: 0, b: 0 };
-    const W = c.width / k || 3, H = c.height / k || 2, y = this.look ? 0 : i.t, w = W - i.l - i.r, h = this.look ? H : H - i.t - i.b;
+    const W = c.width / k || 3, H = c.height / k || 2, all = this.look && !this.framed, y = all ? 0 : i.t, w = W - i.l - i.r, h = all ? H : H - i.t - i.b;
     return w > 100 && h > 100 ? { x: i.l, y, w, h, W, H } : { x: 0, y: 0, w: W, h: H, W, H };
   }
   // Both cameras see what fits the part that shows; the rest of the picture is what lies around that.
   _lens() {
-    const f = this._free(), more = f.h * (this.sheet && this.lower || 0), a = f.w / (f.h + more), half = this.halfH || 80;
+    const f = this._free(), more = f.h * (this.framed && this.look ? LOWER : this.sheet && this.lower || 0), a = f.w / (f.h + more), half = this.halfH || 80;
     this.persp.aspect = a;
     Object.assign(this.ortho, { left: -half * a, right: half * a, top: half, bottom: -half });
     for (const c of [this.persp, this.ortho]) if (f.w === f.W && f.h === f.H && !more) c.clearViewOffset(); else c.setViewOffset(f.w, f.h + more, -f.x, more - f.y, f.W, f.H);
@@ -463,7 +467,7 @@ export class ClosetScene {
     this.dropCarry = () => { if (stop()) down = null; }; // Escape: what is carried goes back (app.js puts it there), and letting go does nothing more
     el.addEventListener("contextmenu", (e) => e.preventDefault());
     box.addEventListener("pointerdown", (e) => {
-      if (e.target !== el) return;
+      if (e.target !== el || this.framed) return; // while a picture is framed a press turns the view, wherever it lands
       this.onMenu?.(null);
       this.marks?.hover(null);
       const hit = this._hitAt(e.clientX, e.clientY);
@@ -487,6 +491,7 @@ export class ClosetScene {
     }, true);
     box.addEventListener("pointermove", (e) => {
       if (!down) {
+        if (this.framed) { el.style.cursor = "grab"; return; }
         if (this.measuring) { el.style.cursor = "crosshair"; if (e.pointerType === "mouse") this._tapeHover(e.clientX, e.clientY, e.shiftKey); return; }
         if (e.pointerType !== "mouse" || e.target !== el) return this.marks?.hover(null);
         const hit = this._hitAt(e.clientX, e.clientY);
@@ -558,15 +563,74 @@ export class ClosetScene {
   // `long` pixels along the longer side of a picture `a` times as wide as it is high.
   _sheetOf(a, long = PICTURE[0]) { return a >= 1 ? [long, Math.round(long / a)] : [Math.round(long * a), long]; }
 
-  // What is on screen now, without the panels: `long` pixels wide (or high, if it is higher than wide).
-  snapshot({ long = 2400, most = 24, type } = {}) {
+  // What is on screen now, without the panels: `long` pixels wide (or high, if it is higher than wide), or `size` pixels.
+  snapshot({ long = 2400, size = null, most = 24, type } = {}) {
     this._cutaway(); // the caller has just rebuilt the room, so every wall is showing again
-    this.sheet = this._sheetOf(this._aspect(), long);
+    this.sheet = size || this._sheetOf(this._aspect(), long);
     this._lens();
     const url = this._shoot(this.camera, { most, type });
     this.sheet = null;
     this._lens();
     return url;
+  }
+
+  // ---- framing a picture (app.js, "Save image") ----
+  // The frame is the part that shows (setInsets), standing inside as well. The sizes, the tape and the marks stay out of it.
+  setFramed(on) {
+    if (this.framed === on) return;
+    this.framed = on;
+    this.dimGroup.visible = this.tapeGroup.visible = !on;
+    this.marks?.hover(null);
+    this.renderer.domElement.style.cursor = "";
+    this._reshape();
+  }
+  // Nearer (`k` over 1) or further away, as the wheel does it; standing inside it is a step.
+  zoomBy(k) {
+    if (this.look) return this.step(k > 1 ? 14 : -14);
+    const c = this.camera, t = this.controls.target, way = c.position.clone().sub(t), { minDistance, maxDistance, minZoom, maxZoom } = this.controls;
+    if (c === this.ortho) { this.tween = null; c.zoom = Math.min(maxZoom, Math.max(minZoom, c.zoom * k)); c.updateProjectionMatrix(); return true; }
+    const from = this.tween ? this.tween.p1.distanceTo(this.tween.t1) : way.length(), far = Math.min(maxDistance, Math.max(minDistance, from / k));
+    this._glide(t.clone().addScaledVector(way.normalize(), far), t.clone());
+    return Math.abs(far - from) > 0.1;
+  }
+  // A little further round (`a`) and up (`b`), in radians: the arrow keys.
+  turnBy(a, b = 0) {
+    const c = this.camera.position, t = this.controls.target, [still, moves] = this.look ? [c, t] : [t, c];
+    const s = new THREE.Spherical().setFromVector3(moves.clone().sub(still));
+    s.theta += a; s.phi = Math.min(this.look ? Math.PI - 0.15 : this.controls.maxPolarAngle, Math.max(0.15, s.phi - b));
+    this.tween = null;
+    moves.copy(still).add(new THREE.Vector3().setFromSpherical(s));
+  }
+  // All of the closet, from the side `dir` points to (from the closet to the camera).
+  lookFrom(dir) {
+    if (this.look) return;
+    if (this.flat) this.setFlat(false, { reframe: false });
+    this.viewName = "overview";
+    this._fit = { keepDir: true };
+    this.persp.fov = 30; this._lens();
+    this._whole(new THREE.Vector3(...dir).normalize(), false);
+  }
+  _glide(pos, target, ms = 240) {
+    if (CALM.matches) { this.tween = null; this.camera.position.copy(pos); this.controls.target.copy(target); return; }
+    this.tween = { p0: this.camera.position.clone(), t0: this.controls.target.clone(), p1: pos, t1: target, start: performance.now(), ms };
+  }
+  // Where the camera is, to come back to it (backTo) once the picture is taken.
+  holdView() {
+    const c = this.camera, { maxDistance, maxPolarAngle } = this.controls;
+    return { stood: this.look ? this._standing() : null, view: this.viewName, flat: this.flat, halfH: this.halfH, zoom: this.ortho.zoom, fov: this.persp.fov, fit: this._fit && { ...this._fit },
+      pos: c.position.clone(), q: c.quaternion.clone(), target: this.controls.target.clone(), maxDistance, maxPolarAngle };
+  }
+  backTo(s) {
+    this.tween = null;
+    if (s.stood) { this._standAt(s.stood); return; }
+    if (this.look) this.setLook(false);
+    this.viewName = s.view; this.flat = s.flat; this.halfH = s.halfH; this._fit = s.fit;
+    this._useCamera(s.flat ? this.ortho : this.persp);
+    Object.assign(this.controls, { maxDistance: s.maxDistance, maxPolarAngle: s.maxPolarAngle });
+    this.persp.fov = s.fov; this.ortho.zoom = s.zoom;
+    this.camera.position.copy(s.pos); this.camera.quaternion.copy(s.q); this.controls.target.copy(s.target);
+    this.controls.update();
+    this._reshape(); // a view that showed all of the closet does so again in the picture's own shape
   }
 
   // The camera as it is now, so the same picture can be taken again after the design changes.
@@ -592,8 +656,8 @@ export class ClosetScene {
     else cam.fov = p.fov;
     this.sheet = size || this._sheetOf(p.aspect || this._aspect());
     // Standing at that spot the camera is held level and its picture is slid down: floor and ceiling are both in, and what is upright stays upright.
-    this.lower = p.pos ? 0 : 0.3;
-    if (!p.pos) cam.fov = Math.min(84, Math.max(54, THREE.MathUtils.radToDeg(2 * Math.atan(this.eye.y / Math.max(50, this.far - 20)))));
+    this.lower = p.pos ? 0 : LOWER;
+    if (!p.pos) cam.fov = this._insideFov();
     this._lens();
     if (p.pos) { cam.position.fromArray(p.pos); cam.quaternion.fromArray(p.q); }
     else { cam.position.copy(this.eye); cam.lookAt(this.eye.x - Math.sin(this.way), this.eye.y, this.eye.z - Math.cos(this.way)); }
@@ -899,8 +963,11 @@ export class ClosetScene {
     this.frameKey = ""; // re-place the camera on the next update
   }
 
+  // As wide as it takes to have floor and ceiling in a picture from the starting spot.
+  _insideFov() { return Math.min(84, Math.max(54, THREE.MathUtils.radToDeg(2 * Math.atan(this.eye.y / Math.max(50, this.far - 20))))); }
   // Portrait screens (phones) get a wider view so the closet still fits.
   _lookFov() {
+    if (this.framed) return this._insideFov();
     // keep at least an 80-degree horizontal view
     const v = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(40)) / this._aspect());
     return Math.min(105, Math.max(LOOK_FOV, THREE.MathUtils.radToDeg(v)));
@@ -939,7 +1006,7 @@ export class ClosetScene {
   _placeEye() {
     this.back = this.backNow = 0;
     this.camera.position.copy(this.eye);
-    this.controls.target.copy(this.eye).add(new THREE.Vector3(-0.1 * Math.sin(this.way), -0.012, -0.1 * Math.cos(this.way)));
+    this.controls.target.copy(this.eye).add(new THREE.Vector3(-0.1 * Math.sin(this.way), this.framed ? 0 : -0.012, -0.1 * Math.cos(this.way))); // (a picture is taken level: what is upright stays upright)
     this.camera.quaternion.identity();
     this.controls.update();
   }

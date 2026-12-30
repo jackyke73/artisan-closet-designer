@@ -28,6 +28,12 @@ export const NO_SCENE = {
   cancelMeasure() {},
   clearMeasures() {},
   getPose: () => null,
+  setFramed() {},
+  zoomBy: () => false,
+  turnBy() {},
+  lookFrom() {},
+  holdView: () => null,
+  backTo() {},
   // pictures: none. The My designs list shows its empty frame and the PDF leaves the 3D pictures out.
   lifelike: false,
   cabinetPicture: () => null,

@@ -15,11 +15,15 @@ const markWelcomed = () => { try { localStorage.setItem(SEEN_KEY, "1"); } catch 
 
 // hooks: { build(design, first), pro(), standard(), settle(), draw(first), show(selector), now() }: show opens the part
 // of the page that a stop of the tour points at (nothing: back to what was open before the tour); now says what the
-// screen has: { pro, walls } (how many walls the panel can switch between). `first`: it is the first visit
+// screen has: { pro, proOpen, priced, walls } (whether Pro can be picked, whether prices show, how many walls the panel can
+// switch between). `first`: it is the first visit
 let hooks = {};
 let first = false; // the questions were opened from the first visit's welcome: leaving them goes back there
 export function initOnboard(h) {
   hooks = h;
+  // While Pro is not open, the other way to start is on one's own in Standard, and Pro is only announced.
+  const open = !!h.now?.().proOpen;
+  for (const [sel, on] of [['[data-start="pro"]', open], ['[data-start="self"]', !open], [".pro-line", !open]]) { const el = $(`#welcomeDlg ${sel}`); if (el) el.hidden = !on; }
   $("#welcomeDlg").addEventListener("click", (e) => {
     const b = e.target.closest("[data-start]");
     if (!b) return;
@@ -121,7 +125,7 @@ function stepHtml(d) {
   const n = lineItems(d).filter(isModuleLine).length;
   const bare = activeWalls(d).filter((k) => !d.walls[k].modules.length).map(wallRef), out = leftOut(ans, d).map((k) => k.said), slim = notDeep(ans, d).map(wallRef);
   const ready = n
-    ? `<b>${n} cabinet${n === 1 ? "" : "s"} · ${money(totalPrice(d))}</b><small>Estimated MSRP. You can change any cabinet next.${bare.length ? ` Nothing fits on ${bare.join(" or ")}: the entry door’s swing, or the cabinets on the other walls, are in the way.` : ""}</small>${slim.length ? `<small class="g-out">The cabinets on ${slim.length > 1 ? `${slim.slice(0, -1).join(", ")} and ${slim.at(-1)}` : slim[0]} are 15″ deep: deeper ones would leave less than 30″ to walk past them.</small>` : ""}${out.length ? `<small class="g-out">There was no room left for ${out.length > 1 ? `${out.slice(0, -1).join(", ")} or ${out.at(-1)}` : out[0]}. To get ${out.length === 1 && out[0] === "long hanging" ? "it" : "them"} in, go back and ask for less of something else.</small>` : ""}`
+    ? `<b>${n} cabinet${n === 1 ? "" : "s"}${hooks.now?.().priced === false ? "" : ` · ${money(totalPrice(d))}`}</b><small>${hooks.now?.().priced === false ? "" : "Estimated MSRP. "}You can change any cabinet next.${bare.length ? ` Nothing fits on ${bare.join(" or ")}: the entry door’s swing, or the cabinets on the other walls, are in the way.` : ""}</small>${slim.length ? `<small class="g-out">The cabinets on ${slim.length > 1 ? `${slim.slice(0, -1).join(", ")} and ${slim.at(-1)}` : slim[0]} are 15″ deep: deeper ones would leave less than 30″ to walk past them.</small>` : ""}${out.length ? `<small class="g-out">There was no room left for ${out.length > 1 ? `${out.slice(0, -1).join(", ")} or ${out.at(-1)}` : out[0]}. To get ${out.length === 1 && out[0] === "long hanging" ? "it" : "them"} in, go back and ask for less of something else.</small>` : ""}`
     : `<b>No cabinet fits yet</b><small>The entry door swings into the closet, and in a room this size that leaves no wall clear for a cabinet. Go back to change the size or the shape. If your door opens outwards or slides, carry on: under Room, in “Windows and doors”, set it to “Out / sliding”, then add cabinets.</small>`;
   return `<h2 id="guideTitle">Finishing touch</h2>
     <p>Crown moulding runs along the tops of the cabinets. It needs room under the ceiling.</p>
@@ -199,13 +203,13 @@ function redraw(focusFrom) {
 // Each stop points at something real on the screen. Stops whose target isn't showing are skipped.
 const TOUR = [
   { at: "#overlay", title: "Your closet in 3D", text: "Drag to turn it around, scroll or pinch to zoom. Click a cabinet to change it, or drag it to another place (on a phone, hold it first)." },
-  { at: ".dock", title: "Walk in and look around", text: "Step inside the closet, open the doors, show the sizes, or take a finished photo of it to keep." },
+  { at: ".dock", title: "Walk in and look around", text: "Step inside the closet, open the doors, show the sizes, or save an image of it to keep or share." },
   { at: ".stage-tabs", title: "Drawings and floor plan", text: "Switch views to check sizes from the front or from above." },
   { at: "#sideTabs", title: "Room, cabinets, finish", text: (now) => `Set the size of your room, choose the cabinets, then the crown and the look of the room.${now.pro ? " Extras has stacker cabinets and an island." : ""}` },
   { at: "#panel .cards", title: "Add cabinets", text: (now) => `Pick a cabinet and a width, then add it to the wall${now.walls > 1 ? " you are on. The buttons above switch walls." : "."}` },
   { at: "#panel .mods", title: "Change any cabinet", text: "Click a cabinet in the picture, or here in the list, to change its type and width. “Interior…” lets you move shelves and rods." },
-  { at: ".buy", title: "The price, and sending it", text: "The estimated price updates as you go; press it to see every cabinet and part. When you like the closet, send it to Artisan for a quote, or save it and come back later." },
-  { at: ".mode-switch", title: "Standard or Pro", text: "Pro mode adds every tool: exact positions, stacker cabinets up to the ceiling, an island, filler strips, sloped ceilings, columns and measuring. Switch back any time." },
+  { at: ".buy", title: "The price, and sending it", text: (now) => `${now.priced === false ? "Sign in to see the estimated price, which updates as you go." : "The estimated price updates as you go; press it to see every cabinet and part."} When you like the closet, send it to Artisan for a quote, or save it and come back later.` },
+  { at: ".mode-switch", title: (now) => (now.proOpen === false ? "Pro mode is coming soon" : "Standard or Pro"), text: (now) => (now.proOpen === false ? "It will add every tool: exact positions, stacker cabinets up to the ceiling, an island, filler strips, sloped ceilings, columns and measuring." : "Pro mode adds every tool: exact positions, stacker cabinets up to the ceiling, an island, filler strips, sloped ceilings, columns and measuring. Switch back any time.") },
 ];
 let tourAt = -1, stops = [], laidOut = 0; // laidOut: the window width the target was last scrolled into view at
 const visible = (el) => el && el.getClientRects().length > 0;
@@ -248,8 +252,8 @@ function endTour() {
   if (tourHome) globalThis.scrollTo?.(tourHome[0], tourHome[1]);
   tourHome = null;
   const help = $("#helpBtn");
-  if (visible(help)) help.focus({ preventScroll: true });
-  else $(".mode-switch .on")?.focus({ preventScroll: true }); // a phone has no ? button; the page stays where it is
+  // a narrow window has no ? button, and while Pro is still to come it doesn't name Standard either; the page stays where it is
+  [help, $(".mode-switch .on"), $('.mode-switch [data-mode="pro"]')].find(visible)?.focus({ preventScroll: true });
   const after = afterTour;
   afterTour = null;
   after?.();
@@ -276,13 +280,14 @@ function go(n) {
   tourAt = next;
   showStop();
 }
+const say = (words) => (typeof words === "function" ? words(hooks.now?.() || {}) : words);
 function showStop() {
   const s = stops[tourAt];
   const t = $("#tour");
   hooks.show?.(s.at);
   t.innerHTML = `<div class="tour-hole"></div>
     <div class="tour-tip" role="dialog" aria-modal="false" aria-labelledby="tourTitle" aria-describedby="tourText">
-      <small>${tourAt + 1} of ${stops.length}</small><h3 id="tourTitle">${esc(s.title)}</h3><p id="tourText">${esc(typeof s.text === "function" ? s.text(hooks.now?.() || {}) : s.text)}</p>
+      <small>${tourAt + 1} of ${stops.length}</small><h3 id="tourTitle">${esc(say(s.title))}</h3><p id="tourText">${esc(say(s.text))}</p>
       <div class="tour-nav"><button type="button" class="link" data-tour="skip">Skip the tour</button>
         <span>${tourAt ? `<button type="button" class="btn ghost sm" data-tour="back">Back</button>` : ""}<button type="button" class="btn primary sm" data-tour="next">${tourAt === stops.length - 1 ? "Done" : "Next"}</button></span></div></div>`;
   t.onclick = (e) => {

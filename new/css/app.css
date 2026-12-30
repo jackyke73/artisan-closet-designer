@@ -40,6 +40,8 @@ h2, h3 { margin: 0; letter-spacing: -0.015em; }
 .brand span { color: var(--red); }
 .product { text-decoration: none; font-size: 14px; color: var(--muted); font-weight: 500; letter-spacing: -0.01em; padding-top: 5px; }
 .product:hover { color: var(--ink); }
+.beta { flex: none; font-family: "Inter", system-ui, sans-serif; font-size: 12px; font-style: normal; font-weight: 600; letter-spacing: 0; line-height: 1; color: var(--red-ink); background: #fdeee9; border-radius: 7px; padding: 5px 8px; white-space: nowrap; }
+.soon { font-style: normal; font-weight: 600; font-size: 12px; letter-spacing: 0; color: var(--red-ink); white-space: nowrap; }
 
 .btn {
   border: 1px solid var(--ink); background: #fff; border-radius: 999px; padding: 9px 18px; font-weight: 550; letter-spacing: -0.005em;
@@ -60,8 +62,9 @@ h2, h3 { margin: 0; letter-spacing: -0.015em; }
 .docbar { display: flex; align-items: center; gap: 10px; min-width: 0; padding-left: 14px; margin-left: 2px; border-left: 1px solid var(--line); }
 .docbar .doc-name { border: 0; background: none; padding: 4px 0; display: grid; text-align: left; min-width: 0; line-height: 1.25; }
 .docbar .doc-name b { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 190px; }
-.docbar .doc-name small { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 3px; white-space: nowrap; }
-.docbar .doc-name .ico { width: 13px; height: 13px; stroke-width: 2.2; color: #2f7d4a; }
+.docbar .doc-name small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docbar .doc-name .ico { width: 13px; height: 13px; stroke-width: 2.2; color: #2f7d4a; margin-right: 3px; vertical-align: -2px; }
+.docbar .btn { flex: none; }
 .docbar button.doc-name:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .top .undo { display: flex; gap: 4px; margin-right: auto; }
 .top .undo .btn, .top .help-btn { width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border-color: transparent; border-radius: 10px; }
@@ -74,9 +77,15 @@ h2, h3 { margin: 0; letter-spacing: -0.015em; }
 .top #sendBtn { background: var(--red-ink); border-color: var(--red-ink); padding: 10px 20px; }
 .top #sendBtn:hover { background: var(--ink); border-color: var(--ink); }
 .mode-switch { display: inline-flex; border-radius: 10px; padding: 3px; background: #efebe2; }
-.mode-switch button { border: 0; background: none; border-radius: 8px; padding: 5px 12px; font-size: 13px; font-weight: 550; color: var(--muted); }
+.mode-switch button { border: 0; background: none; border-radius: 8px; padding: 5px 12px; font-size: 13px; font-weight: 550; color: var(--muted); white-space: nowrap; }
 .mode-switch button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(52, 40, 28, .16); }
 .mode-switch button:focus-visible { outline: 2px solid var(--red-ink); outline-offset: 1px; }
+.mode-switch small { font-size: 12px; font-weight: 600; color: var(--red-ink); margin-left: 3px; }
+/* where a price would stand, for a guest */
+.see-price { justify-self: start; display: inline-flex; align-items: center; gap: 4px; min-height: 24px; border: 0; background: none; padding: 0; font-size: 12.5px; font-weight: 550; color: var(--red-ink); text-align: left; }
+.see-price .ico { width: 14px; height: 14px; stroke-width: 2; }
+.see-price:hover { text-decoration: underline; text-underline-offset: 3px; }
+.price-btn b .ico { width: 15px; height: 15px; stroke-width: 2.1; margin: 0 4px 0 0; vertical-align: -1.5px; }
 
 /* ---- layout: the picture under everything ---- */
 .app { position: relative; height: calc(100vh - var(--top)); height: calc(100dvh - var(--top)); overflow: hidden; overflow: clip; } /* (clip: what lies outside can't be scrolled to either, which moved the whole page aside) */
@@ -529,6 +538,10 @@ button.meta { border: 0; background: none; padding: 4px 0; text-align: left; bor
 .total-card span { font-size: 13px; color: var(--muted); }
 .total-card b { font-size: 36px; font-weight: 600; letter-spacing: -0.04em; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .total-card b small, .lib-sum b small, .send-total b small { font-size: 0.6em; font-weight: 550; letter-spacing: -0.02em; color: var(--muted); }
+.total-card.locked { gap: 10px; margin-bottom: 14px; padding: 16px; border-radius: 14px; background: var(--soft); }
+.total-card.locked span { color: var(--ink); font-size: 14px; font-weight: 600; }
+.total-card.locked p { margin: -6px 0 2px; font-size: 13px; color: var(--muted); }
+.btn > .ico { width: 16px; height: 16px; stroke-width: 2; margin-right: 6px; vertical-align: -3px; }
 .sample { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
 .doc { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; padding: 11px 12px 11px 14px; border-radius: 14px; background: var(--soft); }
 .doc > span { display: grid; min-width: 0; }
@@ -600,15 +613,25 @@ label.radio input { accent-color: var(--ink); }
 .shots img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; display: block; background: var(--bg); }
 .shots button { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: rgba(20,20,20,.75); color: #fff; line-height: 1; padding: 0; display: grid; place-items: center; }
 .shots button .ico { width: 14px; height: 14px; }
-/* the photo */
-dialog.photo-dlg { width: min(1080px, calc(100vw - 32px)); padding: 22px; }
-.photo-head { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; margin-bottom: 14px; }
-.photo-head h2 { margin: 0; }
-.photo-frame { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; background: var(--bg); border-radius: 14px; overflow: hidden; aspect-ratio: 3 / 2; max-height: calc(100dvh - 210px); width: 100%; }
-.photo-frame img { grid-area: 1 / 1; width: 100%; height: 100%; object-fit: contain; display: block; }
-.photo-frame.busy img { opacity: .25; }
-.photo-wait { grid-area: 1 / 1; margin: 0 !important; font-size: 14px; font-weight: 500; color: var(--ink) !important; }
-.photo-frame:not(.busy) .photo-wait { visibility: hidden; }
+/* ---- save an image: the picture has the window to itself, and a frame says what goes in the file ---- */
+body.framing { overflow: hidden; }
+body.framing :is(.side, .summary, .overlay, .top) { visibility: hidden; }
+body.framing .stage { position: fixed; inset: 0; height: auto; z-index: 40; }
+.frame-ui { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
+.frame-hole { position: absolute; border-radius: 3px; box-shadow: 0 0 0 1.5px var(--ink), 0 0 0 200vmax rgba(243, 240, 232, .8); transition: left .34s var(--ease), top .34s var(--ease), width .34s var(--ease), height .34s var(--ease); }
+.frame-top { position: absolute; top: 14px; left: 0; right: 0; width: fit-content; max-width: calc(100% - 24px); margin: 0 auto; pointer-events: auto; display: flex; align-items: center; gap: 6px 18px; padding: 7px 8px 7px 20px; border-radius: 16px; background: #fff; box-shadow: var(--lift); }
+.frame-top h2 { font-size: 16px; font-weight: 600; white-space: nowrap; }
+.frame-ui .seg { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 13px; }
+.frame-ui .seg .ico { width: 16px; height: 16px; }
+.frame-foot { position: absolute; bottom: 14px; left: 0; right: 0; display: grid; justify-items: center; gap: 8px; padding: 0 12px; }
+.frame-foot .stage-hint { font-size: 12.5px; text-shadow: 0 0 6px var(--bg), 0 0 6px var(--bg); }
+.frame-bar { pointer-events: auto; display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 8px; border-radius: 18px; background: #fff; box-shadow: var(--lift); }
+.frame-tools { display: flex; align-items: stretch; }
+.frame-tools .tb { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; padding: 9px 10px; font-size: 13px; }
+.frame-bar .btn { white-space: nowrap; }
+.frame-bar .btn[aria-busy] { opacity: .55; }
+.frame-say { position: absolute; bottom: calc(100% - 26px); margin: 0; padding: 9px 16px; border-radius: 12px; background: var(--ink); color: #fff; font-size: 13px; text-align: center; text-wrap: balance; max-width: calc(100% - 24px); }
+.frame-say:empty { display: none; }
 
 /* centred with auto margins, not left: 50%: that would leave it only half the window to be as wide as its words */
 .toast { position: fixed; bottom: 20px; left: 16px; right: 16px; width: fit-content; max-width: 760px; margin: 0 auto; background: var(--ink); color: #fff; padding: 11px 20px; border-radius: 16px; font-size: 13.5px; line-height: 1.5; text-align: center; z-index: 46; pointer-events: none; box-shadow: 0 12px 34px rgba(40, 28, 16, .28); }
@@ -754,6 +777,9 @@ details.roomx[open] { padding-bottom: 14px; }
 
 /* ---- the account, and signing in (demo) ---- */
 .account { position: relative; }
+.signin-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; border: 1px solid #d9d3c8; background: #fff; border-radius: 99px; padding: 6px 13px; font-size: 13px; font-weight: 550; white-space: nowrap; transition: border-color .16s; }
+.signin-btn:hover { border-color: var(--ink); }
+.signin-btn .ico { width: 17px; height: 17px; }
 .acct-btn { display: flex; align-items: center; gap: 8px; border: 0; background: none; border-radius: 99px; padding: 2px; font-size: 13px; color: var(--muted); max-width: 200px; }
 .acct-btn i { flex: none; width: 34px; height: 34px; border-radius: 50%; background: #e8e1d5; color: var(--ink); font-style: normal; font-weight: 600; display: grid; place-items: center; transition: background .16s; }
 .acct-btn:hover i { background: #ddd4c4; }
@@ -763,17 +789,25 @@ details.roomx[open] { padding-bottom: 14px; }
 .acct-menu b { color: var(--ink); font-weight: 600; }
 .acct-menu .btn { width: 100%; }
 .acct-menu .btn + .btn { margin-top: 6px; }
-body.gated .top > :not(.brand):not(.product) { filter: blur(3px); pointer-events: none; user-select: none; }
+body.gated .top > :not(.brand):not(.product):not(.beta) { filter: blur(3px); pointer-events: none; user-select: none; }
 body.gated :is(.side, .summary, .overlay) { opacity: 0; } /* the closet itself stays in sight behind the sign-in card */
 body.gated { overflow: hidden; } /* the page behind the sign-in screen stays still; the screen itself scrolls when it is taller than the window */
-.signin-gate { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 16px; overflow-y: auto; background: rgba(243, 240, 232, .5); backdrop-filter: blur(7px); }
-.signin-card { width: min(424px, 100%); background: #fff; border-radius: 24px; box-shadow: 0 30px 90px rgba(52, 40, 28, .24); padding: 30px 30px 20px; animation: rise .4s var(--ease); }
-.signin-brand { font-family: "Montserrat", "Inter", system-ui, sans-serif; font-weight: 800; font-size: 25px; letter-spacing: -0.03em; display: flex; align-items: baseline; gap: 10px; margin-bottom: 20px; }
+/* one card, in front of the designer (.front) or as a window over it */
+dialog.signin-gate { position: fixed; inset: 0; width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: 16px; border-radius: 0; box-shadow: none; overflow-y: auto; background: none; }
+dialog.signin-gate[open] { display: grid; place-items: center; }
+.signin-gate.front { background: rgba(243, 240, 232, .5); backdrop-filter: blur(7px); }
+.signin-gate.front::backdrop { background: none; backdrop-filter: none; }
+.signin-gate .signin-card:focus-visible { outline: none; } /* it has the keyboard on a phone, so that the keys don't come up; it is not a control */
+.signin-x { position: absolute; top: 14px; right: 14px; }
+.signin-card { position: relative; width: min(424px, 100%); background: #fff; border-radius: 24px; box-shadow: 0 30px 90px rgba(52, 40, 28, .24); padding: 30px 30px 20px; animation: rise .4s var(--ease); }
+.signin-brand { font-family: "Montserrat", "Inter", system-ui, sans-serif; font-weight: 800; font-size: 25px; letter-spacing: -0.03em; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 20px; }
 .signin-brand span { font-family: "Inter", system-ui, sans-serif; font-size: 14px; font-weight: 500; letter-spacing: -0.01em; color: var(--muted); }
 .signin-card h2 { font-size: 23px; font-weight: 600; letter-spacing: -0.03em; margin: 0 0 6px; }
 .signin-card p { font-size: 14px; color: var(--muted); margin: 0 0 16px; line-height: 1.5; }
 .signin-card form { display: grid; gap: 12px; }
 .signin-card label { display: grid; gap: 5px; font-size: 13px; font-weight: 500; }
+.signin-card form + .btn { margin-top: 10px; }
+.signin-card .signin-note { margin: 10px 0 0; font-size: 13px; text-align: center; text-wrap: balance; }
 .signin-card input { font: inherit; font-size: 16px; font-weight: 400; padding: 11px 13px; border: 1px solid var(--field); border-radius: 11px; }
 .signin-card input[name="code"] { letter-spacing: .4em; font-variant-numeric: tabular-nums; }
 .wide-btn { width: 100%; justify-content: center; padding: 12px 14px; }
@@ -805,6 +839,9 @@ dialog.welcome-dlg { width: min(760px, calc(100vw - 32px)); padding: 32px; }
 .start-opt b { font-size: 18px; font-weight: 600; letter-spacing: -0.025em; }
 .start-opt span { color: var(--muted); font-size: 13.5px; }
 .start-opt em { font-style: normal; font-size: 13px; color: var(--red-ink); font-weight: 600; margin-top: 4px; }
+.welcome-dlg .pro-line { margin: 0 0 16px; padding: 12px 16px; border-radius: 14px; border: 1px solid var(--line); font-size: 13px; }
+.pro-line b { color: var(--ink); font-weight: 600; margin-right: 4px; }
+.pro-note .soon, .pro-line .soon { margin-left: 5px; }
 .welcome-dlg form { text-align: center; }
 .welcome-dlg .link { color: var(--muted); font-size: 13.5px; }
 
@@ -1001,7 +1038,7 @@ summary { padding-block: 3px; }
   .cams button, .cams select, .picked-acts button { min-height: 36px; }
   .inch input, select, dialog input, dialog textarea { font-size: 16px !important; } /* below 16px an iPhone zooms the page into the field */
 }
-@media (pointer: coarse) and (min-width: 1101px) { .app-top .product { display: flex; align-items: center; min-height: 36px; } } /* only where it is shown */
+@media (pointer: coarse) and (min-width: 1431px) { .app-top .product { display: flex; align-items: center; min-height: 36px; } } /* only where it is shown */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
@@ -1013,27 +1050,35 @@ summary { padding-block: 3px; }
 /* ---- narrower windows ---- */
 .top .btn, .price-btn { white-space: nowrap; }
 .app-top .product { white-space: nowrap; }
-/* just above 1320px the bar can still be full (a long email and saved designs): the email gives way
-   and ends sooner in "…", where the product name used to wrap onto a second line. (A button is only
-   as wide as its words, so the account is a flex box here, for the button in it to get narrower.) */
-@media (min-width: 1321px) { .app-top .account { min-width: 0; display: flex; } .app-top .acct-btn { min-width: 0; } }
-/* the designer's bar holds more than the window until about 1320px: avatar without the email, no product name */
-@media (max-width: 1320px) {
-  .app-top .acct-btn span { display: none; }
-  .app-top .product { display: none; }
-  .docbar { padding-left: 14px; }
+/* The designer's bar holds more than most windows are wide. As a window gets narrower it gives up, in this
+   order: the email, the product's name, the mode there is anyway, and words that are said elsewhere too.
+   What still is too long (the name of a closet) ends in "…". Nothing may lie over anything else: when
+   something is added to the bar, look at it at every width, signed in and as a guest, saved and not. */
+@media (min-width: 1481px) { .app-top .account { display: flex; flex-shrink: 1000; min-width: 38px; } .app-top .acct-btn { min-width: 0; } } /* a long email ends sooner, before anything else gets narrower */
+@media (max-width: 1480px) { .app-top :is(.acct-btn span, .signin-btn .ico) { display: none; } }
+@media (max-width: 1430px) { .app-top .product { display: none; } }
+@media (max-width: 1325px) { /* of the two modes only the one to come is named: Standard is the one there is */
+  .pro-soon .mode-switch { background: none; padding: 0; }
+  .pro-soon .mode-switch [data-mode="standard"] { display: none; }
 }
+@media (max-width: 1230px) { .app-top { gap: 10px; } .docbar span.doc-name small { display: none; } .docbar .doc-name b { max-width: 140px; } } /* "Unsaved closet" and Save say it */
+@media (max-width: 1175px) { .app-top { gap: 8px; padding: 0 14px; } .top .wide-only { display: none; } }
+@media (max-width: 1060px) { .app-top .beta { position: absolute; left: 14px; top: 39px; padding: 0; background: none; } .app-top .brand { margin-top: -12px; } } /* under the wordmark, as on a phone */
+@media (max-width: 960px) { .docbar { display: none; } }
+@media (max-width: 800px) {
+  .app-top .signin-btn { padding: 0; width: 36px; justify-content: center; }
+  .app-top .signin-btn .ico { display: block; }
+  .app-top .signin-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-width: 765px) { .top .help-btn { display: none; } }
 @media (max-width: 1100px) {
   :root { --side: 356px; }
   .top { gap: 8px; padding: 0 14px; }
-  .docbar .doc-name b { max-width: 130px; }
-  .top .wide-only { display: none; }
   .cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .chips.widths { grid-template-columns: repeat(4, 1fr); }
 }
 @media (max-width: 900px) {
   :root { --side: 332px; --gap: 8px; }
-  .docbar { display: none; }
   .panel { padding: 16px 16px 24px; }
   .stage-tabs button { padding: 7px 11px; font-size: 13px; }
 }
@@ -1052,7 +1097,7 @@ summary { padding-block: 3px; }
   .brand { font-size: 22px; }
   .top .undo { margin-left: 6px; }
   .mode-switch button { padding: 5px 10px; }
-  .top .help-btn { display: none; }
+  .app-top .beta { top: 34px; }
   .buy { position: fixed; z-index: 9; left: 0; right: 0; bottom: 0; justify-content: space-between; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--line); }
   .price-btn { justify-items: start; }
   .price-btn b { font-size: 20px; }
@@ -1096,9 +1141,14 @@ summary { padding-block: 3px; }
   :is(.iv-dlg, .draw-dlg, #sendForm) > .dlg-actions { bottom: -22px; margin: 14px -20px -22px; padding: 12px 20px 18px; }
   dialog { padding: 22px 20px; border-radius: 20px; }
   .lib-foot { bottom: -22px; margin: 16px -20px -22px; padding: 12px 20px 18px; }
-  dialog.photo-dlg { padding: 16px; }
-  .photo-head .segs { width: 100%; }
-  .photo-head .segs:has(> :nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr; } /* with the line drawing there are four */
+  .frame-top { top: calc(8px + env(safe-area-inset-top)); left: 8px; right: 8px; width: auto; max-width: none; margin: 0; display: grid; grid-template-columns: 1fr auto; padding: 8px 8px 10px 14px; }
+  .frame-top .segs { grid-column: 1 / -1; order: 3; margin-right: 6px; }
+  .frame-ui .seg { padding: 7px 8px; }
+  .frame-foot { bottom: calc(8px + env(safe-area-inset-bottom)); padding: 0 8px; }
+  .frame-foot .stage-hint { white-space: normal; }
+  .frame-bar { width: 100%; display: grid; grid-template-columns: auto 1fr; padding: 10px; }
+  .frame-bar .segs { grid-column: 1 / -1; }
+  .frame-bar .btn { padding: 12px 16px; }
   .picked { gap: 8px; }
   .picked > :is(.pic, .mini) { display: none; }
   .start-opts, .g-size { grid-template-columns: 1fr; }
@@ -1138,6 +1188,7 @@ summary { padding-block: 3px; }
   .chips.widths { grid-template-columns: repeat(4, 1fr); }
   .app-top { gap: 2px; padding: 0 8px 0 10px; }
   .app-top .brand { font-size: 19px; }
+  .app-top .beta { left: 10px; }
   .mode-switch button { padding: 4px 7px; font-size: 12.5px; }
 }
 /* the smallest phones: the view tabs keep to one line and the tools to one row */
@@ -1147,7 +1198,7 @@ summary { padding-block: 3px; }
   .dock > * + *:not(:empty) { margin-left: 2px; padding-left: 2px; }
   .cams select { max-width: 112px; padding: 7px 24px 7px 9px; background-position: right 6px center; }
 }
-@media (max-width: 350px) { .app-top .brand { display: none; } .segs { flex-wrap: wrap; } }
+@media (max-width: 350px) { .top .undo { margin-left: 0; gap: 0; } .mode-switch button { padding: 4px 5px; } .segs { flex-wrap: wrap; } }
 
 /* ---- print summary ---- */
 html:has(> body.print) { background: #fff; }

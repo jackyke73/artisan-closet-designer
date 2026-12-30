@@ -1,6 +1,6 @@
-/* The designer's landing page. The same look as the closets page (css/closets.css): Inter, set tight and heavy
-   for headings and plain for the rest; Artisan's black, white and electric orange with the owner's ivory, stone
-   and taupe; the logo in Montserrat ExtraBold as on the building sign. */
+/* The closet designer's landing page. One family (Inter) in few, clearly different sizes, large type light and tight,
+   reading text at 17 pixels or more; Artisan's black, white and electric orange with the owner's ivory, stone and
+   taupe; the logo in Montserrat ExtraBold as on the building sign. */
 :root {
   --ivory: #f4f1e9;
   --paper: #f3f0e8;       /* the sheet the plan is drawn on, the same as in its pictures */
@@ -10,10 +10,13 @@
   --taupe: #a59082;
   --orange: #ee3c24;      /* "CABINETS" on the building sign */
   --orange-ink: #cc2f17;  /* the same orange, dark enough for small text on white and ivory */
-  --muted: #66615c;
+  --muted: #5f5a55;
   --line: rgba(17, 17, 17, 0.12);
   --wrap: 1320px;
   --gutter: clamp(20px, 4vw, 56px);
+  --t-display: clamp(46px, 6.8vw, 120px);
+  --t-h2: clamp(36px, 5.2vw, 88px);
+  --t-lede: clamp(18px, 1.5vw, 23px);
   --sans: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   font-family: var(--sans);
   font-optical-sizing: auto;
@@ -21,7 +24,7 @@
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: var(--ivory); font-size: 16px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
+body { margin: 0; background: var(--ivory); font-size: 17px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
 img { display: block; max-width: 100%; height: auto; }
 a { color: inherit; }
 h1, h2, h3, p, figure, ol, ul, dl, dd { margin: 0; }
@@ -34,11 +37,17 @@ button, input { font: inherit; color: inherit; }
 .skip { position: fixed; left: 12px; top: -60px; z-index: 40; padding: 10px 18px; border-radius: 999px; background: var(--ink); color: #fff; text-decoration: none; font-size: 14px; font-weight: 500; }
 .skip:focus { top: 12px; }
 
-h1, h2 { font-weight: 600; letter-spacing: -0.035em; line-height: 1.02; text-wrap: balance; }
-h1 { font-size: clamp(38px, 4vw, 78px); }
-h2 { font-size: clamp(34px, 4.4vw, 68px); }
-h3 { font-size: 18px; line-height: 1.35; font-weight: 600; letter-spacing: -0.012em; }
-.lede { font-size: clamp(16px, 1.25vw, 19px); line-height: 1.5; color: var(--muted); max-width: 30em; text-wrap: pretty; }
+h1, h2 { font-weight: 500; letter-spacing: -0.045em; line-height: 0.99; text-wrap: balance; }
+h1 { font-size: clamp(42px, 4.7vw, 92px); }
+h2 { font-size: var(--t-h2); }
+h3 { font-size: 20px; line-height: 1.3; font-weight: 600; letter-spacing: -0.02em; }
+.lede { font-size: var(--t-lede); line-height: 1.45; letter-spacing: -0.01em; color: var(--muted); max-width: 27em; text-wrap: pretty; }
+/* what is not finished says so */
+.beta { flex: none; padding: 5px 9px 6px; border-radius: 8px; background: #fbe3dc; color: var(--orange-ink); font-size: 13px; font-style: normal; font-weight: 600; line-height: 1; letter-spacing: 0; white-space: nowrap; }
+.soon { font-style: normal; font-weight: 600; color: var(--orange-ink); margin-left: 6px; }
+/* where a price stands for someone who is signed in */
+.see { font-size: clamp(15px, 0.42em, 24px); font-weight: 600; letter-spacing: -0.02em; text-underline-offset: 0.22em; text-decoration-thickness: 1.5px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); white-space: nowrap; }
+@media (hover: hover) { .see:hover { text-decoration-color: currentColor; } }
 
 .pill { display: inline-flex; align-items: center; justify-content: center; border: 1px solid currentColor; border-radius: 999px; padding: 10px 20px; font-size: 14px; font-weight: 500; line-height: 1.3; text-decoration: none; white-space: nowrap; background: none; cursor: pointer; transition: background .25s, color .25s, border-color .25s; }
 @media (hover: hover) { .pill:hover { background: var(--ink); border-color: var(--ink); color: var(--white); } }
@@ -56,10 +65,10 @@ h3 { font-size: 18px; line-height: 1.35; font-weight: 600; letter-spacing: -0.01
 .nav.stuck { background: rgba(255, 255, 255, 0.88); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: 0 1px 0 var(--line); }
 .nav.bare { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; } /* nothing between the reader and the pictures */
 .nav-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 84px; }
-.nav-left { display: flex; gap: 6px; align-items: center; }
-.nav-left a { font-size: 14px; font-weight: 500; text-decoration: none; padding: 7px 14px; border-radius: 999px; transition: background .25s, color .25s; }
+.nav-left { display: flex; gap: 4px; align-items: center; margin-left: -14px; }
+.nav-left .nav-name { font-weight: 600; letter-spacing: -0.03em; }
+.nav-left a { font-size: 15px; font-weight: 500; white-space: nowrap; text-decoration: none; padding: 7px 14px; border-radius: 999px; transition: background .25s, color .25s; }
 @media (hover: hover) { .nav-left a:hover { background: rgba(17, 17, 17, 0.1); } }
-.nav-left a.here { background: var(--ink); color: var(--white); }
 .nav-right { display: flex; justify-content: flex-end; }
 /* The wordmark as on the building sign. When "artisan" is black the period is the electric orange; on orange
    the whole word is white. */
@@ -68,7 +77,6 @@ h3 { font-size: 18px; line-height: 1.35; font-weight: 600; letter-spacing: -0.01
 .nav.on-orange .brand, .nav.on-orange .brand span, .foot .brand span { color: #fff; }
 /* inside the finished room the bar stands on the picture: all white, on a little shade */
 .nav.bare.in-room:not(.on-orange), .nav.bare.in-room .brand span { color: #fff; }
-.nav.bare.in-room:not(.on-orange) a.here { background: #fff; color: var(--ink); }
 .film-stage::after { content: ""; position: absolute; z-index: 1; inset: 0 0 auto; height: 170px; pointer-events: none; opacity: 0; transition: opacity 0.4s; background: linear-gradient(rgba(17, 14, 12, 0.62), rgba(17, 14, 12, 0.36) 45%, transparent); }
 .film.inside .film-stage::after { opacity: 1; }
 
@@ -120,7 +128,8 @@ h3 { font-size: 18px; line-height: 1.35; font-weight: 600; letter-spacing: -0.01
 .film-text > * { pointer-events: auto; }
 .sc-ready .film-text:not(.up) > * { pointer-events: none; } /* they lie on top of each other; js/buildfilm.js marks the one that is up */
 .film-first { top: 50%; translate: 0 -50%; }
-.film-first h1 { max-width: min(7.9em, 33cqw); }
+.film-tag { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; font-size: clamp(17px, 1.35cqw, 21px); font-weight: 600; letter-spacing: -0.025em; line-height: 1.2; }
+.film-first h1 { max-width: min(7.9em, 34cqw); }
 .film-first .lede { max-width: min(23em, 30cqw); margin-top: 22px; }
 /* The order fits its height on every screen: its eight rows (--row) share what the heading (--title) and the total
    (--sum) leave, and a row too low for two lines drops the part number. */
@@ -137,11 +146,12 @@ h3 { font-size: 18px; line-height: 1.35; font-weight: 600; letter-spacing: -0.01
 .order li small { grid-column: 1; max-height: clamp(0px, (var(--row) - 38px) * 99, 1.5em); overflow: hidden; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .order li em { font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; }
 .order-sum { display: flex; justify-content: space-between; align-items: baseline; height: var(--sum); padding-top: calc(var(--sum) - var(--big) * 1.15); font-size: clamp(13px, 1.8cqh, 15px); line-height: 1.15; font-weight: 500; }
+.order-sum .see { font-size: clamp(15px, 1.15cqw, 19px); }
 .order-sum b { font-size: var(--big); font-weight: 600; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
 .film-end { bottom: clamp(34px, 7cqh, 70px); color: #fff; }
 .film-end::before { content: ""; position: absolute; z-index: -1; left: calc(50% - 50cqw); width: 100cqw; top: -190px; bottom: -120px; pointer-events: none; background: linear-gradient(to top, rgba(17, 14, 12, 0.86) 24%, rgba(17, 14, 12, 0.5) 55%, transparent); }
-.film-end h2 { font-size: clamp(38px, 4.6cqw, 76px); }
-.film-end p { max-width: 33em; margin-top: 14px; font-size: 17px; line-height: 1.5; text-wrap: pretty; }
+.film-end h2 { font-size: var(--t-display); line-height: 0.94; }
+.film-end p { max-width: 30em; margin-top: 18px; font-size: var(--t-lede); line-height: 1.45; text-wrap: pretty; }
 .film-end .acts { margin-top: 24px; }
 
 /* ---- 2 · the wall that stretches ---- */
@@ -154,13 +164,14 @@ h3 { font-size: 18px; line-height: 1.35; font-weight: 600; letter-spacing: -0.01
 .wall-head > * { pointer-events: auto; }
 .wall-head h2 { color: #fff; font-size: clamp(34px, 4.1vw, 66px); }
 .wall-field { display: flex; align-items: baseline; gap: 10px; color: #fff; }
-.wall-field input { width: max(2.4em, var(--n, 3) * 0.64em); padding: 0 0 2px; border: 0; border-bottom: 3px solid #fff; border-radius: 0; background: none; font-size: clamp(34px, 4.1vw, 66px); font-weight: 600; line-height: 1.02; letter-spacing: -0.035em; text-align: center; font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
+.wall-field input { width: max(2.4em, var(--n, 3) * 0.64em); padding: 0 0 2px; border: 0; border-bottom: 3px solid #fff; border-radius: 0; background: none; font-size: clamp(34px, 4.1vw, 66px); font-weight: 500; line-height: 1.02; letter-spacing: -0.045em; text-align: center; font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
 .wall-field input::-webkit-inner-spin-button, .wall-field input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .wall-field input:focus { outline: none; border-bottom-color: var(--ink); }
 .wall-field span { font-size: clamp(16px, 1.3vw, 20px); font-weight: 600; letter-spacing: -0.015em; color: var(--ink); }
 .wall-price { text-align: right; color: #fff; line-height: 1; }
 .wall-price span { display: block; margin-bottom: 8px; font-size: 15px; font-weight: 600; color: var(--ink); }
-.wall-price b { font-size: clamp(34px, 4.1vw, 66px); font-weight: 600; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
+.wall-price b { font-size: clamp(34px, 4.1vw, 66px); font-weight: 500; letter-spacing: -0.045em; font-variant-numeric: tabular-nums; }
+.wall-price .see { font-size: clamp(20px, 1.9vw, 30px); font-weight: 600; letter-spacing: -0.03em; }
 .wall-status { grid-column: 1 / -1; min-height: 1.4em; margin-top: 8px; font-size: 15px; font-weight: 600; line-height: 1.4; }
 /* the drawing of it, white lines on the orange */
 .wall-draw { position: absolute; z-index: 1; overflow: visible; pointer-events: none; }
@@ -275,8 +286,10 @@ h3 { font-size: 18px; line-height: 1.35; font-weight: 600; letter-spacing: -0.01
 .app-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px clamp(24px, 4vw, 64px); margin-top: clamp(32px, 4vw, 56px); }
 .app-steps li { display: grid; grid-template-columns: 34px 1fr; gap: 0 14px; align-content: start; }
 .app-steps i { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--orange); color: var(--ink); font-size: 15px; font-style: normal; font-weight: 600; }
-.app-steps h3 { font-size: 20px; line-height: 34px; letter-spacing: -0.02em; }
+.app-steps h3 { font-size: 22px; line-height: 34px; letter-spacing: -0.03em; }
 .app-steps p { grid-column: 2; margin-top: 4px; color: var(--muted); text-wrap: pretty; }
+.app-pro { margin-top: clamp(32px, 4vw, 60px); padding: 20px 0; border: solid var(--line); border-width: 1px 0; color: var(--muted); }
+.app-pro b { color: var(--ink); font-weight: 600; margin-right: 12px; }
 
 /* ---- 5 · start ---- */
 .begin { padding: clamp(90px, 10vw, 150px) 0 clamp(70px, 8vw, 120px); background: var(--paper); }
@@ -284,13 +297,13 @@ h3 { font-size: 18px; line-height: 1.35; font-weight: 600; letter-spacing: -0.01
 .begin-list a { display: block; text-decoration: none; }
 .begin-list img { width: 100%; transition: scale 0.9s cubic-bezier(0.2, 0.7, 0.2, 1); }
 @media (hover: hover) { .begin-list a:hover img { scale: 1.035; } }
-.begin-list h3 { font-size: 22px; letter-spacing: -0.025em; }
+.begin-list h3 { font-size: 24px; letter-spacing: -0.035em; }
 .begin-list p { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px; color: var(--muted); }
 .begin-list p b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .begin-list .go { display: inline-block; margin-top: 14px; }
 @media (hover: hover) { .begin-list a:hover .go { background-size: 0 1px; background-position: 100% 100%; } }
 .begin-own { display: flex; align-items: center; justify-content: space-between; gap: 30px; flex-wrap: wrap; margin-top: clamp(50px, 6vw, 90px); padding: clamp(28px, 3.4vw, 52px); border-radius: clamp(14px, 1.6vw, 26px); background: var(--ink); color: #fff; }
-.begin-own h2 { font-size: clamp(30px, 3.4vw, 54px); }
+.begin-own h2 { font-size: clamp(32px, 4.2vw, 72px); }
 @media (hover: hover) { .begin-own .pill.white:hover { background: var(--orange); border-color: var(--orange); color: var(--ink); } }
 
 /* ---- the catalog to take along ---- */
@@ -338,6 +351,8 @@ html:not(.js) :is(.wall-pic, .wall-draw, .wall-names, .wall-grip, .wall-dim, .wa
 html:not(.js) .papers:not(:has(td)) { display: none; } /* its sheets are filled in by js/home.js */
 
 /* ---- smaller screens ---- */
+@media (max-width: 1100px) { .nav-left { margin-left: -10px; } .nav-left a { padding: 7px 10px; } }
+@media (max-width: 960px) { .nav-left a[href="#start"] { display: none; } } /* the logo is in the middle, so the links have less than half of the bar */
 @media (max-width: 1000px) {
   .papers-head, .app-head { grid-template-columns: 1fr; }
   .sheets { grid-template-columns: 1fr; }
@@ -358,12 +373,15 @@ html:not(.js) .papers:not(:has(td)) { display: none; } /* its sheets are filled 
   .film-plate { --fit: min(88cqw, (100cqh - 40px) * var(--shape)); }
   .name[data-part="back1"]:not(.over) { max-width: 4.6em; }
 }
+/* a narrow window: the two ways on stand one under the other, clear of the plan's names */
+@media (min-aspect-ratio: 17/20) and (max-width: 960px) and (min-height: 521px) { .film-first .acts { flex-direction: column; align-items: flex-start; gap: 16px; } }
 /* tall screens: the picture above, the words below */
 @media (max-aspect-ratio: 17/20) {
   .film-plate { --fade: 8%; --shape: 0.5142857; --fit: min(100cqw + 8px, 100cqh * var(--shape)); left: calc((100cqw - var(--w)) * 0.5 + 4px * (1 - var(--near, 0))); top: calc((100cqh - var(--w) / var(--shape)) * 0.5 * var(--near, 0)); }
   .film-first { top: auto; bottom: clamp(22px, 4cqh, 60px); translate: none; }
+  .film-tag { margin-bottom: 12px; }
   .film-first h1 { max-width: 8.4em; font-size: clamp(36px, 11.2cqw, 84px); }
-  .film-first .lede { max-width: 26em; margin-top: 14px; font-size: clamp(16px, 2.4cqw, 21px); }
+  .film-first .lede { max-width: 26em; margin-top: 14px; font-size: clamp(17px, 2.4cqw, 21px); }
   .film-first .acts { margin-top: 20px; }
   .name { font-size: clamp(12.5px, 1.9cqw, 17px); line-height: 1.18; }
   .name:is(.left, [data-part="back1"]):not(.over) { max-width: 4.6em; }
@@ -372,14 +390,21 @@ html:not(.js) .papers:not(:has(td)) { display: none; } /* its sheets are filled 
   .order-sheet { --h: clamp(22px, 6cqw, 40px); --big: clamp(22px, 3.6cqh, 36px); --title: clamp(0px, (100cqh - var(--top) - var(--end) - 300px) * 99, clamp(34px, 7.4cqw, 52px)); --sum: clamp(30px, 5.4cqh, 56px); --most: 17px; width: 100%; max-width: 560px; }
   .order li { height: min(var(--row), 36px); }
   .film-end::before { top: -120px; background: linear-gradient(to top, rgba(17, 14, 12, 0.92) 40%, rgba(17, 14, 12, 0.62) 68%, transparent); }
-  .film-end h2 { font-size: clamp(38px, 11cqw, 84px); }
-  .film-end p { font-size: 16px; }
+  .film-end h2 { font-size: clamp(40px, 11.6cqw, 92px); }
+  .film-end p { font-size: 17px; }
   html:not(.js) .film-plate { aspect-ratio: auto; height: 104cqw; overflow: hidden; }
   html:not(.js) .film-plan { height: auto; }
   html:not(.js) .film-first { position: relative; top: auto; bottom: auto; padding-bottom: 40px; }
   html:not(.js) .film-text:not(.film-first) { align-content: end; min-height: calc(100cqw / 0.5142857); background-image: url("../img/opening/m/house.webp"); }
   html:not(.js) .film-text.order { padding-top: 124cqw; background-size: 100% auto; background-position: 0 0; }
   html:not(.js) .film-text.film-end { background-image: linear-gradient(to top, rgba(17, 14, 12, 0.92) 16%, rgba(17, 14, 12, 0.6) 30%, transparent 46%), url("../img/opening/m/inside.webp"); }
+}
+/* a low phone: the words take less, so that the plan above them keeps its measures */
+@media (max-aspect-ratio: 17/20) and (max-height: 700px) {
+  .film-tag { margin-bottom: 7px; font-size: 15px; }
+  .film-first h1 { font-size: clamp(30px, 9.4cqw, 60px); }
+  .film-first .lede { margin-top: 10px; font-size: 16px; line-height: 1.38; }
+  .film-first .acts { margin-top: 14px; }
 }
 @media (max-width: 480px) { .holds dd { font-size: 22px; } }
 @media (max-width: 760px) {
@@ -388,6 +413,7 @@ html:not(.js) .papers:not(:has(td)) { display: none; } /* its sheets are filled 
   .wall-field input { font-size: 38px; }
   .wall-price span { font-size: 13px; margin-bottom: 4px; }
   .wall-price b { font-size: 34px; }
+  .wall-price .see { font-size: 19px; }
   .wall-status { margin-top: 2px; font-size: 14px; }
   .wall-dim span { font-size: 17px; }
   .wall-grip i { width: 46px; height: 46px; margin: -23px 0 0 -23px; }
