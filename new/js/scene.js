@@ -445,11 +445,13 @@ export class ClosetScene {
   }
 
   // Mouse: drag a module to move it, right-click for its settings.
-  // Touch: press and hold a module, then drag to move it or let go for its settings.
+  // Touch: press and hold a module, then drag to move it or let go for its settings. Two fingers turn, zoom and slide the
+  // view (OrbitControls), whatever they land on.
   _bindPicking() {
     const el = this.renderer.domElement;
     const box = this.container;
-    let down = null;      // { x, y, button, pick, touch }
+    let down = null;      // { id, x, y, button, pick, touch }: the press that counts, and whose it is
+    const fingers = new Set(); // on the picture now
     let drag = null;      // the module being dragged: { wall, index }
     let armed = false;    // touch: held long enough
     let holdTimer = null;
@@ -467,13 +469,20 @@ export class ClosetScene {
     this.dropCarry = () => { if (stop()) down = null; }; // Escape: what is carried goes back (app.js puts it there), and letting go does nothing more
     el.addEventListener("contextmenu", (e) => e.preventDefault());
     box.addEventListener("pointerdown", (e) => {
-      if (e.target !== el || this.framed) return; // while a picture is framed a press turns the view, wherever it lands
+      if (e.target !== el) return;
+      if (e.pointerType === "touch") {
+        if (e.isPrimary) fingers.clear(); // the first finger of all: whatever is still noted never said that it left
+        fingers.add(e.pointerId);
+        // A second finger: nothing is being held any more. (A cabinet that is on its way already stays with the first one.)
+        if (fingers.size > 1) { if (!drag) { stop(); down = null; } return; }
+      }
+      if (this.framed) return; // while a picture is framed a press turns the view, wherever it lands
       this.onMenu?.(null);
       this.marks?.hover(null);
       const hit = this._hitAt(e.clientX, e.clientY);
       const pick = hit?.pick || null;
       const plane = this._grabPlane(hit);
-      down = { x: e.clientX, y: e.clientY, button: e.button, pick, plane, upright: !!plane && Math.abs(plane.normal.y) < 0.5, touch: e.pointerType === "touch" };
+      down = { id: e.pointerId, x: e.clientX, y: e.clientY, button: e.button, pick, plane, upright: !!plane && Math.abs(plane.normal.y) < 0.5, touch: e.pointerType === "touch" };
       if (down.touch) {
         if (!canDrag(pick)) return;
         holdTimer = setTimeout(() => {
@@ -499,6 +508,7 @@ export class ClosetScene {
         this.marks?.hover(hit?.group, hit && this.nameOf?.(hit.pick));
         return;
       }
+      if (e.pointerId !== down.id) return;
       const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
       if (down.touch && !armed) { if (moved > 8) clearTimeout(holdTimer); return; }
       const ok = down.touch ? armed : down.button === 0 && canDrag(down.pick);
@@ -511,11 +521,16 @@ export class ClosetScene {
         if (to) drag = to;
       }
     }, true);
+    // A finger that held a cabinet has done what it was there for: no click follows, or it would press whatever the menu put under it.
+    let held = false;
+    el.addEventListener("touchend", (e) => { if (held && e.cancelable) e.preventDefault(); held = false; }, { passive: false });
     const up = (e) => {
-      if (!down) return;
+      fingers.delete(e.pointerId);
+      if (!down || e.pointerId !== down.id) return;
       const d = down;
       down = null;
       const wasArmed = armed;
+      held = d.touch && wasArmed;
       if (endDrag(e)) return;
       const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y);
       if (moved > 5) return;
@@ -542,7 +557,12 @@ export class ClosetScene {
     }, { passive: false });
     box.addEventListener("pointerleave", () => { if (!down) this.marks?.hover(null); });
     box.addEventListener("pointerup", up, true);
-    box.addEventListener("pointercancel", () => { down = null; endDrag(); }, true);
+    box.addEventListener("pointercancel", (e) => {
+      fingers.delete(e.pointerId);
+      if (down && e.pointerId !== down.id) return;
+      down = null;
+      endDrag();
+    }, true);
   }
 
   // A picture is the WebGL canvas only. The figures of Sizes and Measure are HTML labels on top

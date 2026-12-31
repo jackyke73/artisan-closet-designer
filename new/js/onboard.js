@@ -17,6 +17,7 @@ const markWelcomed = () => { try { localStorage.setItem(SEEN_KEY, "1"); } catch 
 // of the page that a stop of the tour points at (nothing: back to what was open before the tour); now says what the
 // screen has: { pro, proOpen, priced, walls } (whether Pro can be picked, whether prices show, how many walls the panel can
 // switch between). `first`: it is the first visit
+const TOUCH = !!globalThis.matchMedia?.("(pointer: coarse)")?.matches; // a finger, not a mouse
 let hooks = {};
 let first = false; // the questions were opened from the first visit's welcome: leaving them goes back there
 export function initOnboard(h) {
@@ -194,20 +195,22 @@ function redraw(focusFrom) {
   const el = (key && $("#guideDlg").querySelector(key)) || ["input", "button.on", "button"].map((q) => $(`#guideDlg .g-body ${q}`)).find(Boolean); // what is chosen already, not the choice before it
   if (key) return el?.focus(); // a choice on the same step: the window stays where it was
   // A new step opens at its question. On a small phone its first field is further down, and
-  // focusing it the usual way scrolled the question out of sight.
-  el?.focus({ preventScroll: true });
+  // focusing it the usual way scrolled the question out of sight. (A field is left alone there: it would bring the keyboard up.)
+  const title = TOUCH && el?.matches?.("input") && $("#guideTitle");
+  if (title) title.tabIndex = -1;
+  (title || el)?.focus({ preventScroll: true });
   $("#guideDlg").scrollTop = 0;
 }
 
 // ---- spotlight tour -------------------------------------------------------------------
 // Each stop points at something real on the screen. Stops whose target isn't showing are skipped.
 const TOUR = [
-  { at: "#overlay", title: "Your closet in 3D", text: "Drag to turn it around, scroll or pinch to zoom. Click a cabinet to change it, or drag it to another place (on a phone, hold it first)." },
+  { at: "#overlay", title: "Your closet in 3D", text: TOUCH ? "Drag to turn it around, pinch to zoom. Tap a cabinet to change it, or hold it and drag it to another place." : "Drag to turn it around, scroll or pinch to zoom. Click a cabinet to change it, or drag it to another place." },
   { at: ".dock", title: "Walk in and look around", text: "Step inside the closet, open the doors, show the sizes, or save an image of it to keep or share." },
   { at: ".stage-tabs", title: "Drawings and floor plan", text: "Switch views to check sizes from the front or from above." },
   { at: "#sideTabs", title: "Room, cabinets, finish", text: (now) => `Set the size of your room, choose the cabinets, then the crown and the look of the room.${now.pro ? " Extras has stacker cabinets and an island." : ""}` },
   { at: "#panel .cards", title: "Add cabinets", text: (now) => `Pick a cabinet and a width, then add it to the wall${now.walls > 1 ? " you are on. The buttons above switch walls." : "."}` },
-  { at: "#panel .mods", title: "Change any cabinet", text: "Click a cabinet in the picture, or here in the list, to change its type and width. “Interior…” lets you move shelves and rods." },
+  { at: "#panel .mods", title: "Change any cabinet", text: `${TOUCH ? "Tap" : "Click"} a cabinet in the picture, or here in the list, to change its type and width. “Interior…” lets you move shelves and rods.` },
   { at: ".buy", title: "The price, and sending it", text: (now) => `${now.priced === false ? "Sign in to see the estimated price, which updates as you go." : "The estimated price updates as you go; press it to see every cabinet and part."} When you like the closet, send it to Artisan for a quote, or save it and come back later.` },
   { at: ".mode-switch", title: (now) => (now.proOpen === false ? "Pro mode is coming soon" : "Standard or Pro"), text: (now) => (now.proOpen === false ? "It will add every tool: exact positions, stacker cabinets up to the ceiling, an island, filler strips, sloped ceilings, columns and measuring." : "Pro mode adds every tool: exact positions, stacker cabinets up to the ceiling, an island, filler strips, sloped ceilings, columns and measuring. Switch back any time.") },
 ];

@@ -46,7 +46,7 @@ const svg = (tag, attrs) => { const e = document.createElementNS("http://www.w3.
 // progress(): how far through the section the page has scrolled, 0 to 1. dark(on): what stands behind the top
 // bar has gone from paper to wall. when(): the plan is in sight, so that it may draw itself.
 export function walkIn({ section, plate, progress, dark, when = () => true }) {
-  const stage = section.firstElementChild, drawing = plate.querySelector(".walk-plan"), lines = plate.querySelector(".walk-lines");
+  const stage = section.querySelector("[data-sc-stage]"), drawing = plate.querySelector(".walk-plan"), lines = plate.querySelector(".walk-lines");
   const layer = (e) => { plate.insertBefore(e, lines); return e; };
   const canvas = layer(el("canvas", "walk-pic")), cx = canvas.getContext("2d", { alpha: false });
   const sharp = Object.fromEntries([...Object.keys(STOPS), "end"].map((k) => { const i = layer(el("img", "walk-pic walk-sharp")); i.alt = ""; i.decoding = "async"; return [k, i]; }));
@@ -292,9 +292,10 @@ export function walkIn({ section, plate, progress, dark, when = () => true }) {
   };
 
   let running = false;
-  new IntersectionObserver(([e]) => {
-    if (e.isIntersecting === running) return;
-    running = e.isIntersecting;
+  new IntersectionObserver((seen) => {
+    const on = seen.at(-1).isIntersecting; // several can come at once: the last one is how it is now
+    if (on === running) return;
+    running = on;
     if (running) requestAnimationFrame(tick);
   }, { rootMargin: "50px 0px" }).observe(section);
   tall.addEventListener("change", start);

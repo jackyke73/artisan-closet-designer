@@ -68,7 +68,7 @@ export function stretchWall({ section, priced, progress, changed }) {
     for (const p of parts.values()) if (!seen.has(p.key)) p.to = 0; // it closes, then goes
     order = [...parts.values()].sort((a, b) => a.i - b.i || (a.to ? -1 : 1));
     if (at === null) { at = 1; counted = count; }
-    if (!typed) field.value = state.width;
+    if (!typed) { field.value = state.width; status.textContent = ""; field.setAttribute("aria-invalid", "false"); } // whatever was wrong in the field is not in it any more
     field.style.setProperty("--n", field.value.length);
     grip.setAttribute("aria-valuenow", state.width); grip.setAttribute("aria-valuetext", `${feet(state.width)}`);
     write();
@@ -292,7 +292,7 @@ export function stretchWall({ section, priced, progress, changed }) {
     dirty = false;
     requestAnimationFrame(tick);
   }
-  new IntersectionObserver(([e]) => { running = e.isIntersecting; if (running) wake(); }, { rootMargin: "60px 0px" }).observe(section);
+  new IntersectionObserver((seen) => { running = seen.at(-1).isIntersecting; if (running) wake(); }, { rootMargin: "60px 0px" }).observe(section);
   new ResizeObserver(() => { dirty = true; wake(); }).observe(stage);
   document.fonts?.addEventListener?.("loadingdone", wake);
   // the pictures a stretching wall runs through, fetched a little before it comes into view

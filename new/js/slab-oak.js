@@ -9,7 +9,10 @@ import { walkIn } from "./walkin.js";
 
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
-const engine = window.ScrollCraft ? window.ScrollCraft.mount(document.body) : null;
+// When this file is very late the page has already laid itself out without it (the script in its head does that).
+// For a reader still at the top it starts as usual; further down nothing may move under their eyes any more.
+if (!root.classList.contains("js") && scrollY < 40) root.classList.add("js");
+const engine = root.classList.contains("js") && window.ScrollCraft ? window.ScrollCraft.mount(document.body) : null;
 const progress = (id) => engine?.acts.find((a) => a.el.id === id)?.p ?? 0;
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const clamp = (v) => Math.max(0, Math.min(1, v));
@@ -32,8 +35,14 @@ async function boards() {
   const s = new Slab(stage), [tag, word] = $(".slab-word").children, name = $(".nav-name"), pins = $(".slab-pins"), [face, core, thick] = pins.children;
   await s.ready;
   $(".slab-still").after(s.canvas);
-  new ResizeObserver(() => s.resize()).observe(stage);
-  s.resize();
+  // The boards lie exactly where their picture does: css/slab-oak.css has the say, because it knows the words above and below them.
+  const still = $(".slab-still"), fit = () => {
+    const w = stage.clientWidth, h = stage.clientHeight;
+    s.rest = { wide: (still.offsetWidth * 0.72) / w, low: still.offsetTop / h - 0.5, right: still.offsetLeft / w - 0.5 };
+    s.resize();
+  };
+  new ResizeObserver(fit).observe(stage);
+  fit();
   const rests = [0, (TIMES.edge + TIMES.edgeEnd) / 2, (TIMES.face + TIMES.faceEnd) / 2, (TIMES.doors + TIMES.open) / 2, 1];
   let at = null, last = 0, running = false, near = false;
   const to = [0, 0], put = (li, [x, y]) => { li.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`; };
@@ -82,9 +91,10 @@ async function boards() {
     }
     if (on !== near) { near = on; [...pins.children].forEach((li, i) => li.style.setProperty("--i", i)); pins.classList.toggle("on", on); }
   };
-  new IntersectionObserver(([e]) => {
-    if (e.isIntersecting === running) return;
-    running = e.isIntersecting; last = 0;
+  new IntersectionObserver((seen) => {
+    const on = seen.at(-1).isIntersecting; // several can come at once: the last one is how it is now
+    if (on === running) return;
+    running = on; last = 0;
     if (running) requestAnimationFrame(tick);
   }).observe(slab);
 }
@@ -92,7 +102,8 @@ async function boards() {
 const noBoards = (why) => {
   if (why) console.warn("The boards stay a picture.", why);
   root.classList.remove("has-slab"); root.classList.add("no-slab");
-  dispatchEvent(new Event("resize")); // the page is shorter now: the scroll engine measures it again
+  engine?.layout(); // the page is shorter now, and everything below has moved up (a "resize" alone doesn't tell the engine: on a phone it takes that for the address bar)
+  dispatchEvent(new Event("resize"));
   opened = true;
 };
 const canDraw = (() => { try { const c = document.createElement("canvas"); return !!c.getContext("webgl2"); } catch { return false; } })();
@@ -122,7 +133,18 @@ for (const a of document.querySelectorAll('a[href="#room"]')) a.addEventListener
   toRoom(calm ? "instant" : "smooth");
   history.replaceState(null, "", "#room");
 });
-if (engine && location.hash === "#room") addEventListener("load", () => requestAnimationFrame(() => toRoom("instant"))); // (after the browser's own jump)
+// The address names a part of the page only as long as the reader is there. Otherwise a page that is loaded again further down,
+// or come back to, would sometimes go to that part instead of the place where the reader was.
+let still = 0;
+addEventListener("scroll", () => {
+  clearTimeout(still);
+  still = setTimeout(() => {
+    const part = location.hash.length > 1 && document.getElementById(location.hash.slice(1))?.closest("section, footer")?.getBoundingClientRect();
+    if (part && (part.bottom < 0 || part.top > innerHeight)) history.replaceState(null, "", location.pathname + location.search);
+  }, 200);
+}, { passive: true });
+// (After the browser's own jump. A page that is loaded again, or come back to, stays where the reader was.)
+if (engine && location.hash === "#room" && (performance.getEntriesByType?.("navigation")[0]?.type ?? "navigate") === "navigate") addEventListener("load", () => requestAnimationFrame(() => toRoom("instant")));
 
 // ---- the closets that turn --------------------------------------------------------------------------
 // Each module set uses real catalog modules; the words are the boss's list of features, the same as further down.
@@ -130,7 +152,7 @@ const SLIDES = [
   { name: "Hanging", title: "Room for every coat.", text: "Single or double rods, with shelves and drawers around them.",
     modules: [{ style: "2hr", w: 30 }, { style: "1lhr", w: 24 }], thumb: "img/slab/c02-2hr.webp", bg: "#a59082" },
   { name: "Drawers", title: "Built to be opened.", text: "Solid wood dovetail drawers on soft-close undermount glides, 6-way adjustable so they run smooth and sit square.",
-    modules: [{ style: "3dr", w: 24 }, { style: "3gdr", w: 24 }], open: true, thumb: "img/slab/c07-3gdr.webp", bg: "#9b948e" },
+    modules: [{ style: "3dr", w: 24 }, { style: "3gdr", w: 24 }], thumb: "img/slab/c07-3gdr.webp", bg: "#9b948e" },
   { name: "Doors", title: "Close it quietly.", text: "Solid Slab Oak doors or black-framed glass, one or two per module, on soft-close hinges.",
     modules: [{ style: "glass", w: 24 }, { style: "door", w: 30 }], thumb: "img/slab/c05-glass.webp", bg: "#a59082" },
   { name: "Shoes and shelves", title: "A place for every pair.", text: "Angled shoe shelves built into a standard module, next to adjustable shelves.",
@@ -184,8 +206,9 @@ show.addEventListener("keydown", (e) => {
 if (calm) { pauseBtn.setAttribute("aria-pressed", "true"); pauseBtn.setAttribute("aria-label", "Play"); }
 
 import("./closets3d.js")
-  .then((m) => {
-    m.mountBuild({ stage: $("#buildStage"), design: fitWall(144), progress: () => progress("system") });
+  .then(async (m) => {
+    await m.wood; // on a slow line the wood comes last, and without it the closets are black: until then the pictures stay
+    m.mountBuild({ stage: $("#buildStage"), design: fitWall(144), progress: () => (engine ? progress("system") : 1) }); // (without the scroll engine the wall stands there finished)
     live = m.mount({ stage: $("#stage"), slides: SLIDES, onSlide: showSlide });
     show.classList.add("has3d");
     // the line in the glass card fills up until the next closet
@@ -230,6 +253,8 @@ spinCards({
   cards: track.children,
   // scroll the page to where the sideways rail has this card in the middle
   reveal: (li) => {
+    const box = track.parentElement;
+    if (rail.offsetHeight < box.offsetHeight + 40) return box.scrollTo({ left: li.offsetLeft - (box.clientWidth - li.offsetWidth) / 2, behavior: "instant" }); // a low screen: it slides by hand
     const over = track.scrollWidth - innerWidth;
     const p = Math.max(0, Math.min(1, (li.offsetLeft + li.offsetWidth / 2 - innerWidth / 2) / over));
     scrollTo({ top: rail.offsetTop + p * (rail.offsetHeight - innerHeight), behavior: "instant" });
@@ -238,10 +263,10 @@ spinCards({
 
 // ---- top bar -----------------------------------------------------------------------------------
 function bar() {
-  const y = scrollY + 42, inShow = y >= show.offsetTop && y < show.offsetTop + show.offsetHeight, oak = $("#finish"), inOak = y >= oak.offsetTop && y < oak.offsetTop + oak.offsetHeight;
-  const inRoom = y < show.offsetTop;
-  nav.classList.toggle("on-dark", (inRoom && dark && scrollY > slab.offsetTop + slab.offsetHeight - innerHeight * 2) || inShow || inOak);
-  nav.classList.toggle("solid-bar", !inRoom && !inShow && !inOak);
+  // (over the turning closets only until their headline comes up to it: from there on it has a ground of its own again)
+  const y = scrollY + 42, inShow = y >= show.offsetTop && scrollY < show.offsetTop + show.offsetHeight * 0.25, inRoom = y < show.offsetTop;
+  nav.classList.toggle("on-dark", (inRoom && dark && scrollY > slab.offsetTop + slab.offsetHeight - innerHeight * 2) || inShow);
+  nav.classList.toggle("solid-bar", !inRoom && !inShow);
   if (scrollY > slab.offsetTop + innerHeight * 1.2) nav.classList.add("named"); // below the opening the page's name is always there
 }
 addEventListener("scroll", bar, { passive: true });

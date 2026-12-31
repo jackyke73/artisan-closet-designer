@@ -19,6 +19,10 @@ export function frameIn(W, H, a, { t = 0, b = 0, side = 16 } = {}) {
 // How much of each edge of the view lies outside the frame (ClosetScene.setInsets).
 export const around = (f, W, H) => ({ l: f.x, r: W - f.x - f.w, t: f.y, b: H - f.y - f.h });
 
+// A browser inside another app (someone taps a link in WeChat or Instagram, say) saves no files for a page and has no print
+// window. `agent` is its user agent text.
+export const inApp = (agent = "") => /MicroMessenger|FBAN|FBAV|Instagram|\bLine\/|BytedanceWebview|musical_ly|KAKAOTALK|LinkedInApp|Snapchat|; wv\)/i.test(agent);
+
 // The file: "Master closet" becomes artisan-master-closet.jpg, a closet without a name artisan-closet.jpg.
 export function fileName(name = "") {
   const words = String(name).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");

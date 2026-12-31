@@ -94,7 +94,9 @@ export function buildFilm({ section, plate, order, priced, progress, inside }) {
       const [tx, ty, tz] = TOPS[e.part], tip = spot(m, [tx, Math.max(0, ty - below(e.part, s)), tz], w, h);
       let [x, y, z] = NAME_AT[e.part];
       if (narrow && flat) { if (x < 0) x = -8; if (z < 0) { z = -9; x += e.part === "back0" ? -13 : 0; } } // so the names come close to the plan
-      const wide = e.li.offsetWidth, tall = e.li.offsetHeight, over = narrow && !flat, end = spot(m, [x, y, z], w, h);
+      const over = narrow && !flat, end = spot(m, [x, y, z], w, h);
+      e.li.classList.toggle("over", over); // before it is measured: over the cabinets it is larger
+      const wide = e.li.offsetWidth, tall = e.li.offsetHeight;
       const on = !!tip && !!end && s < HOUSE + 0.035 && drawn > e.after && (!over || rising); // a phone shows one name at a time once the walls stand
       if (on && over) { // above the cabinet, inside the screen, clear of the top bar
         const half = wide / 2 + 12;
@@ -107,7 +109,6 @@ export function buildFilm({ section, plate, order, priced, progress, inside }) {
     for (const { e, up, rising, tip, end, wide, over, side, ...mark } of marks) {
       let { on } = mark;
       if (on) {
-        e.li.classList.toggle("over", over);
         e.li.style.transform = `translate(${end[0].toFixed(1)}px, ${end[1].toFixed(1)}px)`;
         e.path.setAttribute("d", `M${end[0].toFixed(1)} ${end[1].toFixed(1)}L${tip[0].toFixed(1)} ${tip[1].toFixed(1)}`);
         e.dot.setAttribute("cx", tip[0].toFixed(1)); e.dot.setAttribute("cy", tip[1].toFixed(1));
@@ -289,9 +290,10 @@ export function buildFilm({ section, plate, order, priced, progress, inside }) {
   };
 
   let running = false;
-  new IntersectionObserver(([e]) => {
-    if (e.isIntersecting === running) return;
-    running = e.isIntersecting;
+  new IntersectionObserver((seen) => {
+    const on = seen.at(-1).isIntersecting; // several can come at once: the last one is how it is now
+    if (on === running) return;
+    running = on;
     if (running) requestAnimationFrame(tick);
   }, { rootMargin: "50px 0px" }).observe(section);
   tall.addEventListener("change", start);

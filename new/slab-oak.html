@@ -7,9 +7,12 @@
 <title>Slab Oak, a new arrival · Artisan Cabinets</title>
 <meta name="description" content="New arrival: Slab Oak. Artisan closets in a light oak with a straight grain, on 3/4 inch plywood, with solid wood dovetail drawers and soft-close hardware.">
 <script>
-  // Fade-ins only switch on when scripts run; if the page script never arrives, show everything.
+  // Fade-ins and pinned scenes only switch on when scripts run. If the page's script does not arrive, or not within eight
+  // seconds, the page shows everything, one part below the other.
   document.documentElement.classList.add("js", "has-slab");
-  setTimeout(function () { if (!window.closetsReady) document.documentElement.classList.remove("js"); }, 3000);
+  function plain() { if (!window.closetsReady) document.documentElement.classList.remove("js"); }
+  setTimeout(plain, 8000);
+  addEventListener("error", function (e) { if (e.target === window || e.target.tagName === "SCRIPT") plain(); }, true);
 </script>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23141414'/><circle cx='22' cy='21' r='3.2' fill='%23ee3c24'/><path d='M8 21V11h6v10' fill='none' stroke='%23fff' stroke-width='2.4'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -19,38 +22,53 @@
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@800&text=artisan.&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@800&text=artisan.&display=swap" rel="stylesheet"></noscript>
 <link rel="preload" as="image" href="img/slab/boards.webp" fetchpriority="high">
-<link rel="stylesheet" href="css/slab-oak.css?v=9">
+<link rel="stylesheet" href="css/slab-oak.css?v=10">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
-  "./js/catalog.js": "./js/catalog.js?v=9",
-  "./js/closets3d.js": "./js/closets3d.js?v=9",
-  "./js/decor.js": "./js/decor.js?v=9",
-  "./js/demo.js": "./js/demo.js?v=9",
-  "./js/design.js": "./js/design.js?v=9",
-  "./js/drawplan.js": "./js/drawplan.js?v=9",
-  "./js/guide.js": "./js/guide.js?v=9",
-  "./js/inside.js": "./js/inside.js?v=9",
-  "./js/kitchen.js": "./js/kitchen.js?v=9",
-  "./js/library3d.js": "./js/library3d.js?v=9",
-  "./js/lifelike.js": "./js/lifelike.js?v=9",
-  "./js/marks.js": "./js/marks.js?v=9",
-  "./js/model.js": "./js/model.js?v=9",
-  "./js/pricing.js": "./js/pricing.js?v=9",
-  "./js/real.js": "./js/real.js?v=9",
-  "./js/roomframes.js": "./js/roomframes.js?v=9",
-  "./js/roomlabels.js": "./js/roomlabels.js?v=9",
-  "./js/rooms.js": "./js/rooms.js?v=9",
-  "./js/scene.js": "./js/scene.js?v=9",
-  "./js/slab.js": "./js/slab.js?v=9",
-  "./js/spin.js": "./js/spin.js?v=9",
-  "./js/spin3d.js": "./js/spin3d.js?v=9",
-  "./js/things.js": "./js/things.js?v=9",
-  "./js/units.js": "./js/units.js?v=9",
-  "./js/walkin.js": "./js/walkin.js?v=9"
+  "./js/catalog.js": "./js/catalog.js?v=10",
+  "./js/closets3d.js": "./js/closets3d.js?v=10",
+  "./js/decor.js": "./js/decor.js?v=10",
+  "./js/demo.js": "./js/demo.js?v=10",
+  "./js/design.js": "./js/design.js?v=10",
+  "./js/drawplan.js": "./js/drawplan.js?v=10",
+  "./js/guide.js": "./js/guide.js?v=10",
+  "./js/inside.js": "./js/inside.js?v=10",
+  "./js/kitchen.js": "./js/kitchen.js?v=10",
+  "./js/library3d.js": "./js/library3d.js?v=10",
+  "./js/lifelike.js": "./js/lifelike.js?v=10",
+  "./js/marks.js": "./js/marks.js?v=10",
+  "./js/model.js": "./js/model.js?v=10",
+  "./js/pricing.js": "./js/pricing.js?v=10",
+  "./js/real.js": "./js/real.js?v=10",
+  "./js/roomframes.js": "./js/roomframes.js?v=10",
+  "./js/roomlabels.js": "./js/roomlabels.js?v=10",
+  "./js/rooms.js": "./js/rooms.js?v=10",
+  "./js/scene.js": "./js/scene.js?v=10",
+  "./js/slab.js": "./js/slab.js?v=10",
+  "./js/spin.js": "./js/spin.js?v=10",
+  "./js/spin3d.js": "./js/spin3d.js?v=10",
+  "./js/things.js": "./js/things.js?v=10",
+  "./js/units.js": "./js/units.js?v=10",
+  "./js/walkin.js": "./js/walkin.js?v=10"
 } }
 </script>
+<!-- the scripts the page starts with at once, not one after the other as they ask for each other -->
+<link rel="modulepreload" href="js/slab-oak.js?v=10">
+<link rel="modulepreload" href="js/demo.js?v=10">
+<link rel="modulepreload" href="js/design.js?v=10">
+<link rel="modulepreload" href="js/catalog.js?v=10">
+<link rel="modulepreload" href="js/pricing.js?v=10">
+<link rel="modulepreload" href="js/units.js?v=10">
+<link rel="modulepreload" href="js/kitchen.js?v=10">
+<link rel="modulepreload" href="js/guide.js?v=10">
+<link rel="modulepreload" href="js/spin.js?v=10">
+<link rel="modulepreload" href="js/walkin.js?v=10">
+<link rel="modulepreload" href="js/roomframes.js?v=10">
+<link rel="modulepreload" href="js/roomlabels.js?v=10">
+<link rel="modulepreload" href="js/rooms.js?v=10">
+<link rel="modulepreload" href="js/drawplan.js?v=10">
 </head>
 <body>
 
@@ -109,13 +127,14 @@
         <source media="(max-aspect-ratio: 17/20)" srcset="img/room/m/plan.webp" width="1080" height="2100">
         <img class="walk-pic walk-plan" src="img/room/d/plan.webp" width="2400" height="1500" alt="The floor plan of a walk-in closet, 12 by 11 feet. Hanging and open shelves along the left wall, glass doors over drawers along the back between two turned corners, a shoe rack, glass doors and more hanging on the right, a bench on a rug in the middle. It stands up into the finished room as you scroll.">
       </picture>
+      <img class="walk-end" src="img/room/d/end.webp" width="2400" height="1500" loading="lazy" alt="The finished walk-in, seen from the doorway: hanging and open shelves on the left, black-framed glass doors over drawers along the back, shoes and more hanging on the right.">
       <svg class="walk-lines" aria-hidden="true"></svg>
       <ul class="walk-names" aria-label="Cabinets in this room"></ul>
       <ul class="walk-labels" aria-hidden="true"></ul>
     </div>
     <div class="walk-text first ink wrap" data-sc-cue="0.05 0.172 0.3 0.2">
       <h2 id="walkTitle">Now a whole room of&nbsp;it.</h2>
-      <p>This walk-in is 12 by 11 feet, with ten Slab Oak cabinets from the Artisan catalog. Scroll to build it.</p>
+      <p>This walk-in is 12 by 11 feet, with ten Slab Oak cabinets from the Artisan catalog.<span class="walk-do"> Scroll to build it.</span></p>
     </div>
     <div class="walk-text ink whole wrap" data-sc-cue="0.2274 0.3262 0.25 0.2">
       <h2>Ten cabinets, three walls.</h2>
@@ -273,10 +292,10 @@
       <li><figure><img src="img/slab/c02-er-2hr.webp" width="700" height="1100" loading="lazy" alt="Corner hanging"></figure><span class="num">Catalog 02</span><h3>Corner hanging</h3><p class="code">ER3690-2HR</p><p>An easy-reach corner with two rods.</p></li>
       <li><figure><img src="img/slab/c03-5s.webp" width="327" height="1100" loading="lazy" alt="Open shelving"></figure><span class="num">Catalog 03</span><h3>Open shelving</h3><p class="code">C2490-5S</p><p>Fixed top shelf plus 4 adjustable shelves.</p></li>
       <li><figure><img src="img/slab/c03-er-5s.webp" width="603" height="1100" loading="lazy" alt="Corner shelves"></figure><span class="num">Catalog 03</span><h3>Corner shelves</h3><p class="code">ER3090-5S</p><p>Shelves that turn the corner.</p></li>
-      <li class="opens"><figure><img src="img/slab/c04-door.webp" width="619" height="1100" loading="lazy" alt="Solid doors"><img class="open-pic" src="img/slab/c04-door-open.webp" width="619" height="1100" loading="lazy" alt=""></figure><span class="num">Catalog 04</span><h3>Solid doors</h3><p class="code">C3090-2D</p><p>Slab Oak doors over 4 shelves.</p></li>
+      <li class="opens"><figure><img src="img/slab/c04-door.webp" width="619" height="1100" loading="lazy" alt="Solid doors"><img class="open-pic" src="img/slab/c04-door-open.webp" width="619" height="1100" loading="lazy" alt=""></figure><span class="num">Catalog 04</span><h3>Solid doors</h3><p class="code">C3090-2D</p><p>Slab Oak doors over 5 shelves.</p></li>
       <li class="opens"><figure><img src="img/slab/c04-door2hr.webp" width="764" height="1100" loading="lazy" alt="Doors with hanging"><img class="open-pic" src="img/slab/c04-door2hr-open.webp" width="764" height="1100" loading="lazy" alt=""></figure><span class="num">Catalog 04</span><h3>Doors with hanging</h3><p class="code">C3690D-2D2HR</p><p>23.75&quot; deep, two rods behind solid doors.</p></li>
       <li class="opens"><figure><img src="img/slab/c04-er-2d2hr.webp" width="779" height="1100" loading="lazy" alt="Corner with doors"><img class="open-pic" src="img/slab/c04-er-2d2hr-open.webp" width="779" height="1100" loading="lazy" alt=""></figure><span class="num">Catalog 04</span><h3>Corner with doors</h3><p class="code">ER4290-2D2HR</p><p>A 42&quot; x 42&quot; corner, hanging behind a door.</p></li>
-      <li class="opens"><figure><img src="img/slab/c05-glass.webp" width="716" height="1100" loading="lazy" alt="Glass doors"><img class="open-pic" src="img/slab/c05-glass-open.webp" width="716" height="1100" loading="lazy" alt=""></figure><span class="num">Catalog 05</span><h3>Glass doors</h3><p class="code">C2490-1GD</p><p>A black-framed glass door over 4 shelves.</p></li>
+      <li class="opens"><figure><img src="img/slab/c05-glass.webp" width="716" height="1100" loading="lazy" alt="Glass doors"><img class="open-pic" src="img/slab/c05-glass-open.webp" width="716" height="1100" loading="lazy" alt=""></figure><span class="num">Catalog 05</span><h3>Glass doors</h3><p class="code">C2490-1GD</p><p>A black-framed glass door over 5 shelves.</p></li>
       <li class="opens"><figure><img src="img/slab/c05-glasshr.webp" width="657" height="1100" loading="lazy" alt="Glass with hanging"><img class="open-pic" src="img/slab/c05-glasshr-open.webp" width="657" height="1100" loading="lazy" alt=""></figure><span class="num">Catalog 05</span><h3>Glass with hanging</h3><p class="code">C3090D-2GD2HR</p><p>23.75&quot; deep, two rods behind glass.</p></li>
       <li class="opens"><figure><img src="img/slab/c06-3dr.webp" width="715" height="1100" loading="lazy" alt="Door over drawers"><img class="open-pic" src="img/slab/c06-3dr-open.webp" width="715" height="1100" loading="lazy" alt=""></figure><span class="num">Catalog 06</span><h3>Door over drawers</h3><p class="code">C2490-3DR</p><p>A Slab Oak door over 3 dovetail drawers.</p></li>
       <li class="opens"><figure><img src="img/slab/c07-3gdr.webp" width="715" height="1100" loading="lazy" alt="Glass over drawers"><img class="open-pic" src="img/slab/c07-3gdr-open.webp" width="715" height="1100" loading="lazy" alt=""></figure><span class="num">Catalog 07</span><h3>Glass over drawers</h3><p class="code">C2490-3GDR</p><p>Black-framed glass over 3 dovetail drawers.</p></li>
@@ -340,6 +359,6 @@
 </footer>
 
 <script src="vendor/scrollcraft/scrollcraft.js"></script>
-<script type="module" src="js/slab-oak.js?v=9"></script>
+<script type="module" src="js/slab-oak.js?v=10"></script>
 </body>
 </html>

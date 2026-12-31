@@ -23,6 +23,7 @@ export const TIMES = { off: 0.05, edge: 0.27, edgeEnd: 0.4, face: 0.57, faceEnd:
 
 // The boards in the opening picture: how much of the screen's width they take, and how far their middle is below and to
 // the right of the screen's. css/slab-oak.css puts the still picture of them (.slab-still) in the same place.
+// (On the page the place of the picture that stands in for them counts: `rest`, set by slab-oak.js.)
 export const atRest = (w, h) => (w / h < 0.85 ? { wide: 0.96, low: 0.02, right: 0 } : { wide: Math.min(0.57, (0.92 * h) / w), low: 0.15, right: 0.1 });
 
 // Places for the light and the eye: a spiral that fills a disc evenly, taken in an order in which any few are spread out.

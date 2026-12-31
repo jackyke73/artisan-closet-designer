@@ -169,6 +169,28 @@ function changedElsewhere(item, hash, seen) {
   return !was || !sameCloset(item, was);
 }
 
+// Closets saved without an account (`items`) go into the list of the person they belong to: as many as there is room for, the
+// one on the screen (`first`, its id) before all, then the newest. Returns a Map from each entry's id to the one it has now.
+// (One that is there already, by its name and all, is that one. Two that are alike but have names of their own are two closets.
+// The others keep their ids, so another tab that has one of them open, or ticked, still finds it.)
+export function takeAlong(lib, items, first = null) {
+  const moved = new Map(), there = new Set(lib.items);
+  for (const it of items) {
+    const design = designOf(it), twin = [...there].find((o) => o.name === it.name && sameWork(designOf(o), design));
+    if (!twin) continue;
+    there.delete(twin);
+    moved.set(it.id, twin.id);
+  }
+  const rest = items.filter((it) => !moved.has(it.id));
+  const fit = new Set([...rest].sort((a, b) => (b.id === first) - (a.id === first)).slice(0, MAX_DESIGNS - lib.items.length));
+  for (const it of rest.reverse()) if (fit.has(it)) { // the newest is added last, so that it stays on top
+    const item = { ...it, id: find(lib, it.id) ? newId(lib) : it.id, name: freeName(lib, it.name) };
+    lib.items.unshift(item);
+    moved.set(it.id, item.id);
+  }
+  return moved;
+}
+
 export function renameDesign(lib, id, name) {
   const item = find(lib, id);
   if (!item) return null;

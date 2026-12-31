@@ -84,7 +84,7 @@ h3 { font-size: var(--t-h3); font-weight: 600; line-height: 1.25; letter-spacing
 .slab-stage { position: relative; height: 100svh; min-height: 540px; overflow: clip; container-type: size; background: var(--paper); }
 .slab-word { position: absolute; left: max(var(--gutter), calc((100cqw - var(--wrap)) / 2)); top: max(88px, 10cqh); font-weight: 600; letter-spacing: -0.068em; line-height: 0.78; white-space: nowrap; }
 .slab-word small { display: block; width: fit-content; margin: 0 0 1em 1px; font-size: clamp(19px, 1.75cqw, 28px); font-weight: 600; letter-spacing: -0.025em; line-height: 1.1; color: var(--orange-ink); }
-.slab-word span { display: block; width: fit-content; margin-left: -0.062em; letter-spacing: -0.068em; font-size: min((100cqw - 2 * var(--gutter)) * var(--fit), var(--wrap) * var(--fit), 64cqh); --fit: 0.284; transform-origin: 0 0; will-change: transform; } /* as wide as the page's column */
+.slab-word span { display: block; width: fit-content; margin-left: -0.062em; letter-spacing: -0.068em; font-size: min((100cqw - 2 * var(--gutter)) * var(--fit), var(--wrap) * var(--fit), 64cqh, (100cqh - max(88px, 10cqh) - clamp(19px, 1.75cqw, 28px) * 2.1 - var(--t-lede) * 4.35 - clamp(34px, 7cqh, 72px) - 150px) / 0.78); --fit: 0.284; transform-origin: 0 0; will-change: transform; } /* as wide as the page's column; on a low screen only as high as leaves the sentence under it its room */
 /* Exactly where the 3D boards will be: 1 / 0.72 of their width, because the picture has air round them for the shadow. */
 .slab-still { position: absolute; width: calc(min(57cqw, 92cqh) / 0.72); max-width: none; left: 60%; top: 65%; translate: -50% -42.67%; transition: opacity 0.35s; }
 .slab-3d { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 0.35s; }
@@ -126,6 +126,7 @@ h3 { font-size: var(--t-h3); font-weight: 600; line-height: 1.25; letter-spacing
 .walk-plate { --shape: 1.6; --cover: max(100cqw, 100cqh * var(--shape)); --fit: min(100cqw, (100cqh - 130px) * 2.35, 2100px); --w: calc(var(--fit) + (var(--cover) - var(--fit)) * var(--near, 0)); position: absolute; width: var(--w); aspect-ratio: var(--shape); left: calc((100cqw - var(--w)) * 0.6); top: calc((100cqh - var(--w) / var(--shape)) * 0.5); }
 @media (max-aspect-ratio: 17/20) { .walk-plate { --shape: 0.5142857; --fit: min(100cqh * var(--shape), 176cqw - 265px); left: calc((100cqw - var(--w)) * 0.5); } }
 .walk-pic { position: absolute; inset: 0; width: 100%; height: 100%; }
+.walk-end { display: none; } /* the finished room, for a page that can't build it (html:not(.js), below) */
 /* where a picture is smaller than the stage, its paper runs into the page's without an edge */
 .walk-plate::after { content: ""; position: absolute; inset: -1px; pointer-events: none; box-shadow: inset 0 0 44px 14px var(--paper); opacity: calc(1 - var(--near, 0)); }
 /* Held back so it can draw itself; if that is not under way within three seconds it simply shows. */
@@ -177,7 +178,7 @@ h3 { font-size: var(--t-h3); font-weight: 600; line-height: 1.25; letter-spacing
 .walk-stage::after { content: ""; position: absolute; inset: 0 0 auto; height: 150px; pointer-events: none; background: linear-gradient(rgba(17, 17, 17, 0.55), transparent); transition: opacity 0.4s; }
 .nav:not(.on-dark) ~ main .walk-stage::after { opacity: 0; }
 .walk-text { position: absolute; z-index: 2; left: 0; right: 0; bottom: clamp(36px, 7vh, 70px); }
-.walk-text::before { content: ""; position: absolute; z-index: -1; left: -10vw; width: min(1100px, 92vw); top: -190px; bottom: -120px; pointer-events: none; background: radial-gradient(closest-side at 38% 58%, rgba(17, 17, 17, 0.88), rgba(17, 17, 17, 0.7) 45%, transparent); }
+.walk-text::before { content: ""; position: absolute; z-index: -1; left: max(-10vw, -140px); width: min(var(--t-h2) * 19, 96vw); top: -190px; bottom: -120px; pointer-events: none; background: radial-gradient(closest-side at 38% 58%, rgba(17, 17, 17, 0.88), rgba(17, 17, 17, 0.7) 45%, transparent); }
 .walk-text p { max-width: 27em; margin-top: 16px; font-size: var(--t-lede); line-height: 1.45; text-wrap: pretty; }
 .walk-text h2 { max-width: 9em; }
 /* only the first words show until the scroll engine takes over the rest (or if it never does) */
@@ -213,7 +214,7 @@ h3 { font-size: var(--t-h3); font-weight: 600; line-height: 1.25; letter-spacing
 
 .show-text { position: relative; z-index: 2; width: 100%; pointer-events: none; text-shadow: 0 1px 18px rgba(0, 0, 0, 0.16); }
 .show-text a, .show-text button { pointer-events: auto; }
-.show h2 { font-size: var(--t-display); line-height: 0.94; letter-spacing: -0.045em; max-width: 6em; }
+.show h2 { font-size: var(--t-display); line-height: 0.94; letter-spacing: -0.045em; max-width: 5em; } /* two lines, all four of them: on one they would run into the closet */
 .show .lede { color: #fff; max-width: 21em; margin-top: 26px; min-height: 2.9em; }
 
 /* the words change line by line with the closet */
@@ -283,7 +284,7 @@ h3 { font-size: var(--t-h3); font-weight: 600; line-height: 1.25; letter-spacing
 /* the wall that builds itself */
 .assemble-stage { background: var(--ivory); display: grid; }
 .assemble-stage:not(.sc-stage) { position: relative; min-height: 100svh; } /* keeps its closet at home until the engine starts */
-.assemble-3d { position: absolute; inset: 0 0 0 34%; }
+.assemble-3d { position: absolute; inset: 0 0 0 max(34%, calc((100vw - var(--wrap)) / 2 + var(--t-h2) * 6)); } /* right of the words */
 .assemble-3d canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; cursor: grab; }
 .assemble-3d.dragging canvas { cursor: grabbing; }
 .assemble-3d .labels3d { display: none; }
@@ -296,7 +297,7 @@ h3 { font-size: var(--t-h3); font-weight: 600; line-height: 1.25; letter-spacing
 .assemble-bar::before, .assemble-bar i { content: ""; position: absolute; left: var(--gutter); right: var(--gutter); top: 0; height: 1px; }
 .assemble-bar::before { background: var(--line); }
 .assemble-bar i { background: var(--orange); transform-origin: left; transform: scaleX(clamp(0, var(--sc-p, 0), 1)); }
-.assemble .stage-hint { right: var(--gutter); bottom: 50px; }
+.assemble .stage-hint { left: auto; right: max(var(--gutter), calc((100vw - var(--wrap)) / 2)); bottom: 50px; transform: none; }
 .assemble-3d.live ~ .stage-hint { opacity: 0.5; }
 
 /* the sizes */
@@ -307,12 +308,14 @@ h3 { font-size: var(--t-h3); font-weight: 600; line-height: 1.25; letter-spacing
 .stats dd { color: var(--muted); margin-top: 18px; }
 
 /* the module rail: pinned, slides sideways with the scroll */
-.rail-stage { display: flex; flex-direction: column; justify-content: center; background: var(--ivory); }
+/* The bar stands over its top (--bar), and all of it has to be on the screen at once: the cards are as wide as the height that
+   the heading and their own words leave. */
+.rail-stage { --bar: 84px; display: flex; flex-direction: column; justify-content: center; padding-top: var(--bar); background: var(--ivory); }
 .rail-stage:not(.sc-stage) { overflow-x: auto; } /* no scroll engine: slide it by hand */
 .rail-head { width: 100%; margin-bottom: clamp(28px, 4vh, 54px); }
 .rail-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px 40px; }
 .rail-sec .modules { display: flex; gap: clamp(18px, 2.4vw, 36px); margin: 0; padding: 0 var(--gutter) 0 max(var(--gutter), calc((100vw - var(--wrap)) / 2)); width: max-content; will-change: transform; }
-.rail-sec .modules li { width: clamp(220px, 21vw, 300px); flex: none; }
+.rail-sec .modules li { width: min(clamp(220px, 21vw, 300px), (100svh - 84px - var(--t-h2) - clamp(28px, 4vh, 54px) - 192px) / 1.35); flex: none; }
 .modules figure { background: var(--white); overflow: hidden; }
 .modules p { color: var(--muted); font-size: 15px; margin-top: 6px; }
 @media (hover: hover) { .modules li:hover img { transform: translateY(-6px); } }
@@ -415,6 +418,17 @@ html:not(.js) .slab-text { position: static; margin-top: 60px; }
 html:not(.js) .slab-first { margin-top: 10px; }
 html:not(.js) .slab-first .lede { max-width: 27em; }
 html:not(.js) .slab-pins { display: none; }
+html:not(.js) .walk { color: var(--ink); }
+html:not(.js) .walk-stage { height: auto; min-height: 0; padding: 70px 0 90px; container-type: inline-size; }
+html:not(.js) .walk-stage::after { display: none; }
+html:not(.js) .walk-plate { position: static; width: 100%; aspect-ratio: auto; }
+html:not(.js) :is(.walk-plate::after, .walk-do) { display: none; }
+html:not(.js) .walk-pic { position: static; height: auto; }
+html:not(.js) :is(.walk-lines, .walk-names, .walk-labels) { display: none; }
+html:not(.js) .walk-end { display: block; width: 100%; margin-top: 30px; }
+html:not(.js) .walk-text { position: static; translate: none; margin-top: 54px; opacity: 1; pointer-events: auto; }
+html:not(.js) .walk-text::before { display: none; }
+html:not(.js) .walk-text .pill { background: var(--ink); border-color: var(--ink); color: #fff; }
 html:not(.js) .steps { height: auto; }
 html:not(.js) .steps li { position: static; margin-top: 10px; }
 
@@ -465,7 +479,8 @@ html:not(.js) .steps li { position: static; margin-top: 10px; }
   .assemble-copy { align-self: start; padding-top: 96px; }
   .steps { margin-top: 18px; height: 3.6em; }
   .assemble .stage-hint { display: none; }
-  .rail-sec .modules li { width: 62vw; }
+  .rail-stage { --bar: 72px; }
+  .rail-sec .modules li { width: min(62vw, (100svh - 428px) / 1.35); }
   .contact-ways { grid-template-columns: minmax(0, 1fr); }
   .contact-phone span { margin-left: 0; }
   .spin-still { left: 6%; top: 11%; width: 88%; height: 47%; }
@@ -481,16 +496,21 @@ html:not(.js) .steps li { position: static; margin-top: 10px; }
 }
 /* an upright screen: the word, the boards in the middle, the words under them (atRest in js/slab.js) */
 @media (max-aspect-ratio: 17/20) {
-  .slab-still { width: calc(96cqw / 0.72); left: 50%; top: 52%; }
   .slab-word { top: max(92px, 11cqh); }
+  .slab-word span { font-size: min((100cqw - 2 * var(--gutter)) * var(--fit), var(--wrap) * var(--fit), 64cqh); }
+  /* The boards get what the word (--head) and the sentence with its button (--foot) leave, and stand in the middle if they can.
+     (They are 0.65 of their width high, 0.26 of it above their place and 0.39 below.) */
+  .slab-still { --head: calc(max(92px, 11cqh) + clamp(19px, 1.75cqw, 28px) * 2.1 + (100cqw - 2 * var(--gutter)) * 0.2215); --foot: calc(clamp(34px, 7cqh, 72px) + 162px); --boards: min(96cqw, (100cqh - var(--head) - var(--foot)) / 0.65); width: calc(var(--boards) / 0.72); left: 50%; top: min(52%, 100cqh - var(--foot) - var(--boards) * 0.39); }
 }
+/* the smallest phones: one button, or the sentence would stand on the boards; the catalog is at the end of the page too */
+@media (max-width: 344px) { .slab-first .line-link { display: none; } }
 /* a phone on its side */
 @media (max-height: 520px) {
   .slab-stage { min-height: 300px; }
   .slab-word { top: 56px; }
   .slab-word small { margin-bottom: 0.6em; }
   .slab-word span { font-size: min((100cqw - 2 * var(--gutter)) * var(--fit), 46cqh); }
-  .slab-first .lede { max-width: min(15em, 30cqw); }
+  .slab-first .lede { max-width: min(15em, 27cqw); }
   .slab-first .line-link { display: none; } /* it would lie on the boards; the catalog is at the end of the page too */
   .slab-pins b { bottom: 22px; padding: 6px 12px 7px; font-size: 14px; }
   .slab-pins li::after { height: 18px; }
@@ -509,6 +529,41 @@ html:not(.js) .steps li { position: static; margin-top: 10px; }
   .walk-text.first p { max-width: min(24em, 46cqw - 120px); }
   .walk-text .acts { margin-top: 12px; }
   .walk-text .pill { padding: 10px 20px; font-size: 14px; }
+  /* No room for a whole card under the heading: the rail stays where it is in the page, and is slid by hand. */
+  .js .rail-sec { height: auto !important; } /* (the engine writes its own height on it, and its own place on the cards) */
+  .rail-stage, .rail-stage.sc-stage { top: auto; height: auto; padding: 60px 0 50px; overflow-x: auto; }
+  .rail-head { position: sticky; left: 0; margin-bottom: 24px; }
+  .rail-sec .modules { transform: none !important; }
+  .rail-sec .modules li { width: 176px; }
+  .rail-sec .modules figure { aspect-ratio: 1 / 1.05; }
+  /* the closets stand beside their words, all of it on one screen */
+  .show { min-height: 300px; justify-content: center; padding-bottom: 30px; }
+  .show::after { display: none; }
+  .stage { inset: 0 0 0 46%; }
+  .show h2 { font-size: 38px; }
+  .show .lede { margin-top: 10px; max-width: 42vw; font-size: 14px; }
+  .show-foot { bottom: 12px; }
+  .assemble-3d { inset: 0 0 0 44%; }
+  .assemble-copy { align-self: center; padding-top: 50px; }
+  .assemble-copy h2 { font-size: 30px; max-width: 6em; }
+  .steps { max-width: 38vw; height: 3.4em; margin-top: 12px; }
+  .steps li { font-size: 19px; }
+  .assemble-bar { bottom: 18px; }
+  .spin-still { left: 50%; top: 6%; width: 46%; height: 88%; }
+  .spin-words { left: var(--gutter); right: auto; top: 44%; bottom: auto; translate: 0 -50%; width: 43vw; }
+  .spin-words h2 { font-size: 30px; margin-top: 2px; }
+  .spin-code { margin-top: 6px; font-size: 14px; }
+  .spin-text { margin-top: 2px; font-size: 14px; line-height: 1.4; }
+  .spin-do { margin-top: 12px; gap: 8px; }
+  .spin-do .pill { padding: 9px 16px; font-size: 14px; }
+  .spin-nav { right: auto; bottom: 14px; }
+  .spin-close { top: 12px; }
+  .spin-hint { left: 74%; right: auto; bottom: 8px; translate: -50% 0; }
+}
+/* an upright phone with a short screen: the second line under the heading makes way for the cards */
+@media (max-width: 860px) and (min-height: 521px) and (max-height: 610px) {
+  .rail-head .lede { display: none; }
+  .rail-sec .modules li { width: min(62vw, (100svh - 366px) / 1.35); }
 }
 /* the smallest phones: the plan and the words share the screen */
 @media (max-width: 340px) {

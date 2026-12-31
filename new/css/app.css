@@ -248,7 +248,7 @@ button.meta { border: 0; background: none; padding: 4px 0; text-align: left; bor
 .segs.filler-side { margin-top: 10px; }
 
 /* ---- the right-click menu ---- */
-.ctx { position: fixed; z-index: 50; width: 312px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; background: #fff; border-radius: 18px; box-shadow: 0 0 0 1px rgba(52, 40, 28, .06), 0 18px 50px rgba(52, 40, 28, .22); padding: 16px; font-size: 13px; }
+.ctx { position: fixed; z-index: 50; width: 312px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain; background: #fff; border-radius: 18px; box-shadow: 0 0 0 1px rgba(52, 40, 28, .06), 0 18px 50px rgba(52, 40, 28, .22); padding: 16px; font-size: 13px; }
 .ctx-x { position: absolute; top: 10px; right: 10px; }
 .ctx-head { display: grid; gap: 2px; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
 .ctx-head b { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
@@ -589,7 +589,7 @@ button.link { border: 0; background: none; padding: 0; color: var(--ink); text-d
 
 /* ---- windows ---- */
 dialog { border: 0; border-radius: 22px; padding: 28px; width: min(480px, calc(100vw - 32px)); box-shadow: 0 30px 90px rgba(40, 28, 16, .3); color: var(--ink); }
-dialog::backdrop { background: rgba(38, 32, 26, .42); backdrop-filter: blur(3px); }
+dialog::backdrop { background: rgba(38, 32, 26, .42); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
 dialog h2 { font-size: 23px; font-weight: 600; letter-spacing: -0.03em; margin-bottom: 6px; }
 dialog p { color: var(--muted); margin: 0 0 16px; font-size: 14px; }
 dialog p.tiny { font-size: 12.5px; }
@@ -615,7 +615,8 @@ label.radio input { accent-color: var(--ink); }
 .shots button .ico { width: 14px; height: 14px; }
 /* ---- save an image: the picture has the window to itself, and a frame says what goes in the file ---- */
 body.framing { overflow: hidden; }
-body.framing :is(.side, .summary, .overlay, .top) { visibility: hidden; }
+body.framing :is(.side, .summary, .overlay, .top, .skip) { visibility: hidden; }
+body.framing :is(.marks3d, .dim3d) { visibility: hidden; } /* red cabinets, dashed outlines and tags are for working on the closet: the file has none of them, so the frame shows none */
 body.framing .stage { position: fixed; inset: 0; height: auto; z-index: 40; }
 .frame-ui { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
 .frame-hole { position: absolute; border-radius: 3px; box-shadow: 0 0 0 1.5px var(--ink), 0 0 0 200vmax rgba(243, 240, 232, .8); transition: left .34s var(--ease), top .34s var(--ease), width .34s var(--ease), height .34s var(--ease); }
@@ -632,6 +633,9 @@ body.framing .stage { position: fixed; inset: 0; height: auto; z-index: 40; }
 .frame-bar .btn[aria-busy] { opacity: .55; }
 .frame-say { position: absolute; bottom: calc(100% - 26px); margin: 0; padding: 9px 16px; border-radius: 12px; background: var(--ink); color: #fff; font-size: 13px; text-align: center; text-wrap: balance; max-width: calc(100% - 24px); }
 .frame-say:empty { display: none; }
+dialog.keep-dlg { width: fit-content; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); overflow: auto; padding: 22px; }
+.keep-dlg p { max-width: 46ch; }
+.keep-dlg img { display: block; max-width: min(100%, 520px); max-height: 58dvh; margin: 0 auto; border-radius: 10px; }
 
 /* centred with auto margins, not left: 50%: that would leave it only half the window to be as wide as its words */
 .toast { position: fixed; bottom: 20px; left: 16px; right: 16px; width: fit-content; max-width: 760px; margin: 0 auto; background: var(--ink); color: #fff; padding: 11px 20px; border-radius: 16px; font-size: 13.5px; line-height: 1.5; text-align: center; z-index: 46; pointer-events: none; box-shadow: 0 12px 34px rgba(40, 28, 16, .28); }
@@ -687,10 +691,11 @@ details.roomx[open] { padding-bottom: 14px; }
 .iv-body { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(280px, 1.1fr); gap: 26px; align-items: start; margin-top: 14px; }
 .iv-draw { background: var(--soft); border-radius: 16px; padding: 14px; }
 /* the picture, the lines that are dragged over it, and the heights beside them */
-.iv-pic { position: relative; width: min(100%, calc(56vh * var(--a))); aspect-ratio: var(--a); margin: 0 auto; border-radius: 12px; overflow: hidden; background: #fff; }
-.iv-pic > * { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.iv-pic { position: relative; width: min(100%, calc(56vh * var(--a))); aspect-ratio: var(--a); margin: 0 auto; border-radius: 12px; background: #fff; }
+.iv-pic > * { position: absolute; inset: 0; width: 100%; height: 100%; display: block; border-radius: 12px; overflow: hidden; }
 #ivSvg { touch-action: pan-y; }
-.iv-pic > #ivHold { right: auto; touch-action: none; cursor: ns-resize; } /* the strip with the grips: the only part a finger takes hold of */
+.iv-pic > #ivHold { right: auto; width: var(--strip); touch-action: none; cursor: ns-resize; } /* the strip with the grips: the only part a finger takes hold of */
+@media (pointer: coarse) { .iv-pic > #ivHold { left: -20px; width: calc(var(--strip) + 24px); } } /* a finger is wider than a pointer: the strip reaches out over the empty margin */
 #ivPhoto { opacity: 0; transition: opacity .25s; }
 .iv-pic.photo #ivPhoto { opacity: 1; }
 #ivTags { pointer-events: none; }
@@ -701,7 +706,11 @@ details.roomx[open] { padding-bottom: 14px; }
 .iv-draw > .btn .ico { width: 17px; height: 17px; }
 /* the buttons stay in sight, however long the lists are */
 :is(.iv-dlg, .draw-dlg, #sendForm) > .dlg-actions { position: sticky; bottom: -28px; z-index: 2; margin: 14px -28px -28px; padding: 14px 28px 20px; background: #fff; border-top: 1px solid var(--line); }
-:is(.iv-dlg, .draw-dlg, #sendDlg) { scroll-padding-bottom: 96px; }
+:is(.iv-dlg, .draw-dlg, #sendDlg) { scroll-padding-bottom: calc(var(--acts, 82px) + 14px); }
+@media (max-width: 560px) and (max-height: 430px) { /* a phone with its keyboard up, where that takes its part of the window: the room is for the field being typed in */
+  :is(.iv-dlg, .draw-dlg, #sendForm) > .dlg-actions { position: static; }
+  :is(.iv-dlg, .draw-dlg, #sendDlg) { scroll-padding-bottom: 14px; }
+}
 .lib-dlg { scroll-padding-bottom: 170px; }
 .ctx, .fly { scroll-padding-bottom: 90px; }
 .iv-draw .tiny { margin: 12px 2px 0; }
@@ -795,8 +804,8 @@ body.gated { overflow: hidden; } /* the page behind the sign-in screen stays sti
 /* one card, in front of the designer (.front) or as a window over it */
 dialog.signin-gate { position: fixed; inset: 0; width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: 16px; border-radius: 0; box-shadow: none; overflow-y: auto; background: none; }
 dialog.signin-gate[open] { display: grid; place-items: center; }
-.signin-gate.front { background: rgba(243, 240, 232, .5); backdrop-filter: blur(7px); }
-.signin-gate.front::backdrop { background: none; backdrop-filter: none; }
+.signin-gate.front { background: rgba(243, 240, 232, .5); -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); }
+.signin-gate.front::backdrop { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .signin-gate .signin-card:focus-visible { outline: none; } /* it has the keyboard on a phone, so that the keys don't come up; it is not a control */
 .signin-x { position: absolute; top: 14px; right: 14px; }
 .signin-card { position: relative; width: min(424px, 100%); background: #fff; border-radius: 24px; box-shadow: 0 30px 90px rgba(52, 40, 28, .24); padding: 30px 30px 20px; animation: rise .4s var(--ease); }
@@ -920,7 +929,8 @@ dialog.name-dlg { width: min(420px, calc(100vw - 32px)); }
 .lib input[type="checkbox"] { position: absolute; z-index: 1; left: 12px; top: 12px; width: 24px; height: 24px; margin: 0; accent-color: var(--ink); padding: 0; }
 .lib img, .lib-nopic { grid-area: pic; width: 100%; height: auto; aspect-ratio: 4 / 3; background: var(--bg); object-fit: cover; display: block; }
 .lib-meta { grid-area: meta; display: grid; min-width: 0; padding: 12px 16px 0; }
-.lib-name { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; padding-right: 76px; }
+.lib-name { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; }
+.lib li:has(em) .lib-name { padding-right: 104px; } /* the price with its cents, up to $99,999.99, stands beside the name */
 .lib-meta b { font-size: 15px; font-weight: 600; letter-spacing: -0.015em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-meta i { font-style: normal; font-size: 12.5px; color: var(--muted); }
 .lib-tag { flex: none; padding: 2px 9px; border-radius: 99px; background: var(--ink); color: #fff; font-size: 12px; font-weight: 500; white-space: nowrap; }
@@ -993,7 +1003,7 @@ dialog.draw-dlg { width: min(1040px, calc(100vw - 32px)); max-height: calc(100dv
 .draw-list li.none { list-style: none; margin-left: -22px; color: var(--muted); }
 .draw-msg { min-height: 20px; margin: 10px 0 0 !important; color: var(--ink) !important; font-weight: 500; }
 @media (max-width: 760px) {
-  .draw-wrap { grid-template-columns: 1fr; }
+  .draw-wrap { grid-template-columns: minmax(0, 1fr); }
   .draw-svg { aspect-ratio: 3 / 2; }
   .draw-dirs { grid-template-columns: repeat(4, 1fr); }
   .draw-list { max-height: 90px; }
@@ -1165,6 +1175,12 @@ summary { padding-block: 3px; }
   .g-crowns { grid-template-columns: repeat(3, 1fr); }
   .g-crowns .g-seg { font-size: 12.5px; }
 }
+/* A small window has no room for the picked cabinet's card and the drawing's tools under a drawing: the card takes the place of
+   the tools and of the line of words, so that it hides nothing of the drawing. Let go of the cabinet, and they are back.
+   (A drawing that is zoomed is larger than the window anyway, and Fit has to be there.) */
+@media (max-width: 720px), (max-height: 520px) {
+  .stage:is([data-view="elev"], [data-view="plan"]):not(:has(#elev svg.zoomed)) .stage-foot:has(.picked:not([hidden])) :is(.dock, .stage-hint) { display: none; }
+}
 /* a phone on its side, or a small window zoomed to 200%: no room to pin the picture */
 @media (max-width: 720px) and (max-height: 520px) {
   :root { scroll-padding-top: calc(var(--tabs) + 12px); }
@@ -1177,7 +1193,9 @@ summary { padding-block: 3px; }
   .stage-bar { padding-top: 8px; gap: 5px; }
   .stage-foot { padding-bottom: 8px; }
   .stage-hint { display: none; }
+  .frame-say { bottom: calc(100% + 8px); } /* no line of words to lie on: it stands over the bar, not on its buttons */
   .elev-view { padding: 58px 20px 66px; }
+  .picked > :is(.pic, .mini) { display: none; }
   /* and the camera's places are a list beside the tabs, as in a narrow picture */
   .stage-bar { flex-direction: row; flex-wrap: wrap; justify-content: space-between; }
   .cams { padding: 0; background: none; }
@@ -1190,6 +1208,10 @@ summary { padding-block: 3px; }
   .app-top .brand { font-size: 19px; }
   .app-top .beta { left: 10px; }
   .mode-switch button { padding: 4px 7px; font-size: 12.5px; }
+  /* saving an image: the doors button is its picture alone (its words are read out) */
+  .frame-bar { padding: 8px; gap: 8px 4px; }
+  .frame-tools .tb { min-width: 38px; padding: 9px 8px; }
+  #frameDoors span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 /* the smallest phones: the view tabs keep to one line and the tools to one row */
 @media (max-width: 360px) {
@@ -1198,7 +1220,14 @@ summary { padding-block: 3px; }
   .dock > * + *:not(:empty) { margin-left: 2px; padding-left: 2px; }
   .cams select { max-width: 112px; padding: 7px 24px 7px 9px; background-position: right 6px center; }
 }
-@media (max-width: 350px) { .top .undo { margin-left: 0; gap: 0; } .mode-switch button { padding: 4px 5px; } .segs { flex-wrap: wrap; } }
+@media (max-width: 350px) {
+  .top .undo { margin-left: 0; gap: 0; }
+  .mode-switch button { padding: 4px 5px; }
+  .segs { flex-wrap: wrap; }
+  .send-one { gap: 12px; }
+  .send-one img { width: 96px; }
+  .draw-dirs { grid-template-columns: repeat(2, 1fr); }
+}
 
 /* ---- print summary ---- */
 html:has(> body.print) { background: #fff; }

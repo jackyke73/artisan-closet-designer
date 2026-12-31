@@ -40,11 +40,12 @@ const progress = (id) => engine?.acts.find((a) => a.el.id === id)?.p ?? 0;
 if (!engine) root.classList.remove("js");
 
 // ---- the top bar: bare over the pictures, white over the pages that scroll ------------------------------------
+// (and over the wall once that scrolls away, or its words would run through the bar's)
 const nav = $(".nav"), film = $("#film"), wall = $("#wall");
 const bar = () => {
-  const y = scrollY + 42, over = (s) => y >= s.offsetTop && y < s.offsetTop + s.offsetHeight;
-  nav.classList.toggle("bare", over(film) || over(wall));
-  nav.classList.toggle("on-orange", over(wall));
+  const y = scrollY + 42, over = (s) => y >= s.offsetTop && y < s.offsetTop + s.offsetHeight, onWall = over(wall) && scrollY <= wall.offsetTop + Math.max(0, wall.offsetHeight - innerHeight) + 8;
+  nav.classList.toggle("bare", over(film) || onWall);
+  nav.classList.toggle("on-orange", onWall);
   nav.classList.toggle("stuck", scrollY > 8);
 };
 addEventListener("scroll", bar, { passive: true });
@@ -54,13 +55,22 @@ bar();
 // ---- the plan that becomes a closet ------------------------------------------------------------------------
 if (engine) buildFilm({ section: film, plate: $("#filmPlate"), order: $("#order"), priced, progress: () => progress("film"), inside: (on) => nav.classList.toggle("in-room", on) });
 
-// With the keyboard, a link in a caption that is not up yet takes the page to that caption's place in the film: its
-// start or its end. (The engine would only center the link, which says nothing in a scene that stays in place.)
+// With the keyboard, a link in a caption that is not up takes the page to that caption's place in the film.
+// (The engine would only center the link, which says nothing in a scene that stays in place.)
 film.addEventListener("focusin", (e) => {
   const cue = e.target.closest("[data-sc-cue]");
   if (!engine || !cue || +getComputedStyle(cue).opacity > 0.85) return;
   e.stopPropagation();
-  scrollTo({ top: film.offsetTop + (cue.matches(".film-end") ? film.offsetHeight - innerHeight : 0), behavior: "instant" });
+  const [from, to] = cue.dataset.scCue.split(" ").map(Number), at = to >= 1 ? 1 : from <= 0 ? 0 : (from + to) / 2;
+  scrollTo({ top: film.offsetTop + at * (film.offsetHeight - innerHeight), behavior: "instant" });
+});
+
+// "Change it", under the drawings of the wall, goes back to the wall as it stands: at the start of its scene the scroll would
+// set it to the small one it begins with.
+$('#papers a[href="#wall"]').addEventListener("click", (e) => {
+  if (!engine) return;
+  e.preventDefault();
+  scrollTo({ top: wall.offsetTop + 0.9 * Math.max(0, wall.offsetHeight - innerHeight), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
 });
 
 // ---- the wall, and the wall on paper ------------------------------------------------------------------------

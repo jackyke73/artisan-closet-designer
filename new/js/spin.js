@@ -25,8 +25,13 @@ export function spinCards({ dialog, cards, reveal }) {
   });
 
   let at = 0, open = false, view = null, asked = 0, from = null;
-  const wide = matchMedia("(min-width: 861px)");
-  const area = () => (wide.matches ? { x: 0.36, y: 0.07, w: 0.6, h: 0.86 } : { x: 0.04, y: 0.1, w: 0.92, h: 0.5 });
+  // where the closet may stand, in parts of the window: beside the words, or on an upright phone between the top and the words
+  const wide = matchMedia("(min-width: 861px)"), low = matchMedia("(max-height: 520px)"), words = $(".spin-words");
+  const area = () => {
+    if (low.matches) return { x: 0.48, y: 0.05, w: 0.48, h: 0.9 };
+    if (wide.matches) return { x: 0.36, y: 0.07, w: 0.6, h: 0.86 };
+    return { x: 0.04, y: 0.1, w: 0.92, h: Math.max(0.2, Math.min(0.5, words.offsetTop / dialog.clientHeight - 0.12)) };
+  };
 
   const setOpen = (on) => {
     const it = items[at];

@@ -27,10 +27,9 @@ function save(user) {
 let sessionUser = null, sessionGuest = false; // used when the browser won't keep anything
 let here = null; // who this tab shows as signed in
 export const signedIn = () => currentUser() || sessionUser;
-export function isGuest() {
-  if (signedIn()) return false;
-  try { return sessionGuest || sessionStorage.getItem(GUEST_KEY) === "1"; } catch { return sessionGuest; }
-}
+// This tab is a guest's. Asked of the tab alone: someone may have signed in in another one since.
+function guestTab() { try { return sessionGuest || sessionStorage.getItem(GUEST_KEY) === "1"; } catch { return sessionGuest; } }
+export const isGuest = () => !signedIn() && guestTab();
 function setGuest(on) {
   sessionGuest = on;
   try { if (on) sessionStorage.setItem(GUEST_KEY, "1"); else sessionStorage.removeItem(GUEST_KEY); } catch { /* private mode */ }
@@ -40,7 +39,7 @@ function setGuest(on) {
 const behind = (off) => document.querySelectorAll("body > header, body > main, body > .skip").forEach((el) => (el.inert = off));
 let gate = null; // the sign-in card that is up, as the page's front screen or as a window
 // What the page wants to hear about: onUser(user or null, how) when someone signs in or out (how: { guest, stay }, see
-// finish), onGuest() when someone goes on as a guest (only where `guests` is set), onDesigns() when they pick "My designs"
+// enter), onGuest() when someone goes on as a guest (only where `guests` is set), onDesigns() when they pick "My designs"
 // in the account menu, and beforeSignOut(signOut) when "Sign out" is pressed (answering false holds the sign-out back).
 // `gate` ({ title, text }) are other words for the front screen; with `once` only for its first time.
 let hooks = {};
@@ -64,10 +63,14 @@ export function initAuth(listeners = {}) {
   const user = (here = signedIn());
   renderAccount(user);
   if (!user && !(hooks.guests && isGuest())) showGate();
-  // Signed out in another tab: then here too, or their closets and prices would stay on show. With someone else signed in
-  // there already, the page starts again as theirs.
+  // Signed in in another tab: then here too, or this one would go on keeping what is made in it for nobody. Signed out
+  // there: here too, or their closets and prices would stay on show. With someone else signed in there already, the page
+  // starts again as theirs.
   addEventListener("storage", (e) => {
-    if (!here || (e.key !== USER_KEY && e.key !== null) || currentUser()?.email === here.email) return;
+    if (e.key !== USER_KEY && e.key !== null) return;
+    const now = currentUser();
+    if (!here) { if (now) enter(now, { stay: guestTab() }); return; }
+    if (now?.email === here.email) return;
     const go = () => { leave(); if (currentUser()) location.reload(); };
     if (hooks.beforeSignOut?.(go) !== false) go();
   });
@@ -99,8 +102,8 @@ function renderAccount(user) {
   $(".acct-btn", el).onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; e.currentTarget.setAttribute("aria-expanded", !menu.hidden); };
   if (hooks.onDesigns) $("[data-designs]", el).onclick = () => { menu.hidden = true; $(".acct-btn", el).setAttribute("aria-expanded", "false"); hooks.onDesigns?.(); };
   const signOut = () => {
-    try { localStorage.removeItem(USER_KEY); } catch { /* ignore */ }
-    leave();
+    // Leaving comes first, so that their closets are in their list by the time another tab hears of this and puts its own there.
+    try { leave(); } finally { try { localStorage.removeItem(USER_KEY); } catch { /* ignore */ } }
   };
   // The designer may be holding work it has no room to keep. It then answers false, says so on a
   // screen that can still be read, and calls `signOut` itself later if the customer wants to go anyway.
@@ -230,13 +233,20 @@ function goAsGuest() {
   hooks.onGuest?.();
 }
 
-function finish(user, stay, then) {
-  const guest = isGuest(), u = { ...user, at: new Date().toISOString() };
-  save(u);
+// `u` is signed in in this tab from here on. `stay`: what they came for is about the closet on the screen.
+function enter(u, { stay = false } = {}) {
+  const guest = guestTab(); // they had been designing as one
   sessionUser = here = u;
   setGuest(false);
   clear();
   renderAccount(u);
-  hooks.onUser?.(u, { guest, stay }); // `guest`: they had been designing as one
+  hooks.onUser?.(u, { guest, stay });
+}
+function finish(user, stay, then) {
+  const u = { ...user, at: new Date().toISOString() }, front = gate?.classList.contains("front");
+  enter(u, { stay });
+  save(u); // after their closets are in their list: another tab hears of this at once and takes the list as it is then
   then?.(u);
+  // what the window was opened with is often gone by now ("Sign in", "See price"), and the keyboard would be nowhere
+  if (!front && (!document.activeElement || document.activeElement === document.body)) $("#account .acct-btn")?.focus({ preventScroll: true });
 }

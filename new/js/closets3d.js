@@ -8,6 +8,9 @@ import { ClosetScene } from "./scene.js";
 import { defaultDesign } from "./design.js";
 
 ClosetScene.wood = "../img/slab/swatch.jpg";
+// Resolves when the picture of the wood is here (and fails when it can't be had): before that a closet is black.
+export const wood = (() => { const i = new Image(); i.fetchPriority = "high"; i.src = new URL(ClosetScene.wood, import.meta.url).href; return i.decode(); })();
+wood.catch(() => {});
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const SWAP_MS = 1500;   // the spin from one closet to the next
 const HOLD_MS = 5000;   // how long each closet stays
@@ -93,7 +96,7 @@ function studio(stage) {
   new ResizeObserver(fit).observe(stage);
 
   let visible = true;
-  new IntersectionObserver(([e]) => { visible = e.isIntersecting; host.style.display = visible ? "" : "none"; }, { rootMargin: "100px 0px" }).observe(stage);
+  new IntersectionObserver((seen) => { visible = seen.at(-1).isIntersecting; host.style.display = visible ? "" : "none"; }, { rootMargin: "100px 0px" }).observe(stage);
   stage.classList.add("live");
   return { s, pivot, build, fit, setMargin: (m) => { margin = m; }, setFrame: (f) => { frame = { ...frame, ...f }; fit(); }, get visible() { return visible; } };
 }
